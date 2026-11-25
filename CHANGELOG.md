@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Holding Shift while typing in a text field now changes only that field's own box: a comment box you type in turns
+  Queue into Send, while the other boxes keep Queue and the minus icons of the merge-request filters stay hidden.
+  The folder line counts in the diff window's tree no longer flash while you type capitals.
+
 ## [0.7.4] - 2026-11-25
 
 ### Added

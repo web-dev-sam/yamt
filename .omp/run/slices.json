@@ -1,3 +1,3 @@
 {
-  "ShiftInTextFieldWeb": { "owned": ["frontend/src/ui/useShiftHeld.ts", "frontend/src/ui/useShiftHeld.test.ts", "frontend/src/ui/RangeApp.vue", "frontend/src/ui/RangeThreadBox.vue", "frontend/src/ui/RangeMessage.vue", "frontend/src/ui/RangeMessageEditor.vue", "frontend/src/ui/MergeRequestFilter.vue", "frontend/src/ui/AGENTS.md"] }
+  "ShiftInTextFieldDocs": { "owned": ["docs/architecture.md", ".omp/skills/project-map/**", ".omp/skills/ipc-contract/SKILL.md", "CHANGELOG.md"] }
 }
