@@ -6,6 +6,18 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Shift in a text field stays in its box (session 60; owner: "when I have focused an input dont make shift cause visual changes unrelated to the input being written into")
+
+Request `docs/slices/request-shift-in-text-field.md` (rules 1–5); plan #202 (amends #200, #198 rule 3). Orchestrator's
+details: the box being typed in keeps Send with Shift (an AI answer's Post box too); Shift taps unchanged; what counts
+as a text field (rule 1). Shape given, no design round.
+
+| row | slice                                     | owner    | status  | evidence |
+| --- | ----------------------------------------- | -------- | ------- | -------- |
+| 1   | web (`briefs/shift-in-text-field-web.md`) | web-impl | running |          |
+| 2   | reviews; docs keeper; final `just check`  | mixed    | todo    |          |
+| 3   | owner check                               | human    | todo    |          |
+
 ## Release 0.7.4 (session 60, owner: "release next patch version, and give the commands to push the tag")
 
 0.7.4 = 0.7.3 plus Queue/Note and Shift+Send, the merge-request heading, folder sums only with Shift, the next file in
