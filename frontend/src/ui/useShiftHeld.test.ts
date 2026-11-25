@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { effectScope, nextTick, type EffectScope } from "vue";
+import { effectScope, nextTick, shallowRef, type EffectScope } from "vue";
 
 import {
+  isTextField,
   shiftAfter,
   useShiftHeld,
   useShiftTaps,
@@ -22,6 +23,7 @@ function after(state: ShiftState, ...events: ShiftEvent[]): ShiftState {
 const page = vi.hoisted(() => {
   class Target extends EventTarget {
     readonly listening = new Map<string, string>();
+    readonly count = new Map<string, number>();
     override addEventListener(
       type: string,
       callback: EventListenerOrEventListenerObject | null,
@@ -33,6 +35,7 @@ const page = vi.hoisted(() => {
         flags.passive === true ? "passive" : "",
       ];
       this.listening.set(type, words.filter((word) => word !== "").join(" "));
+      this.count.set(type, (this.count.get(type) ?? 0) + 1);
       super.addEventListener(type, callback, options);
     }
     override removeEventListener(
@@ -41,23 +44,67 @@ const page = vi.hoisted(() => {
       options?: EventListenerOptions | boolean,
     ): void {
       this.listening.delete(type);
+      this.count.set(type, (this.count.get(type) ?? 0) - 1);
       super.removeEventListener(type, callback, options);
     }
   }
-  const document = Object.assign(new Target(), {
-    visibilityState: "visible",
-    createElement: () => ({}),
-  });
+  class FakeElement {
+    type = "";
+    isContentEditable = false;
+    isConnected = true;
+    constructor(
+      readonly tagName: string,
+      readonly parent: FakeElement | null,
+    ) {}
+    contains(other: unknown): boolean {
+      for (let node = other; node instanceof FakeElement; node = node.parent) {
+        if (node === this) {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+  class FakeDocument extends Target {
+    visibilityState = "visible";
+    activeElement: FakeElement | null = null;
+    createElement(): object {
+      return {};
+    }
+  }
+  const document = new FakeDocument();
   const window = Object.assign(new Target(), { document });
   vi.stubGlobal("window", window);
   vi.stubGlobal("document", document);
-  return { window, document };
+  vi.stubGlobal("HTMLElement", FakeElement);
+  return { window, document, FakeElement };
 });
+
+type FakeElement = InstanceType<typeof page.FakeElement>;
+
+type ElementFields = Partial<Pick<FakeElement, "type" | "isContentEditable" | "isConnected">> & {
+  readonly parent?: HTMLElement;
+};
+
+function element(tagName: string, { parent, ...fields }: ElementFields = {}): HTMLElement {
+  const inside = parent instanceof page.FakeElement ? parent : null;
+  const fake = Object.assign(new page.FakeElement(tagName, inside), fields);
+  if (fake instanceof HTMLElement) {
+    return fake;
+  }
+  throw new Error("HTMLElement is not the stub");
+}
+
+function focus(target: HTMLElement | null): void {
+  page.document.activeElement = target instanceof page.FakeElement ? target : null;
+  send(page.window, "focus");
+}
 
 let scope: EffectScope;
 
 beforeEach(() => {
   page.document.visibilityState = "visible";
+  page.document.activeElement = null;
   scope = effectScope();
 });
 
@@ -65,8 +112,11 @@ afterEach(() => {
   scope.stop();
 });
 
-function heldIn(within: EffectScope = scope): Readonly<{ value: boolean }> {
-  const held = within.run(() => useShiftHeld());
+function heldIn(
+  within: EffectScope = scope,
+  box?: HTMLElement | null,
+): Readonly<{ value: boolean }> {
+  const held = within.run(() => useShiftHeld(box === undefined ? undefined : shallowRef(box)));
   if (held === undefined) {
     throw new Error("scope stopped");
   }
@@ -183,6 +233,7 @@ test("while held, pointer events and no wheel are heard", async () => {
     "keydown",
     "keyup",
     "blur",
+    "focus",
     "pointerdown",
     "pointermove",
     "pointerup",
@@ -203,11 +254,12 @@ test.each(["pointerdown", "pointermove", "pointerup"])(
   },
 );
 
-test("every filter shares one state and one set of listeners until the last one goes", () => {
+test("every box shares one state, one focus source and one set of listeners until the last one goes", () => {
   const other = effectScope();
-  const held = heldIn();
-  const otherHeld = heldIn(other);
-  expect(otherHeld).toBe(held);
+  heldIn();
+  const otherHeld = heldIn(other, element("DIV"));
+  expect(page.window.count.get("keydown")).toBe(1);
+  expect(page.window.count.get("focus")).toBe(1);
 
   scope.stop();
   send(page.window, "keydown", { key: "Shift" });
@@ -220,7 +272,7 @@ test("every filter shares one state and one set of listeners until the last one 
 test("held_and_taps_share_one_listener_set", () => {
   const other = effectScope();
   const held = heldIn();
-  expect([...page.window.listening.keys()]).toEqual(["keydown", "keyup", "blur"]);
+  expect([...page.window.listening.keys()]).toEqual(["keydown", "keyup", "blur", "focus"]);
   send(page.window, "keydown", { key: "Shift" });
   expect(held.value).toBe(true);
 
@@ -236,4 +288,78 @@ test("held_and_taps_share_one_listener_set", () => {
 
   other.stop();
   expect([...page.window.listening.keys()]).toEqual([]);
+});
+
+test("a text area, a text-like input and an editable element are text fields", () => {
+  expect(isTextField(element("TEXTAREA"))).toBe(true);
+  expect(isTextField(element("INPUT", { type: "text" }))).toBe(true);
+  expect(isTextField(element("INPUT", { type: "search" }))).toBe(true);
+  expect(isTextField(element("DIV", { isContentEditable: true }))).toBe(true);
+});
+
+test.each(["checkbox", "radio", "button", "range", "color"])(
+  "a %s input is no text field",
+  (type) => {
+    expect(isTextField(element("INPUT", { type }))).toBe(false);
+  },
+);
+
+test("a button, a plain element and nothing are no text fields", () => {
+  expect(isTextField(element("BUTTON"))).toBe(false);
+  expect(isTextField(element("DIV"))).toBe(false);
+  expect(isTextField(null)).toBe(false);
+});
+
+test("with no text field focused, Shift shows in the window and in every box", () => {
+  const box = element("SECTION");
+  const app = heldIn();
+  const inBox = heldIn(scope, box);
+
+  for (const focused of [null, element("BUTTON", { parent: box }), element("DIV")]) {
+    focus(focused);
+    send(page.window, "keydown", { key: "Shift" });
+    expect([app.value, inBox.value]).toEqual([true, true]);
+    send(page.window, "keyup", { key: "Shift" });
+    expect([app.value, inBox.value]).toEqual([false, false]);
+  }
+});
+
+test("with a text field focused, Shift shows only in the box that holds it", () => {
+  const box = element("SECTION");
+  const otherBox = element("SECTION");
+  const app = heldIn();
+  const inBox = heldIn(scope, box);
+  const inOther = heldIn(scope, otherBox);
+  const unmounted = heldIn(scope, null);
+
+  focus(element("TEXTAREA", { parent: element("DIV", { parent: box }) }));
+  send(page.window, "keydown", { key: "Shift" });
+  expect([app.value, inBox.value, inOther.value, unmounted.value]).toEqual([
+    false,
+    true,
+    false,
+    false,
+  ]);
+});
+
+test("moving focus while Shift is held moves where it shows at once", () => {
+  const box = element("SECTION");
+  const app = heldIn();
+  const inBox = heldIn(scope, box);
+  const field = element("INPUT", { type: "text", parent: box });
+  send(page.window, "keydown", { key: "Shift" });
+
+  focus(field);
+  expect([app.value, inBox.value]).toEqual([false, true]);
+  focus(null);
+  expect([app.value, inBox.value]).toEqual([true, true]);
+  focus(element("DIV", { isContentEditable: true }));
+  expect([app.value, inBox.value]).toEqual([false, false]);
+});
+
+test("a focused text field taken out of the page no longer holds Shift back", () => {
+  const app = heldIn();
+  focus(element("TEXTAREA", { isConnected: false }));
+  send(page.window, "keydown", { key: "Shift" });
+  expect(app.value).toBe(true);
 });

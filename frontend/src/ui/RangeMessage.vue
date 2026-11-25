@@ -24,12 +24,13 @@ import { useShiftHeld } from "./useShiftHeld";
 
 const props = defineProps<{ message: Message; thread: ThreadId }>();
 
+const root = useTemplateRef<HTMLLIElement>("root");
 const linkText = useTemplateRef<HTMLSpanElement>("linkText");
 const postButton = useTemplateRef<HTMLButtonElement>("postButton");
 const editButton = useTemplateRef<HTMLButtonElement>("editButton");
 const { gitlab, threads, ai, deleteNote } = useRangeStore();
 const copied = shallowRef(false);
-const shift = useShiftHeld();
+const shift = useShiftHeld(root);
 
 const threadAi = computed(() => (ai === null ? null : ai.of(props.thread)));
 const answer = computed((): AnswerView | null => {
@@ -142,7 +143,7 @@ async function copy(text: string): Promise<void> {
 </script>
 
 <template>
-  <li class="flex flex-col gap-1 py-2">
+  <li ref="root" class="flex flex-col gap-1 py-2">
     <RangeMessageEditor
       v-if="postText !== null"
       :message="message.id"

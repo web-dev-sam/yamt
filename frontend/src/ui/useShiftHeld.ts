@@ -1,7 +1,8 @@
-import { createSharedComposable } from "@vueuse/core";
+import { createSharedComposable, useActiveElement } from "@vueuse/core";
 import { computed, type Ref } from "vue";
 
 import { useKeyHold, type KeyHold } from "./keyHold";
+import { isTypingTarget } from "./typingTarget";
 
 export type ShiftEvent =
   | { readonly kind: "keydown"; readonly key: string }
@@ -54,11 +55,32 @@ const SHIFT_HOLD: KeyHold<ShiftState> = {
 };
 
 const useShiftState = createSharedComposable(() => useKeyHold(SHIFT_HOLD, POINTER_EVENTS));
+const useFocused = createSharedComposable(() => useActiveElement());
 
-export const useShiftHeld = createSharedComposable((): Readonly<Ref<boolean>> => {
+/** Rule 1 of `docs/slices/request-shift-in-text-field.md`: a text area, a text-like input or an editable element. */
+export function isTextField(element: Element | null): boolean {
+  return (
+    isTypingTarget(element) ||
+    (element !== null && "isContentEditable" in element && element.isContentEditable === true)
+  );
+}
+
+function shownWith(focused: Element | null, within: HTMLElement | null): boolean {
+  if (focused === null || !focused.isConnected || !isTextField(focused)) {
+    return true;
+  }
+  return within !== null && within.contains(focused);
+}
+
+/** Shift held, shown only where it belongs: true while Shift is held and either no text field has focus, or the
+ *  focused text field is inside `within`. No `within`: false whenever a text field has focus. */
+export function useShiftHeld(within?: Readonly<Ref<HTMLElement | null>>): Readonly<Ref<boolean>> {
   const state = useShiftState();
-  return computed(() => state.value.kind === "held");
-});
+  const focused = useFocused();
+  return computed(
+    () => state.value.kind === "held" && shownWith(focused.value ?? null, within?.value ?? null),
+  );
+}
 
 /** Counts Shift taps: Shift down then up with no other key and no pointer press between. */
 export const useShiftTaps = createSharedComposable((): Readonly<Ref<number>> => {

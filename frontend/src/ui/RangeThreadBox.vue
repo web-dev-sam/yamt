@@ -35,7 +35,7 @@ const PROMPTS = {
 
 const field = useTemplateRef<HTMLTextAreaElement>("field");
 const { threads, ai, gitlab } = useRangeStore();
-const shift = useShiftHeld();
+const shift = useShiftHeld(field);
 
 const box = computed(() => threads.boxOf(props.threadKey));
 const draft = computed(() => (box.value?.kind === "draft" ? box.value.draft : null));

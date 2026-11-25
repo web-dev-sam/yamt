@@ -51,9 +51,10 @@ const ICONS: Readonly<Record<ListFilter, Component>> = {
   label: Tag,
 };
 
+const root = useTemplateRef<HTMLDivElement>("root");
 const opener = useTemplateRef<HTMLButtonElement>("opener");
 const box = useTemplateRef("box");
-const shift = useShiftHeld();
+const shift = useShiftHeld(root);
 
 const name = computed(() => filterName(props.filter));
 const menu = computed(() => box.value?.menu ?? null);
@@ -90,6 +91,7 @@ function item(choice: Choice<Value>): Item {
 
 <template>
   <div
+    ref="root"
     class="relative flex items-center"
     @pointerenter="emit('pointerEnter')"
     @pointerleave="emit('pointerLeave')"

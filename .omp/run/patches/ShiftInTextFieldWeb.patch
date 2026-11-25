@@ -1,0 +1,368 @@
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 1841c5a..9e42ee1 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -18,7 +18,9 @@ The sidebar's next file (request `docs/slices/request-sidebar-next-file.md`, pla
+ 
+ Range threads (plan §2 #116–#120): `rangeThreads.ts` (list, open set, drafts through `rangeDrafts.ts`, counts, `boxOf`) and `rangeGitLab.ts` (the check, Send, `postButton`/`sendButton`/`queueButton`, the send result) are held by `rangeStore`; every thread word is in `rangeThreadText.ts` (labels, prompts, `threadCountText`, `sendNoticeRow`; Copy/Copied are `serverText.ts`'s). `RangeView` renders `RangeThreadLayer.vue`, which teleports one `RangeThreadBox.vue` per key of `useRangeController`'s `threadHosts` into the host the editor keeps for that thread, so a box keeps its DOM, focus and typed text across CodeMirror redraws. A box is a draft (place, text, Queue/Note/Cancel) or an open thread (place, collapse, one `RangeMessage.vue` per message, the reply field); a collapsed thread has no host and so no box. A thread's place is a `ThreadPlace` (plan §2 #145–#148): a drag over the line numbers reaches `startThread(file, place)` through `rangeThreadParts`' `events`; it focuses the open draft of the same file whose place has the same `start` (`sameDiffLine`) and an `end` in the same column on the same line (`rangeDrafts.ts` `samePlace`), and any other place is a new draft, even one ending on the same line. `threadPlaceText(entry, place)` is the box header, its `aria-label` and the AI's `RELATIVE_FILE_PATH_WITH_LINE`: each end is a removed line's old path (renamed) and old number, or any other line's path and new number; one line reads `path:204`, both ends removed or neither `path:201-204`, one of each `path:-200 to +204`, and one of each in a renamed file `old.md:-3 to new.md:+4`. `RangeMessage` shows a note's text or the one `aiAnswer` line (an exhaustive switch C replaces), or in its place the message's open `RangeMessageEditor.vue`; the `postButton` (disabled ones keep their sentence as title on a wrapper), the posting label, and for a pending message the link as selectable text with Copy (a failed clipboard write selects the link). `postButton` returns the label, the title and the press action (`queue` | `write` | `unqueue` | null); `queue` (a note, plan §2 #198) queues its text at once; `write` (an AI answer) opens `RangeMessageEditor.vue` (`box="post"`, label "Text to post", Queue) in the message's place by writing a `post` draft (`rangeDrafts.ts`, keyed by `MessageId`: `postDraft`/`writePost`/`dropPost`), so a half-edited Post text survives a collapse and the 16-view eviction; a queue that lands drops it, and focus moves to the message's Post/Unqueue button after a queue or a Cancel. `RangeMessageEditor.vue` is the one in-place message editor for Post and Edit: it shows the `text` and the `button` (`rangeGitLab.ts` `ButtonView`) `RangeMessage` passes and writes the draft its `box` names, focuses its field on mount, keeps focus in the field on a submit press (`@mousedown.prevent`) and emits `submit(text, sendNow)`/`cancel` unless the button is off; Edit's Save is off while the text is blank or a block is set (its text the title), Post's button is `queueButton`'s (below). A failed clipboard write selects the link (`copyOrSelect.ts`, shared with `ServerMenu`). Keys in every box field (the range boxes and the merge-request reply field `MergeRequestReplyField.vue`) go through the window-neutral `boxKeys.ts` `boxKeydown`: `Mod-Enter` submits and `Escape` cancels (built with `keys.ts` `keyList`, matched by `pressesKey`; only the composing check is its own) (a draft is dropped, a reply cleared), both `preventDefault` and `stopPropagation`; every other key stays the field's. `RangeApp` calls `fileListKey(event, navigator.platform)` as the other roots do; the box's Queue and Note keep focus in the field (`@mousedown.prevent`). `RangeSendButton.vue` sits left of the gear in each `RangeView` header; `RangeApp` shows the last send's result (`sendNoticeRow`) as a closable `NoticeBar` row and passes each file's thread count to `RangeFileRow` (a muted speech bubble, none at 0).
+ 
+-Queue and Note (request `docs/slices/request-comment-queue.md`, plan §2 #198): the thread box's buttons are Queue (primary, first) and Note (outlined, today's add through `rangeThreads.ts` `addTyped`; Ctrl/Cmd+Enter), then Ask AI / Stop and Cancel. `rangeGitLab.ts` `queueButton(text, sendNow)` is the one rule for the box's Queue and the Post box's Queue: label Queue, or Send while `useShiftHeld()` is true; off with the gate's sentence while not lined up (Checking GitLab… before the first answer), Send also off while a send runs (`SEND_RUNNING_TITLE`), else off only for a blank text, its title `queueTitle`/`sendOneTitle`. The click's own `shiftKey` is `sendNow`. `RangeMessage.vue` computes each box's `ButtonView` (the Post box's `queueButton`, the Edit box's Save) and hands it with the draft's text to `RangeMessageEditor.vue`, which shows them and knows no button rule. `queueTyped(to, text, sendNow)` (the box) and `queuePost(message, text, sendNow)` (the Post box) re-check that rule, then add (`addTyped` names the new message), `queue` and, with `sendNow`, run the one send routine (`send(state, of, call)`, shared with Send to GitLab: its progress, result notice and `notLinedUp` check) over `sendMessage`; each step stops the chain on a failure, which goes through the problem path, so the message stays a note or queued. A send that finds another one running reports `SendRunning` under the send step, so a Shift+Send that loses that race leaves its message queued with a problem shown.
++Queue and Note (request `docs/slices/request-comment-queue.md`, plan §2 #198): the thread box's buttons are Queue (primary, first) and Note (outlined, today's add through `rangeThreads.ts` `addTyped`; Ctrl/Cmd+Enter), then Ask AI / Stop and Cancel. `rangeGitLab.ts` `queueButton(text, sendNow)` is the one rule for the box's Queue and the Post box's Queue: label Queue, or Send while the box's `useShiftHeld(within)` is true; off with the gate's sentence while not lined up (Checking GitLab… before the first answer), Send also off while a send runs (`SEND_RUNNING_TITLE`), else off only for a blank text, its title `queueTitle`/`sendOneTitle`. The click's own `shiftKey` is `sendNow`. `RangeMessage.vue` computes each box's `ButtonView` (the Post box's `queueButton`, the Edit box's Save) and hands it with the draft's text to `RangeMessageEditor.vue`, which shows them and knows no button rule. `queueTyped(to, text, sendNow)` (the box) and `queuePost(message, text, sendNow)` (the Post box) re-check that rule, then add (`addTyped` names the new message), `queue` and, with `sendNow`, run the one send routine (`send(state, of, call)`, shared with Send to GitLab: its progress, result notice and `notLinedUp` check) over `sendMessage`; each step stops the chain on a failure, which goes through the problem path, so the message stays a note or queued. A send that finds another one running reports `SendRunning` under the send step, so a Shift+Send that loses that race leaves its message queued with a problem shown.
++
++Shift in a focused text field (request `docs/slices/request-shift-in-text-field.md`, plan §2 #202): Shift typed in a text field (`useShiftHeld.ts` `isTextField`: a text area, a text-like input by `typingTarget.ts` `isTypingTarget`, or an editable element) reaches only its own box. `useShiftHeld(within?)` is true while Shift is held and either no text field has focus (or the focused one has left the page) or the focused field is inside `within`; with no `within` it is false whenever a text field has focus. Focus comes from one vueuse `useActiveElement` per window, shared like the key state, so focusing or leaving a field while Shift is held updates at once. `RangeApp.vue`'s folder sums pass no `within`; a thread box passes its own textarea (its root would hold its messages' Post boxes); a `RangeMessage` its `<li>`; `MergeRequestFilter.vue` its root, which holds its narrowing box. What a press does still reads the click's own `shiftKey`.
+ 
+ Edit and Delete (plan §2 #123): `rangeNoteChange.ts` holds both rules — `isChangeable` (a note not pending) decides whether `RangeMessage.vue` shows them, and `noteChangeBlock(sending, aiTurn)` (a send running first, then the thread's AI turn) turns them and Save off, with `noteChangeTitle`'s hover text. Edit writes an `edit` draft (`rangeDrafts.ts` `editDraft`/`writeEdit`/`dropEdit`), shown in the message's place by `RangeMessageEditor.vue` (`box="edit"`, label "Comment text", Save, titled with the block's text while blocked). Only a note gets an Edit draft and only an AI answer a Post draft, so a message never has both. `editNote` sends only a non-blank text and drops the draft when stored; focus returns to Edit after Save or Cancel. Delete goes through `rangeStore`'s `deleteNote`, which asks `{ kind: "deleteNote" }` first. Every list a reply brings (`setList`) drops the open state and the reply, Post and Edit drafts of threads and messages it no longer holds, and the Edit draft of a note no longer changeable (a Send that made it pending closes its box), so a thread removed with its last note leaves nothing behind.
+ 
+@@ -62,7 +64,7 @@ The start screen (request `docs/slices/request-mr-starts.md` part B, plan §2 #1
+ 
+ Hover (plan §2 #154, #155): `tooltip.ts` `vTooltip` is the page's only hover text (one tip per window, `tooltipPlacement`, 400 ms, at once within 300 ms of the last; it mirrors its text into `aria-description` unless that equals the `aria-label`); no `MergeRequest*`/`CiStatus*` component has a `title` (detector `mergeRequestTitles.test.ts`). WebKit sends no pointer events to a disabled button, so a control that can be disabled (a CI job without a log, the row action, open changes while fetching) carries its tip on a wrapper and the button `disabled:pointer-events-none`. `useHoverBox` is a box the pointer enters (CI, people, labels: opens at once on hover or focus); it and the due-date box close on a scroll outside them (`useScrollOutside`, capture phase, the one copy of that rule). `useHoverMenu` is one `useDropdownMenu` (`opened` with `kept`/`moved` focus; `dismiss` returns focus only from inside) for several hover-opened openers (300 ms close, a click pins): the View holds one `useHoverMenu<ListFilter | "review">` for the three filters and review mode's picker (at most one list open), finds each part's exposed `opener`/`menu`/`narrowBox` through its template refs, and focuses the narrowing box after an opener click; Escape with a list open closes the list, the page's only Escape (`MergeRequestsPage.test.ts`). `MergeRequestMenu.vue` is the one menu box of the filters and the picker (generic over the choice's value): the container (placed `above` or below, `keydown` → `menuKey`), above `NARROW_FROM` choices the narrowing box (`narrowLabel`/`narrowPlaceholder` of the list's name, emptied on each opening), and its default slot gets the `shown` choices (`narrowed` by the typed text); each menu exposes the box's `menu`/`narrowBox` as its own (detector `MergeRequestFilter.test.ts`: both menus render the same box).
+ 
+-Row details (plan §2 #151–#157): left to right `MergeRequestPicture.vue` of the author (24 px; initials of `initials` on `bg-primary` turned by `hue-rotate(pictureHue)`, the domain's `picture` as an `img` over them shown only once loaded and removed on error, `referrerpolicy="no-referrer"` written before `src`; nobody is the muted `user-round`), the text column (the "created … ago" hover is `dateTimeText`, "30.10.2026, 15:04", no locale; labels at the end of line 2: `MergeRequestLabels.vue`, the first chip in GitLab's colours and "+N" with a hover box of the rest), `MergeRequestPeople.vue` (`peopleStack`, generic over the domain `Person`: 3 overlapping pictures and "+N"; its hover box lists Assignees, then Reviewers with GitLab's re-request button `rotate-ccw` when `mayRerequest` and `reviewDone`, a spinner while the ask runs (`aria-disabled`, not `disabled`, so keyboard focus stays on it; when a reply removes the focused button, focus moves to the box itself), and the state icon; a refusal stays under its reviewer until the box closes, which emits `closed` → `dismissRerequestRefusals`), `MergeRequestDueDate.vue` (a muted calendar, or the date `DD.MM.YYYY` over the days left in the error colour when overdue; its `role="dialog"` box "Choose a due date" holds a text field on its own draft (`v-model`, set to the shown date when the box opens, so a re-render never rewrites it) that `typedDay` reads on Enter — a refused text stays as typed, sets `aria-invalid` and the error border, saves nothing —, `MergeRequestCalendar.vue` and Today (`PICK_TODAY`) / Clear; only Enter, a click or a footer button saves, never blur), then discussions and approvals (`approversText`, one name per line). `MergeRequestCalendar.vue` (`selected`, `today`, emits `pick`) is shadcn's Calendar: it owns the focused day, and the shown month is the focused day's (`monthOf`); the caption between the Previous / Next month chevrons, `WEEKDAYS` and `monthGrid`'s six weeks as `role="grid"` labelled by the caption, each day a button named `dayName` (`aria-selected` on its gridcell, `aria-current="date"` today); one tab stop (roving `tabindex`), the WAI-ARIA date-picker keys by `movedDay` (arrows, Home/End, PageUp/PageDown, Shift for a year; Enter/Space are the button's click), and it focuses its day when it mounts. Three-state filters: `mergeRequestFilters.ts` `click(filter, value, shift)` with the click's `shiftKey`; while Shift is held (`useShiftHeld.ts` `useShiftHeld()`, one state per window shared by every filter and every CI box through vueuse `createSharedComposable`: the rule `shiftAfter` over `ShiftState` — `up` or `held { alone }`, both with a `taps` count — on `keyHold.ts`'s one listener set, `useKeyHold(KeyHold<S>)`, generic over its state, which the shell Alt's boolean hold uses too; held from Shift's keydown to its keyup by key name, since WebKitGTK on X11 reports Shift still set on its own release; up on blur, a hidden page, or a pointer event without `shiftKey`, none of which counts a tap) every value shows a muted `circle-minus`, an excluded one keeps it in the error colour with its label struck and is named `not <label>`. Due dates (`mergeRequestDueDates.ts`, key `yamt.mergeRequests.dueDates`, per repository) put dated rows first (`datedFirst`, by `dueOf`, the one day lookup the review order reads too); re-request asks are `mergeRequestRerequests.ts`, whose `requested` reply replaces the row's reviewers.
++Row details (plan §2 #151–#157): left to right `MergeRequestPicture.vue` of the author (24 px; initials of `initials` on `bg-primary` turned by `hue-rotate(pictureHue)`, the domain's `picture` as an `img` over them shown only once loaded and removed on error, `referrerpolicy="no-referrer"` written before `src`; nobody is the muted `user-round`), the text column (the "created … ago" hover is `dateTimeText`, "30.10.2026, 15:04", no locale; labels at the end of line 2: `MergeRequestLabels.vue`, the first chip in GitLab's colours and "+N" with a hover box of the rest), `MergeRequestPeople.vue` (`peopleStack`, generic over the domain `Person`: 3 overlapping pictures and "+N"; its hover box lists Assignees, then Reviewers with GitLab's re-request button `rotate-ccw` when `mayRerequest` and `reviewDone`, a spinner while the ask runs (`aria-disabled`, not `disabled`, so keyboard focus stays on it; when a reply removes the focused button, focus moves to the box itself), and the state icon; a refusal stays under its reviewer until the box closes, which emits `closed` → `dismissRerequestRefusals`), `MergeRequestDueDate.vue` (a muted calendar, or the date `DD.MM.YYYY` over the days left in the error colour when overdue; its `role="dialog"` box "Choose a due date" holds a text field on its own draft (`v-model`, set to the shown date when the box opens, so a re-render never rewrites it) that `typedDay` reads on Enter — a refused text stays as typed, sets `aria-invalid` and the error border, saves nothing —, `MergeRequestCalendar.vue` and Today (`PICK_TODAY`) / Clear; only Enter, a click or a footer button saves, never blur), then discussions and approvals (`approversText`, one name per line). `MergeRequestCalendar.vue` (`selected`, `today`, emits `pick`) is shadcn's Calendar: it owns the focused day, and the shown month is the focused day's (`monthOf`); the caption between the Previous / Next month chevrons, `WEEKDAYS` and `monthGrid`'s six weeks as `role="grid"` labelled by the caption, each day a button named `dayName` (`aria-selected` on its gridcell, `aria-current="date"` today); one tab stop (roving `tabindex`), the WAI-ARIA date-picker keys by `movedDay` (arrows, Home/End, PageUp/PageDown, Shift for a year; Enter/Space are the button's click), and it focuses its day when it mounts. Three-state filters: `mergeRequestFilters.ts` `click(filter, value, shift)` with the click's `shiftKey`; while Shift is held (`useShiftHeld.ts` `useShiftHeld(root)`, off while a text field outside the filter has focus (plan §2 #202, above); one key state per window shared by every filter and every CI box through vueuse `createSharedComposable`: the rule `shiftAfter` over `ShiftState` — `up` or `held { alone }`, both with a `taps` count — on `keyHold.ts`'s one listener set, `useKeyHold(KeyHold<S>)`, generic over its state, which the shell Alt's boolean hold uses too; held from Shift's keydown to its keyup by key name, since WebKitGTK on X11 reports Shift still set on its own release; up on blur, a hidden page, or a pointer event without `shiftKey`, none of which counts a tap) every value shows a muted `circle-minus`, an excluded one keeps it in the error colour with its label struck and is named `not <label>`. Due dates (`mergeRequestDueDates.ts`, key `yamt.mergeRequests.dueDates`, per repository) put dated rows first (`datedFirst`, by `dueOf`, the one day lookup the review order reads too); re-request asks are `mergeRequestRerequests.ts`, whose `requested` reply replaces the row's reviewers.
+ 
+ Job logs (request `docs/slices/request-ci-job-log.md`, plan §2 #158–#161): `mergeRequestJobLogs.ts` holds the window's one log box (`jobLog`): Shift over the job already loading or shown changes nothing; any other job writes a new `loading` entry, and a reply is written only into the entry it was asked for (parsed once by `mergeRequests/` `jobLogView`); `closeJobLog` sets null. The search texts are remembered per job name, no repository key (`jobSearch`/`setJobSearch`, key `yamt.mergeRequests.jobSearches`); "" forgets one. A Shift tap is `useShiftTaps()` (`useShiftHeld.ts`): Shift down then up with no other key and no pointer press between, so Shift+Tab, Shift+click and a typed capital never count. `CiStatusBox.vue` watches the count, never `open && held` (a Shift held as the box opens would count), and asks for the pointed job (its `<li>`, since a disabled button gets no pointer events), else the focused one, only while its box is open, the job has a page and focus is in no text field (`typingTarget.ts` `isTypingTarget`, window-neutral; the log's own field included, so Shift there types a capital and switches nothing). The pointed and focused jobs are forgotten when the CI box closes (Escape removes the `<li>` without its `pointerleave`). The job whose log is shown has no hover tip (its tip would cover the log's header; a Shift press does not hide a tip). `CiStatusJobLog.vue` is a DOM child of the CI box's hover area, after the box, so `useHoverBox`'s one inside rule holds both and a scroll inside the log closes nothing; it sits left of the CI box, tops level (`useMenuPlacement`, clamped), is keyed by the job's page and closes when the CI box does. Escape in the log is the log's: it prevents the default and closes, and `CiStatusBox` puts focus on that job's button (found by its `data-job-page`); `useHoverBox` ignores an Escape already `defaultPrevented`, so a second Escape closes the CI box. A refused or failed log moves focus from the field to the log body, so Shift over the job asks again as its words say. Lines are static: one `div` per line, one `span` per run with `mergeRequestLogLook.ts` `runClasses` and the run's text as text (never markup); a run with an ANSI background takes the panel colour as its text colour (every `--color-ansi-*` is ≥ 4.5:1 against `--color-panel`, so the pair is too); the log opens at its end (`useFollowEnd`). The search (`search/` `matcherOf`, case-insensitive, mapped onto runs by `hitPlaces`) paints CSS Custom Highlights `job-log-match` and `job-log-current` over those text nodes, with no DOM change; every hit counts and is stepped, but `job-log-match` holds only the hits on lines in view ± one screen (`mergeRequests/` `firstLineBelow` on the lines' `offsetTop`, `placesOnLines`), rebuilt at once on a search and once per animation frame on a scroll or a step (tens of thousands of live ranges freeze WebKitGTK for seconds); the current hit starts at the last one and is centred by `scrollTop` only; Enter / Shift+Enter step it. Each name is registered once per log with one `Highlight`, cleared and refilled on every rebuild: WebKitGTK 2.54 leaves the ranges of a `Highlight` that `CSS.highlights.set` replaces painted (#2191). Both are deleted when the log unmounts. Opening fills the field with the remembered text, selected and searched. Words in `mergeRequestLogText.ts`.
+ 
+diff --git a/frontend/src/ui/MergeRequestFilter.vue b/frontend/src/ui/MergeRequestFilter.vue
+index 72ea725..7768a62 100644
+--- a/frontend/src/ui/MergeRequestFilter.vue
++++ b/frontend/src/ui/MergeRequestFilter.vue
+@@ -51,9 +51,10 @@ const ICONS: Readonly<Record<ListFilter, Component>> = {
+   label: Tag,
+ };
+ 
++const root = useTemplateRef<HTMLDivElement>("root");
+ const opener = useTemplateRef<HTMLButtonElement>("opener");
+ const box = useTemplateRef("box");
+-const shift = useShiftHeld();
++const shift = useShiftHeld(root);
+ 
+ const name = computed(() => filterName(props.filter));
+ const menu = computed(() => box.value?.menu ?? null);
+@@ -90,6 +91,7 @@ function item(choice: Choice<Value>): Item {
+ 
+ <template>
+   <div
++    ref="root"
+     class="relative flex items-center"
+     @pointerenter="emit('pointerEnter')"
+     @pointerleave="emit('pointerLeave')"
+diff --git a/frontend/src/ui/RangeMessage.vue b/frontend/src/ui/RangeMessage.vue
+index 18576f7..174bc44 100644
+--- a/frontend/src/ui/RangeMessage.vue
++++ b/frontend/src/ui/RangeMessage.vue
+@@ -24,12 +24,13 @@ import { useShiftHeld } from "./useShiftHeld";
+ 
+ const props = defineProps<{ message: Message; thread: ThreadId }>();
+ 
++const root = useTemplateRef<HTMLLIElement>("root");
+ const linkText = useTemplateRef<HTMLSpanElement>("linkText");
+ const postButton = useTemplateRef<HTMLButtonElement>("postButton");
+ const editButton = useTemplateRef<HTMLButtonElement>("editButton");
+ const { gitlab, threads, ai, deleteNote } = useRangeStore();
+ const copied = shallowRef(false);
+-const shift = useShiftHeld();
++const shift = useShiftHeld(root);
+ 
+ const threadAi = computed(() => (ai === null ? null : ai.of(props.thread)));
+ const answer = computed((): AnswerView | null => {
+@@ -142,7 +143,7 @@ async function copy(text: string): Promise<void> {
+ </script>
+ 
+ <template>
+-  <li class="flex flex-col gap-1 py-2">
++  <li ref="root" class="flex flex-col gap-1 py-2">
+     <RangeMessageEditor
+       v-if="postText !== null"
+       :message="message.id"
+diff --git a/frontend/src/ui/RangeThreadBox.vue b/frontend/src/ui/RangeThreadBox.vue
+index 76f202f..4cc7c19 100644
+--- a/frontend/src/ui/RangeThreadBox.vue
++++ b/frontend/src/ui/RangeThreadBox.vue
+@@ -35,7 +35,7 @@ const PROMPTS = {
+ 
+ const field = useTemplateRef<HTMLTextAreaElement>("field");
+ const { threads, ai, gitlab } = useRangeStore();
+-const shift = useShiftHeld();
++const shift = useShiftHeld(field);
+ 
+ const box = computed(() => threads.boxOf(props.threadKey));
+ const draft = computed(() => (box.value?.kind === "draft" ? box.value.draft : null));
+diff --git a/frontend/src/ui/useShiftHeld.test.ts b/frontend/src/ui/useShiftHeld.test.ts
+index 79d4d0d..bbda84b 100644
+--- a/frontend/src/ui/useShiftHeld.test.ts
++++ b/frontend/src/ui/useShiftHeld.test.ts
+@@ -1,7 +1,8 @@
+ import { afterEach, beforeEach, expect, test, vi } from "vitest";
+-import { effectScope, nextTick, type EffectScope } from "vue";
++import { effectScope, nextTick, shallowRef, type EffectScope } from "vue";
+ 
+ import {
++  isTextField,
+   shiftAfter,
+   useShiftHeld,
+   useShiftTaps,
+@@ -22,6 +23,7 @@ function after(state: ShiftState, ...events: ShiftEvent[]): ShiftState {
+ const page = vi.hoisted(() => {
+   class Target extends EventTarget {
+     readonly listening = new Map<string, string>();
++    readonly count = new Map<string, number>();
+     override addEventListener(
+       type: string,
+       callback: EventListenerOrEventListenerObject | null,
+@@ -33,6 +35,7 @@ const page = vi.hoisted(() => {
+         flags.passive === true ? "passive" : "",
+       ];
+       this.listening.set(type, words.filter((word) => word !== "").join(" "));
++      this.count.set(type, (this.count.get(type) ?? 0) + 1);
+       super.addEventListener(type, callback, options);
+     }
+     override removeEventListener(
+@@ -41,23 +44,67 @@ const page = vi.hoisted(() => {
+       options?: EventListenerOptions | boolean,
+     ): void {
+       this.listening.delete(type);
++      this.count.set(type, (this.count.get(type) ?? 0) - 1);
+       super.removeEventListener(type, callback, options);
+     }
+   }
+-  const document = Object.assign(new Target(), {
+-    visibilityState: "visible",
+-    createElement: () => ({}),
+-  });
++  class FakeElement {
++    type = "";
++    isContentEditable = false;
++    isConnected = true;
++    constructor(
++      readonly tagName: string,
++      readonly parent: FakeElement | null,
++    ) {}
++    contains(other: unknown): boolean {
++      for (let node = other; node instanceof FakeElement; node = node.parent) {
++        if (node === this) {
++          return true;
++        }
++      }
++      return false;
++    }
++  }
++  class FakeDocument extends Target {
++    visibilityState = "visible";
++    activeElement: FakeElement | null = null;
++    createElement(): object {
++      return {};
++    }
++  }
++  const document = new FakeDocument();
+   const window = Object.assign(new Target(), { document });
+   vi.stubGlobal("window", window);
+   vi.stubGlobal("document", document);
+-  return { window, document };
++  vi.stubGlobal("HTMLElement", FakeElement);
++  return { window, document, FakeElement };
+ });
+ 
++type FakeElement = InstanceType<typeof page.FakeElement>;
++
++type ElementFields = Partial<Pick<FakeElement, "type" | "isContentEditable" | "isConnected">> & {
++  readonly parent?: HTMLElement;
++};
++
++function element(tagName: string, { parent, ...fields }: ElementFields = {}): HTMLElement {
++  const inside = parent instanceof page.FakeElement ? parent : null;
++  const fake = Object.assign(new page.FakeElement(tagName, inside), fields);
++  if (fake instanceof HTMLElement) {
++    return fake;
++  }
++  throw new Error("HTMLElement is not the stub");
++}
++
++function focus(target: HTMLElement | null): void {
++  page.document.activeElement = target instanceof page.FakeElement ? target : null;
++  send(page.window, "focus");
++}
++
+ let scope: EffectScope;
+ 
+ beforeEach(() => {
+   page.document.visibilityState = "visible";
++  page.document.activeElement = null;
+   scope = effectScope();
+ });
+ 
+@@ -65,8 +112,11 @@ afterEach(() => {
+   scope.stop();
+ });
+ 
+-function heldIn(within: EffectScope = scope): Readonly<{ value: boolean }> {
+-  const held = within.run(() => useShiftHeld());
++function heldIn(
++  within: EffectScope = scope,
++  box?: HTMLElement | null,
++): Readonly<{ value: boolean }> {
++  const held = within.run(() => useShiftHeld(box === undefined ? undefined : shallowRef(box)));
+   if (held === undefined) {
+     throw new Error("scope stopped");
+   }
+@@ -183,6 +233,7 @@ test("while held, pointer events and no wheel are heard", async () => {
+     "keydown",
+     "keyup",
+     "blur",
++    "focus",
+     "pointerdown",
+     "pointermove",
+     "pointerup",
+@@ -203,11 +254,12 @@ test.each(["pointerdown", "pointermove", "pointerup"])(
+   },
+ );
+ 
+-test("every filter shares one state and one set of listeners until the last one goes", () => {
++test("every box shares one state, one focus source and one set of listeners until the last one goes", () => {
+   const other = effectScope();
+-  const held = heldIn();
+-  const otherHeld = heldIn(other);
+-  expect(otherHeld).toBe(held);
++  heldIn();
++  const otherHeld = heldIn(other, element("DIV"));
++  expect(page.window.count.get("keydown")).toBe(1);
++  expect(page.window.count.get("focus")).toBe(1);
+ 
+   scope.stop();
+   send(page.window, "keydown", { key: "Shift" });
+@@ -220,7 +272,7 @@ test("every filter shares one state and one set of listeners until the last one
+ test("held_and_taps_share_one_listener_set", () => {
+   const other = effectScope();
+   const held = heldIn();
+-  expect([...page.window.listening.keys()]).toEqual(["keydown", "keyup", "blur"]);
++  expect([...page.window.listening.keys()]).toEqual(["keydown", "keyup", "blur", "focus"]);
+   send(page.window, "keydown", { key: "Shift" });
+   expect(held.value).toBe(true);
+ 
+@@ -237,3 +289,77 @@ test("held_and_taps_share_one_listener_set", () => {
+   other.stop();
+   expect([...page.window.listening.keys()]).toEqual([]);
+ });
++
++test("a text area, a text-like input and an editable element are text fields", () => {
++  expect(isTextField(element("TEXTAREA"))).toBe(true);
++  expect(isTextField(element("INPUT", { type: "text" }))).toBe(true);
++  expect(isTextField(element("INPUT", { type: "search" }))).toBe(true);
++  expect(isTextField(element("DIV", { isContentEditable: true }))).toBe(true);
++});
++
++test.each(["checkbox", "radio", "button", "range", "color"])(
++  "a %s input is no text field",
++  (type) => {
++    expect(isTextField(element("INPUT", { type }))).toBe(false);
++  },
++);
++
++test("a button, a plain element and nothing are no text fields", () => {
++  expect(isTextField(element("BUTTON"))).toBe(false);
++  expect(isTextField(element("DIV"))).toBe(false);
++  expect(isTextField(null)).toBe(false);
++});
++
++test("with no text field focused, Shift shows in the window and in every box", () => {
++  const box = element("SECTION");
++  const app = heldIn();
++  const inBox = heldIn(scope, box);
++
++  for (const focused of [null, element("BUTTON", { parent: box }), element("DIV")]) {
++    focus(focused);
++    send(page.window, "keydown", { key: "Shift" });
++    expect([app.value, inBox.value]).toEqual([true, true]);
++    send(page.window, "keyup", { key: "Shift" });
++    expect([app.value, inBox.value]).toEqual([false, false]);
++  }
++});
++
++test("with a text field focused, Shift shows only in the box that holds it", () => {
++  const box = element("SECTION");
++  const otherBox = element("SECTION");
++  const app = heldIn();
++  const inBox = heldIn(scope, box);
++  const inOther = heldIn(scope, otherBox);
++  const unmounted = heldIn(scope, null);
++
++  focus(element("TEXTAREA", { parent: element("DIV", { parent: box }) }));
++  send(page.window, "keydown", { key: "Shift" });
++  expect([app.value, inBox.value, inOther.value, unmounted.value]).toEqual([
++    false,
++    true,
++    false,
++    false,
++  ]);
++});
++
++test("moving focus while Shift is held moves where it shows at once", () => {
++  const box = element("SECTION");
++  const app = heldIn();
++  const inBox = heldIn(scope, box);
++  const field = element("INPUT", { type: "text", parent: box });
++  send(page.window, "keydown", { key: "Shift" });
++
++  focus(field);
++  expect([app.value, inBox.value]).toEqual([false, true]);
++  focus(null);
++  expect([app.value, inBox.value]).toEqual([true, true]);
++  focus(element("DIV", { isContentEditable: true }));
++  expect([app.value, inBox.value]).toEqual([false, false]);
++});
++
++test("a focused text field taken out of the page no longer holds Shift back", () => {
++  const app = heldIn();
++  focus(element("TEXTAREA", { isConnected: false }));
++  send(page.window, "keydown", { key: "Shift" });
++  expect(app.value).toBe(true);
++});
+diff --git a/frontend/src/ui/useShiftHeld.ts b/frontend/src/ui/useShiftHeld.ts
+index 6513708..d17bf69 100644
+--- a/frontend/src/ui/useShiftHeld.ts
++++ b/frontend/src/ui/useShiftHeld.ts
+@@ -1,7 +1,8 @@
+-import { createSharedComposable } from "@vueuse/core";
++import { createSharedComposable, useActiveElement } from "@vueuse/core";
+ import { computed, type Ref } from "vue";
+ 
+ import { useKeyHold, type KeyHold } from "./keyHold";
++import { isTypingTarget } from "./typingTarget";
+ 
+ export type ShiftEvent =
+   | { readonly kind: "keydown"; readonly key: string }
+@@ -54,11 +55,32 @@ const SHIFT_HOLD: KeyHold<ShiftState> = {
+ };
+ 
+ const useShiftState = createSharedComposable(() => useKeyHold(SHIFT_HOLD, POINTER_EVENTS));
++const useFocused = createSharedComposable(() => useActiveElement());
+ 
+-export const useShiftHeld = createSharedComposable((): Readonly<Ref<boolean>> => {
++/** Rule 1 of `docs/slices/request-shift-in-text-field.md`: a text area, a text-like input or an editable element. */
++export function isTextField(element: Element | null): boolean {
++  return (
++    isTypingTarget(element) ||
++    (element !== null && "isContentEditable" in element && element.isContentEditable === true)
++  );
++}
++
++function shownWith(focused: Element | null, within: HTMLElement | null): boolean {
++  if (focused === null || !focused.isConnected || !isTextField(focused)) {
++    return true;
++  }
++  return within !== null && within.contains(focused);
++}
++
++/** Shift held, shown only where it belongs: true while Shift is held and either no text field has focus, or the
++ *  focused text field is inside `within`. No `within`: false whenever a text field has focus. */
++export function useShiftHeld(within?: Readonly<Ref<HTMLElement | null>>): Readonly<Ref<boolean>> {
+   const state = useShiftState();
+-  return computed(() => state.value.kind === "held");
+-});
++  const focused = useFocused();
++  return computed(
++    () => state.value.kind === "held" && shownWith(focused.value ?? null, within?.value ?? null),
++  );
++}
+ 
+ /** Counts Shift taps: Shift down then up with no other key and no pointer press between. */
+ export const useShiftTaps = createSharedComposable((): Readonly<Ref<number>> => {
