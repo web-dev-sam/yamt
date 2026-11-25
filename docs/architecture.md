@@ -2680,7 +2680,8 @@ still set on Shift's own release; up too on window blur, the page hidden, or a p
 release the page never saw; pointer listeners exist only while held), none of which counts a tap. Other keys keep it
 held, so capitals can be typed in the narrowing box. `useShiftHeld(within?)` is each user's own `computed` (plan §2
 #202): true while Shift is held and either no text field has focus (`isTextField`: `isTypingTarget`'s text-like
-`input`s and `textarea`, or an editable element), the focused field has left the page (`isConnected` false), or it is
+`input`s and `textarea` that are not `readOnly`, or an editable element not marked `aria-readonly="true"`, so the
+range diff's read-only CodeMirror content is none, #2608), the focused field has left the page (`isConnected` false), or it is
 inside `within`. The filter passes its root, which holds its menus and their narrowing box, so typing in the page's
 search field turns the icons off and typing in the narrowing box keeps them.
 
