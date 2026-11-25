@@ -50,12 +50,17 @@ const page = vi.hoisted(() => {
   }
   class FakeElement {
     type = "";
+    readOnly = false;
     isContentEditable = false;
     isConnected = true;
+    attributes: Readonly<Record<string, string>> = {};
     constructor(
       readonly tagName: string,
       readonly parent: FakeElement | null,
     ) {}
+    getAttribute(name: string): string | null {
+      return this.attributes[name] ?? null;
+    }
     contains(other: unknown): boolean {
       for (let node = other; node instanceof FakeElement; node = node.parent) {
         if (node === this) {
@@ -82,7 +87,9 @@ const page = vi.hoisted(() => {
 
 type FakeElement = InstanceType<typeof page.FakeElement>;
 
-type ElementFields = Partial<Pick<FakeElement, "type" | "isContentEditable" | "isConnected">> & {
+type ElementFields = Partial<
+  Pick<FakeElement, "type" | "readOnly" | "isContentEditable" | "isConnected" | "attributes">
+> & {
   readonly parent?: HTMLElement;
 };
 
@@ -308,6 +315,24 @@ test("a button, a plain element and nothing are no text fields", () => {
   expect(isTextField(element("BUTTON"))).toBe(false);
   expect(isTextField(element("DIV"))).toBe(false);
   expect(isTextField(null)).toBe(false);
+});
+
+test("a readOnly text area or input and an editable element marked aria-readonly are no text fields", () => {
+  expect(isTextField(element("TEXTAREA", { readOnly: true }))).toBe(false);
+  expect(isTextField(element("INPUT", { type: "text", readOnly: true }))).toBe(false);
+  const codeMirror = { isContentEditable: true, attributes: { "aria-readonly": "true" } };
+  expect(isTextField(element("DIV", codeMirror))).toBe(false);
+  const writable = { isContentEditable: true, attributes: { "aria-readonly": "false" } };
+  expect(isTextField(element("DIV", writable))).toBe(true);
+});
+
+test("Shift shows everywhere while a read-only editor has focus", () => {
+  const box = element("SECTION");
+  const app = heldIn();
+  const inBox = heldIn(scope, box);
+  focus(element("DIV", { isContentEditable: true, attributes: { "aria-readonly": "true" } }));
+  send(page.window, "keydown", { key: "Shift" });
+  expect([app.value, inBox.value]).toEqual([true, true]);
 });
 
 test("with no text field focused, Shift shows in the window and in every box", () => {

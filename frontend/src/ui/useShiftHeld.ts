@@ -57,11 +57,19 @@ const SHIFT_HOLD: KeyHold<ShiftState> = {
 const useShiftState = createSharedComposable(() => useKeyHold(SHIFT_HOLD, POINTER_EVENTS));
 const useFocused = createSharedComposable(() => useActiveElement());
 
-/** Rule 1 of `docs/slices/request-shift-in-text-field.md`: a text area, a text-like input or an editable element. */
+/** Rule 1 of `docs/slices/request-shift-in-text-field.md`: a field the user can type into, a text area or a text-like
+ *  input that is not `readOnly`, or an editable element not marked `aria-readonly` (CodeMirror's read-only content). */
 export function isTextField(element: Element | null): boolean {
+  if (element === null) {
+    return false;
+  }
+  if (isTypingTarget(element)) {
+    return !("readOnly" in element && element.readOnly === true);
+  }
   return (
-    isTypingTarget(element) ||
-    (element !== null && "isContentEditable" in element && element.isContentEditable === true)
+    "isContentEditable" in element &&
+    element.isContentEditable === true &&
+    element.getAttribute("aria-readonly") !== "true"
   );
 }
 
