@@ -6,6 +6,17 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Release 0.7.5 (session 61, owner: "release next patch version, and give the commands to push the tag")
+
+0.7.5 = 0.7.4 plus the diff windows' resizable columns and Shift in a text field reaching only its own box. The owner
+pushes `main`, waits for green ci, then tags.
+
+| row | slice                                                                                            | owner        | status  | evidence                            |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------- | ----------------------------------- |
+| 1   | release commit 0.7.5: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `7656b9c2` (`readmer check` exit 0) |
+| 2   | final run 0.7.5 before tagging (`briefs/release-0.7.5-verify.md`)                                | verifier     | running |                                     |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.5`, publish                                    | human        | todo    |                                     |
+
 ## Diff columns resizable (session 61; owner: "Make the diff views two column panes resizable like in the conflict 3-way split")
 
 Request `docs/slices/request-diff-pane-split.md` (rules 1–5, acceptance, non-goals); proposed plan #203 (extends
