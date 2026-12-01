@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.5] - 2026-12-01
+
 ### Added
 
 - The two columns of the diff windows can now be resized like the merge window's panes: drag the dotted handle above
@@ -673,7 +675,8 @@ The 0.6 line as a release: everything in 0.6.0-beta.1 and 0.6.0-beta.2 below, wi
 - On Linux with an NVIDIA driver, the app switches off WebKitGTK's DMABUF renderer itself.
 - Releases for Linux (AppImage, `.deb`) and macOS (`.dmg`, unsigned).
 
-[Unreleased]: ../../compare/v0.7.4...HEAD
+[Unreleased]: ../../compare/v0.7.5...HEAD
+[0.7.5]: ../../compare/v0.7.4...v0.7.5
 [0.7.4]: ../../compare/v0.7.3...v0.7.4
 [0.7.3]: ../../compare/v0.7.2...v0.7.3
 [0.7.2]: ../../compare/v0.7.1...v0.7.2
