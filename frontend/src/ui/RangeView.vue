@@ -9,8 +9,9 @@ import { COLLAPSE_LABEL } from "./collapsing";
 import { fileIcon } from "./fileIcon";
 import { ACTION_NAMES } from "./keyText";
 import MergeRequestsButton from "./MergeRequestsButton.vue";
+import PaneDivider from "./PaneDivider.vue";
 import PaneFrame from "./PaneFrame.vue";
-import { compareColumns } from "./paneSplit";
+import { diffColumns } from "./paneSplit";
 import RangeColumnHeading from "./RangeColumnHeading.vue";
 import RangeSendButton from "./RangeSendButton.vue";
 import { useRangeStore } from "./rangeStore";
@@ -25,6 +26,7 @@ import {
 } from "./rangeText";
 import RangeThreadLayer from "./RangeThreadLayer.vue";
 import SettingsButton from "./SettingsButton.vue";
+import { useDiffDivider } from "./usePaneDividers";
 import { takesSearchMove, useRangeController, type RangeViewKind } from "./useRangeController";
 import { useSearchGoTo } from "./useSearchGoTo";
 
@@ -35,7 +37,6 @@ const props = defineProps<{
   view: RangeViewKind;
 }>();
 
-const GRID_TEMPLATE_COLUMNS = compareColumns();
 const PREVIOUS = ACTION_NAMES["previous-change"];
 const NEXT = ACTION_NAMES["next-change"];
 
@@ -43,13 +44,24 @@ const left = useTemplateRef<HTMLDivElement>("left");
 const right = useTemplateRef<HTMLDivElement>("right");
 const strip = useTemplateRef<SVGSVGElement>("strip");
 const sentenceBox = useTemplateRef<HTMLParagraphElement>("sentenceBox");
-const { preferences, question, collapsing, toggleCollapsing, search, reviewed } = useRangeStore();
+const {
+  preferences,
+  question,
+  collapsing,
+  toggleCollapsing,
+  search,
+  reviewed,
+  diffSplit,
+  setDiffSplit,
+  resetDiffSplit,
+} = useRangeStore();
 const { marks, counted, busy } = reviewed;
 const { content, threadHosts, sentenceFocusAsks, moveToChange, goTo } = useRangeController(
   props.file,
   { left, right, strip },
   { preferences, view: props.view },
 );
+const divider = useDiffDivider({ left, right }, { setDiffSplit, resetDiffSplit });
 useSearchGoTo(
   search,
   () => props.shown,
@@ -57,6 +69,7 @@ useSearchGoTo(
   searchGoTo,
 );
 
+const gridTemplateColumns = computed(() => diffColumns(diffSplit.value));
 const icon = computed(() => fileIcon(props.file.path));
 const heading = computed(() => fileHeading(props.file));
 const since = computed(() => props.view === "sinceReview");
@@ -95,7 +108,7 @@ function reviewFromStart(): void {
 </script>
 
 <template>
-  <PaneFrame :shown="shown" :asking="question !== null" :columns="GRID_TEMPLATE_COLUMNS">
+  <PaneFrame :shown="shown" :asking="question !== null" :columns="gridTemplateColumns">
     <template #header>
       <header class="flex h-10 shrink-0 items-center gap-1 px-2">
         <button
@@ -172,11 +185,21 @@ function reviewFromStart(): void {
         {{ SINCE_REVIEW_HEADING }}
       </h3>
       <RangeColumnHeading v-else :column="columns.left" class="col-start-1 row-start-1" />
-      <div class="col-start-2 row-start-1 border-b border-separator" />
+      <PaneDivider
+        v-if="isColumns"
+        boundary="columns"
+        :handle="divider"
+        class="col-start-2 row-start-1 border-b border-separator"
+      />
+      <div v-else class="col-start-2 row-start-1 border-b border-separator" />
       <RangeColumnHeading :column="columns.right" class="col-start-3 row-start-1" />
       <template v-if="isColumns">
         <div ref="left" class="col-start-1 row-start-2 min-h-0 min-w-0" />
-        <div class="col-start-2 row-start-2" :class="stripLayer">
+        <div
+          class="col-start-2 row-start-2 cursor-col-resize"
+          :class="stripLayer"
+          v-on="divider.listeners"
+        >
           <svg ref="strip" aria-hidden="true" class="block h-full w-full" />
         </div>
         <div ref="right" class="col-start-3 row-start-2 min-h-0 min-w-0" />

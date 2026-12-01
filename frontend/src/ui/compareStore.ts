@@ -20,11 +20,11 @@ import { fileListKey, type KeyPress } from "./fileListKey";
 import type { MergeRequests } from "./mergeRequests";
 import { windowMergeRequests } from "./mergeRequestsStore";
 import type { NoticeRow } from "./noticeText";
+import { createDiffSplit, type DiffSplitState } from "./paneSplit";
 import { attempt, report, type Problem } from "./problem";
 import type { Question } from "./question";
 import { settingsScreen, type Screen } from "./screen";
-import { preferencesOf, settingsActions, startSettings } from "./settings";
-import type { SettingsInUse } from "./settings";
+import { preferencesOf, settingsActions, startSettings, type SettingsInUse } from "./settings";
 import { registerSettingsStore, type SettingsStore } from "./settingsStore";
 import { openAtStart, type WindowStart } from "./startScreen";
 import type { Preferences } from "./useMergeController";
@@ -72,7 +72,7 @@ export type CompareStore = SettingsStore &
     dismissProblem(): void;
     answer(yes: boolean): void;
     dismissQuestion(): void;
-  };
+  } & DiffSplitState;
 
 type Refs = {
   readonly tabs: ShallowRef<readonly TabEntry[]>;
@@ -137,6 +137,7 @@ export function createCompareStore(source: CompareSource, start: WindowStart): C
     ...tabActions(state),
     ...columnActions(state),
     ...createCompareNotices(state),
+    ...createDiffSplit(),
     ...chromeActions(state),
     ...settingsScreen(refs.screen),
   };

@@ -3,11 +3,14 @@ import type { Side } from "../ipc";
 import ResizeDots from "./ResizeDots.vue";
 import type { ColumnDragBinding } from "./useColumnDrag";
 
-defineProps<{ side: Side; handle: ColumnDragBinding }>();
+type Boundary = Side | "columns";
 
-const LABEL: Readonly<Record<Side, string>> = {
+defineProps<{ boundary: Boundary; handle: ColumnDragBinding }>();
+
+const LABEL: Readonly<Record<Boundary, string>> = {
   local: "Local and Result widths",
   remote: "Result and Remote widths",
+  columns: "Left and Right widths",
 };
 </script>
 
@@ -15,7 +18,7 @@ const LABEL: Readonly<Record<Side, string>> = {
   <div
     role="separator"
     aria-orientation="vertical"
-    :aria-label="LABEL[side]"
+    :aria-label="LABEL[boundary]"
     class="flex cursor-col-resize items-center justify-center"
     v-on="handle.listeners"
   >

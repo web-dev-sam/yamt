@@ -234,7 +234,7 @@ function shownKeydown(event: KeyboardEvent): void {
         </button>
       </div>
       <PaneDivider
-        side="local"
+        boundary="local"
         :handle="dividers.local"
         class="col-start-2 row-start-1 border-b border-separator"
       />
@@ -259,7 +259,7 @@ function shownKeydown(event: KeyboardEvent): void {
         />
       </div>
       <PaneDivider
-        side="remote"
+        boundary="remote"
         :handle="dividers.remote"
         class="col-start-4 row-start-1 border-b border-separator"
       />

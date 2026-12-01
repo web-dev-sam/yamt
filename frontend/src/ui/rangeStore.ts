@@ -22,6 +22,7 @@ import { fileListKey, type KeyPress } from "./fileListKey";
 import { createFileListMode, type FileListView } from "./fileListMode";
 import type { MergeRequests } from "./mergeRequests";
 import { windowMergeRequests } from "./mergeRequestsStore";
+import { createDiffSplit, type DiffSplitState } from "./paneSplit";
 import { attempt, report, type Problem } from "./problem";
 import type { Question } from "./question";
 import { createRangeAi, type RangeAi } from "./rangeAi";
@@ -34,8 +35,7 @@ import { threadPlaceText } from "./rangeThreadText";
 import { loadView, markShown } from "./rangeVisited";
 import { settingsScreen, type Screen } from "./screen";
 import type { Searching } from "./searching";
-import { preferencesOf, settingsActions, startSettings } from "./settings";
-import type { SettingsInUse } from "./settings";
+import { preferencesOf, settingsActions, startSettings, type SettingsInUse } from "./settings";
 import { registerSettingsStore, type SettingsStore } from "./settingsStore";
 import { openAtStart, type WindowStart } from "./startScreen";
 import type { Preferences } from "./useMergeController";
@@ -74,7 +74,7 @@ export type RangeStore = SettingsStore &
     mayClose(): Promise<boolean>;
     /** Asks "Delete this comment?" first (plan row 123). */
     deleteNote(message: MessageId): Promise<void>;
-  };
+  } & DiffSplitState;
 
 type Refs = {
   readonly start: ShallowRef<RangeStart | null>;
@@ -199,6 +199,7 @@ export function createRangeStore(
   const created: RangeStore = {
     ...refs,
     ...createCollapsing(),
+    ...createDiffSplit(),
     shownPath,
     question: state.asking.question,
     preferences: computed(() => preferencesOf(refs.settings.value)),

@@ -8,14 +8,15 @@ import CompareLanguagePicker from "./CompareLanguagePicker.vue";
 import { useCompareStore } from "./compareStore";
 import { ACTION_NAMES } from "./keyText";
 import MergeRequestsButton from "./MergeRequestsButton.vue";
+import PaneDivider from "./PaneDivider.vue";
 import PaneFrame from "./PaneFrame.vue";
-import { compareColumns } from "./paneSplit";
+import { diffColumns } from "./paneSplit";
 import SettingsButton from "./SettingsButton.vue";
 import { FORMAT_LANGUAGES, useCompareController } from "./useCompareController";
+import { useDiffDivider } from "./usePaneDividers";
 
 const props = defineProps<{ tab: TabEntry; shown: boolean }>();
 
-const GRID_TEMPLATE_COLUMNS = compareColumns();
 const NOT_FORMATTABLE = `Format covers ${FORMAT_LANGUAGES.join(" and ")} only`;
 const PREVIOUS = ACTION_NAMES["previous-change"];
 const NEXT = ACTION_NAMES["next-change"];
@@ -23,13 +24,16 @@ const NEXT = ACTION_NAMES["next-change"];
 const left = useTemplateRef<HTMLDivElement>("left");
 const right = useTemplateRef<HTMLDivElement>("right");
 const strip = useTemplateRef<SVGSVGElement>("strip");
-const { preferences, detected, question, setLanguage } = useCompareStore();
+const { preferences, detected, question, setLanguage, diffSplit, setDiffSplit, resetDiffSplit } =
+  useCompareStore();
 const { formatLanguage, format, moveToChange, historyKey } = useCompareController(
   props.tab.id,
   { left, right, strip },
   { preferences, language: () => props.tab.language },
 );
+const divider = useDiffDivider({ left, right }, { setDiffSplit, resetDiffSplit });
 
+const gridTemplateColumns = computed(() => diffColumns(diffSplit.value));
 const detectedName = computed(() => detected.value.get(props.tab.id));
 const formatTitle = computed(() =>
   formatLanguage.value === null
@@ -46,7 +50,7 @@ function pickLanguage(language: TabLanguage): void {
   <PaneFrame
     :shown="shown"
     :asking="question !== null"
-    :columns="GRID_TEMPLATE_COLUMNS"
+    :columns="gridTemplateColumns"
     @shown-keydown="historyKey"
   >
     <template #header>
@@ -97,12 +101,20 @@ function pickLanguage(language: TabLanguage): void {
       <h2 class="col-start-1 row-start-1 border-b border-separator px-3 py-1.5 text-fg-muted">
         Left
       </h2>
-      <div class="col-start-2 row-start-1 border-b border-separator" />
+      <PaneDivider
+        boundary="columns"
+        :handle="divider"
+        class="col-start-2 row-start-1 border-b border-separator"
+      />
       <h2 class="col-start-3 row-start-1 border-b border-separator px-3 py-1.5 text-fg-muted">
         Right
       </h2>
       <div ref="left" class="col-start-1 row-start-2 min-h-0 min-w-0" />
-      <div class="col-start-2 row-start-2" :class="stripLayer">
+      <div
+        class="col-start-2 row-start-2 cursor-col-resize"
+        :class="stripLayer"
+        v-on="divider.listeners"
+      >
         <svg ref="strip" aria-hidden="true" class="block h-full w-full" />
       </div>
       <div ref="right" class="col-start-3 row-start-2 min-h-0 min-w-0" />

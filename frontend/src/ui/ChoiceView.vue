@@ -139,14 +139,14 @@ function focusFirstButton(): void {
       </p>
       <div ref="localGutter" class="relative col-start-2 row-span-2 row-start-1">
         <PaneDivider
-          side="local"
+          boundary="local"
           :handle="dividers.local"
           class="absolute -inset-x-[2px] inset-y-0 z-10"
         />
       </div>
       <div ref="remoteGutter" class="relative col-start-4 row-span-2 row-start-1">
         <PaneDivider
-          side="remote"
+          boundary="remote"
           :handle="dividers.remote"
           class="absolute -inset-x-[2px] inset-y-0 z-10"
         />

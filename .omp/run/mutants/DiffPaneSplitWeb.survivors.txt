@@ -1,0 +1,4 @@
+just mutants HEAD (second run, after the extra test): 455 killed, 24 survived, 5 errors; paneSplit.ts 90.51 %, usePaneDividers.ts 97.78 %, compareStore.ts 98.71 %, rangeStore.ts 95.04 %
+paneSplit.ts:29,30,31,38,40,41 module-level constants (keys, WARN_EVENT, GUTTER_WIDTH, EQUAL_*) — gate-covered: not re-run under the vitest runner (#732); paneSplit.test.ts asserts each value
+paneSplit.ts:68, 94, 95 (dragged, readSplit) and usePaneDividers.ts:96 dividerHandle("") — not changed lines, only moved; the code is the same as at fd73382e. The "" mutation does not type-check (it is not a Side)
+compareStore.ts:105, 257 and rangeStore.ts:122, 138, 141, 144, 157, 259 — not changed lines; the code is the same as before

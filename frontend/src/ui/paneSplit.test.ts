@@ -1,9 +1,19 @@
 import type { StorageLike } from "@vueuse/core";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { compareColumns, createPaneSplit, dragged, EQUAL_SPLIT, paneColumns } from "./paneSplit";
+import {
+  createDiffSplit,
+  createPaneSplit,
+  diffColumns,
+  dragged,
+  draggedDiff,
+  EQUAL_DIFF_SPLIT,
+  EQUAL_SPLIT,
+  paneColumns,
+} from "./paneSplit";
 
 const KEY = "yamt.panes.split";
+const DIFF_KEY = "yamt.panes.diff";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -204,8 +214,13 @@ test("the choice grid has five tracks with 1px gaps in each pane's minimum", () 
   );
 });
 
-test("the compare grid has two equal columns around the merge window's 2.5rem strip", () => {
-  expect(compareColumns()).toBe("minmax(0, 1fr) 2.5rem minmax(0, 1fr)");
+test("the diff grid has two columns from the split around the 2.5rem strip, each at least 220 px", () => {
+  const least = "min(220px, calc((100% - 2.5rem) / 2))";
+
+  expect(diffColumns({ left: 0.3 })).toBe(`minmax(${least}, 30fr) 2.5rem minmax(${least}, 70fr)`);
+  expect(diffColumns(EQUAL_DIFF_SPLIT)).toBe(
+    `minmax(${least}, 50fr) 2.5rem minmax(${least}, 50fr)`,
+  );
 });
 
 test("every fr factor is at least 1 at the edges of the valid range", () => {
@@ -219,5 +234,112 @@ test("every fr factor is at least 1 at the edges of the valid range", () => {
     );
     expect(factors).toHaveLength(3);
     expect(Math.min(...factors)).toBeGreaterThanOrEqual(1);
+  }
+});
+
+test("diff columns start equal; a missing key writes nothing", () => {
+  const storage = memoryStorage({ other: "x" });
+
+  expect(EQUAL_DIFF_SPLIT).toEqual({ left: 0.5 });
+  expect(createDiffSplit(storage).diffSplit.value).toEqual(EQUAL_DIFF_SPLIT);
+  expect([...storage.items.entries()]).toEqual([["other", "x"]]);
+});
+
+test("a stored diff split is read back, its edges included", () => {
+  for (const left of [0.3, 0.01, 0.99]) {
+    const storage = memoryStorage({ [DIFF_KEY]: JSON.stringify({ left }) });
+    expect(createDiffSplit(storage).diffSplit.value).toEqual({ left });
+  }
+});
+
+test.each([
+  ["empty", ""],
+  ["not JSON", "x"],
+  ["null", "null"],
+  ["a number", "0.3"],
+  ["an array", "[]"],
+  ["an empty object", "{}"],
+  ["a string share", '{"left":"0.3"}'],
+  ["a null share", '{"left":null}'],
+  ["a zero share", '{"left":0}'],
+  ["a share under 1 %", '{"left":0.009}'],
+  ["a share over 99 %", '{"left":0.991}'],
+  ["a whole share", '{"left":1}'],
+  ["a negative share", '{"left":-0.3}'],
+  ["an infinite share", '{"left":1e400}'],
+  ["the merge split", '{"local":0.3,"remote":0.3}'],
+])("a stored diff value that is %s gives equal columns without a warning", (_name, raw) => {
+  const warnings = spyWarnings();
+
+  expect(createDiffSplit(memoryStorage({ [DIFF_KEY]: raw })).diffSplit.value).toEqual(
+    EQUAL_DIFF_SPLIT,
+  );
+  expect(warnings).toEqual([]);
+});
+
+test("a set diff split is written under its own key and read by a second start; reset is equal", () => {
+  const storage = memoryStorage({ [KEY]: '{"local":0.3,"remote":0.25}' });
+  const first = createDiffSplit(storage);
+
+  first.setDiffSplit({ left: 0.35 });
+  expect(first.diffSplit.value).toEqual({ left: 0.35 });
+  expect(storage.items.get(DIFF_KEY)).toBe('{"left":0.35}');
+  expect(storage.items.get(KEY)).toBe('{"local":0.3,"remote":0.25}');
+  expect(createDiffSplit(storage).diffSplit.value).toEqual({ left: 0.35 });
+
+  first.resetDiffSplit();
+  expect(first.diffSplit.value).toEqual(EQUAL_DIFF_SPLIT);
+  expect(createDiffSplit(storage).diffSplit.value).toEqual(EQUAL_DIFF_SPLIT);
+});
+
+test("a diff storage that throws gives equal columns, still sets in memory, and warns", () => {
+  const warnings = spyWarnings();
+  const failing: StorageLike = {
+    getItem: () => {
+      throw new Error("storage disabled");
+    },
+    setItem: () => {
+      throw new Error("quota exceeded");
+    },
+    removeItem: () => {
+      throw new Error("storage disabled");
+    },
+  };
+
+  const split = createDiffSplit(failing);
+  expect(split.diffSplit.value).toEqual(EQUAL_DIFF_SPLIT);
+  expect(warnings).toEqual([
+    '[warn] panes.storage_failed {kind: "Unexpected", message: "storage disabled"}',
+  ]);
+
+  split.setDiffSplit({ left: 0.2 });
+  expect(split.diffSplit.value).toEqual({ left: 0.2 });
+  expect(warnings).toHaveLength(2);
+});
+
+test("a diff drag moves the boundary by dx from asymmetric widths and keeps the sum", () => {
+  const widths = { left: 300, right: 700 };
+
+  expect(draggedDiff(widths, 0)).toEqual({ left: 0.3 });
+  expect(draggedDiff(widths, 150)).toEqual({ left: 0.45 });
+  expect(draggedDiff(widths, -50)).toEqual({ left: 0.25 });
+});
+
+test("a diff drag stops at 220 px for either column", () => {
+  const widths = { left: 300, right: 700 };
+
+  expect(draggedDiff(widths, -81).left * 1000).toBeCloseTo(220, 9);
+  expect(draggedDiff(widths, -80).left * 1000).toBeCloseTo(220, 9);
+  expect(draggedDiff(widths, -79).left * 1000).toBeCloseTo(221, 9);
+  expect(draggedDiff(widths, 900).left * 1000).toBeCloseTo(780, 9);
+  expect(draggedDiff(widths, 480).left * 1000).toBeCloseTo(780, 9);
+  expect(draggedDiff(widths, 479).left * 1000).toBeCloseTo(779, 9);
+});
+
+test("a diff row narrower than two minimums keeps equal columns whatever the drag", () => {
+  const widths = { left: 150, right: 250 };
+
+  for (const dx of [-500, -10, 0, 10, 500]) {
+    expect(draggedDiff(widths, dx)).toEqual({ left: 0.5 });
   }
 });
