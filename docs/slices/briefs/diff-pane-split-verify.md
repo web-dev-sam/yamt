@@ -13,8 +13,9 @@ Through `just app-session` (`drag`, `click --double`, CSS/box reads, `shot`):
 
 1. Compare (`start-fixture --diff-case words`): three dots in the header cell between Left and Right; drag the
    divider "Left and Right widths" +150 → left +150 px, right −150 px, strip 40 px wide and moved +150 px; drag the
-   bare strip −100 → same rule; drag far right and far left (`--dx` ±600 / ±1200, ends inside the viewport) → the
-   narrower column is 220 px; double-click → equal columns (±1 px), stored `{"left":0.5}`; drag, reload → split kept.
+   bare strip −100 → same rule; drag far right and far left (`--dx` +460 / −1000 from equal columns; a drag ending
+   outside the 1280 px viewport fails and leaves the WebDriver pointer pressed, #2614) → the narrower column is
+   220 px; double-click → equal columns (±1 px), stored `{"left":0.5}`; drag, reload → split kept.
 2. Range (`start-fixture --range-case review --threads seeded`): on a two-column file the same drag; an open thread
    box's left edge and width follow its column; another file shows the same split; a sentence file (`config`) shows
    no separator and stores nothing; a split set on the compare page shows here (same storage).
