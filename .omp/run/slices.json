@@ -1,1 +1,20 @@
-{}
+{
+  "DiffPaneSplitWeb": {
+    "owned": [
+      "frontend/src/ui/paneSplit.ts",
+      "frontend/src/ui/paneSplit.test.ts",
+      "frontend/src/ui/usePaneDividers.ts",
+      "frontend/src/ui/usePaneDividers.test.ts",
+      "frontend/src/ui/PaneDivider.vue",
+      "frontend/src/ui/MergeView.vue",
+      "frontend/src/ui/ChoiceView.vue",
+      "frontend/src/ui/CompareView.vue",
+      "frontend/src/ui/RangeView.vue",
+      "frontend/src/ui/compareStore.ts",
+      "frontend/src/ui/compareStore.test.ts",
+      "frontend/src/ui/rangeStore.ts",
+      "frontend/src/ui/rangeStore.test.ts",
+      "frontend/src/ui/AGENTS.md"
+    ]
+  }
+}
