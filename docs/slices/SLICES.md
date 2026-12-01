@@ -13,11 +13,11 @@ Request `docs/slices/request-diff-pane-split.md` (rules 1–5, acceptance, non-g
 from the merge window's; 220 px minimum and double-click reset as #84. Shape given, no design round. Order: web,
 then both reviews ∥ smoke, docs keeper, final.
 
-| row | slice                                               | owner    | status  | evidence |
-| --- | --------------------------------------------------- | -------- | ------- | -------- |
-| 1   | web (`briefs/diff-pane-split-web.md`)               | web-impl | running |          |
-| 2   | docs keeper; final `just check` + WebKit + real app | mixed    | todo    |          |
-| 3   | owner check                                         | human    | todo    |          |
+| row | slice                                                   | owner    | status  | evidence                                                                                                                                                                                                                                                                                                                                                            |
+| --- | ------------------------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | web (`briefs/diff-pane-split-web.md`)                   | web-impl | done    | `f1d018b5`: `DiffSplit` `yamt.panes.diff`, `diffColumns`, `draggedDiff`, `useDiffDivider`, `PaneDivider` `boundary`; 4842 TS tests; mutants 455 killed, survivors unchanged lines/constants; WebKit compare/range/merge drags, 220 px, reset, reload, threads follow. Both reviews pass; #2610/#2612 → docs keeper, #2611/#2613 dropped. Note `DiffPaneSplitWeb.md` |
+| 2   | docs keeper; final (`briefs/diff-pane-split-verify.md`) | mixed    | running |                                                                                                                                                                                                                                                                                                                                                                     |
+| 3   | owner check                                             | human    | todo    |                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Release 0.7.4 (session 60, owner: "release next patch version, and give the commands to push the tag")
 

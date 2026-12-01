@@ -5,7 +5,7 @@ description: Where things live in yamt, which module may depend on which, who ow
 
 # yamt — project map
 
-Verified against commit: `b30d171e` (Shift typed in a focused text field reaches only that field's own box, plan §2 #202: `useShiftHeld.ts` `useShiftHeld(within?)`, one `computed` per user over the window's one Shift state and one shared `useActiveElement` focus source, `isTextField` = `isTypingTarget` or an editable element; the thread box passes its textarea, a message its row, the merge-request filter its root, the folder sums none). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
+Verified against commit: `f1d018b5` (the diff windows' two columns resizable, plan §2 #203: `paneSplit.ts` `createDiffSplit` — `diffSplit` {left} in localStorage `yamt.panes.diff`, one per `compareStore`/`rangeStore` —, `diffColumns`, `draggedDiff`; `usePaneDividers.ts` `useDiffDivider(hosts, split)` measures the two column hosts; `PaneDivider.vue` `boundary: Side | "columns"`; a range file shown as a sentence has no divider). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
 
 ## Core visions (ranked; lower number wins a conflict)
 

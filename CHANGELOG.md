@@ -7,6 +7,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The two columns of the diff windows can now be resized like the merge window's panes: drag the dotted handle above
+  the strip or the strip itself, double-click it for equal columns. Neither column gets narrower than 220 px, and
+  the split is remembered across files, both diff windows and restarts.
+
 ### Changed
 
 - Holding Shift while typing in a text field now changes only that field's own box: a comment box you type in turns
