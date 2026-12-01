@@ -6,6 +6,19 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Diff columns resizable (session 61; owner: "Make the diff views two column panes resizable like in the conflict 3-way split")
+
+Request `docs/slices/request-diff-pane-split.md` (rules 1–5, acceptance, non-goals); proposed plan #203 (extends
+#84). Orchestrator's details (OR13, owner may veto): one split for both diff windows (`yamt.panes.diff`), separate
+from the merge window's; 220 px minimum and double-click reset as #84. Shape given, no design round. Order: web,
+then both reviews ∥ smoke, docs keeper, final.
+
+| row | slice                                               | owner    | status  | evidence |
+| --- | --------------------------------------------------- | -------- | ------- | -------- |
+| 1   | web (`briefs/diff-pane-split-web.md`)               | web-impl | running |          |
+| 2   | docs keeper; final `just check` + WebKit + real app | mixed    | todo    |          |
+| 3   | owner check                                         | human    | todo    |          |
+
 ## Release 0.7.4 (session 60, owner: "release next patch version, and give the commands to push the tag")
 
 0.7.4 = 0.7.3 plus Queue/Note and Shift+Send, the merge-request heading, folder sums only with Shift, the next file in
