@@ -1,15 +1,9 @@
 {
-  "CopyUnreviewedWeb": {
+  "CopyUnreviewedDocs": {
     "owned": [
-      "frontend/src/ui/FileList.vue",
-      "frontend/src/ui/RangeApp.vue",
-      "frontend/src/ui/RangeFilesMenu.vue",
-      "frontend/src/ui/RangeFilesMenu.test.ts",
-      "frontend/src/ui/rangeFolderSums.ts",
-      "frontend/src/ui/rangeFolderSums.test.ts",
-      "frontend/src/ui/rangeText.ts",
-      "frontend/src/ui/rangeText.test.ts",
-      "frontend/src/ui/AGENTS.md"
+      "docs/architecture.md",
+      ".omp/skills/project-map/**",
+      ".omp/skills/ipc-contract/SKILL.md"
     ]
   }
 }

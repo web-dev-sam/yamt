@@ -5,7 +5,7 @@ description: Where things live in yamt, which module may depend on which, who ow
 
 # yamt — project map
 
-Verified against commit: `f1d018b5` (the diff windows' two columns resizable, plan §2 #203: `paneSplit.ts` `createDiffSplit` — `diffSplit` {left} in localStorage `yamt.panes.diff`, one per `compareStore`/`rangeStore` —, `diffColumns`, `draggedDiff`; `usePaneDividers.ts` `useDiffDivider(hosts, split)` measures the two column hosts; `PaneDivider.vue` `boundary: Side | "columns"`; a range file shown as a sentence has no divider). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
+Verified against commit: `2d6b98de` (the range window's Files ⋮ menu copies unreviewed paths, plan §2 #204: `RangeFilesMenu.vue` in `FileList`'s optional `menu` slot; `rangeFolderSums.ts` `unreviewedPaths(files, marks, mode)` in `sidebarOrder`; `rangeReviewed.ts` `isReviewed` exported, the one reviewed rule). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
 
 ## Core visions (ranked; lower number wins a conflict)
 

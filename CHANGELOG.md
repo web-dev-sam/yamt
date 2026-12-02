@@ -7,6 +7,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The diff window's Files heading has a ⋮ menu whose "Copy unreviewed paths" copies the paths of every file not yet
+  marked Reviewed, one per line, in the order the list or tree shows them.
+
 ## [0.7.5] - 2026-12-01
 
 ### Added
