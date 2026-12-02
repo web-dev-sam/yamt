@@ -16,7 +16,8 @@ import ProblemBar from "./ProblemBar.vue";
 import QuestionDialog from "./QuestionDialog.vue";
 import RangeCounts from "./RangeCounts.vue";
 import RangeFileRow from "./RangeFileRow.vue";
-import { folderSums, leftToReview, reviewedFolders } from "./rangeFolderSums";
+import RangeFilesMenu from "./RangeFilesMenu.vue";
+import { folderSums, leftToReview, reviewedFolders, unreviewedPaths } from "./rangeFolderSums";
 import RangeHeadingLine from "./RangeHeadingLine.vue";
 import { useRangeStore } from "./rangeStore";
 import {
@@ -74,6 +75,7 @@ const files = computed(() => start.value?.files ?? []);
 const sums = computed(() => folderSums(files.value));
 const doneFolders = computed(() => reviewedFolders(files.value, marks.value));
 const leftLines = computed(() => leftToReview(files.value, marks.value));
+const unreviewed = computed(() => unreviewedPaths(files.value, marks.value, listMode.mode.value));
 const emptyText = computed(() =>
   start.value !== null && start.value.files.length === 0 ? emptyRangeText(start.value) : null,
 );
@@ -144,6 +146,9 @@ function viewOf(file: RangeEntry): RangeViewKind {
             :title="LEFT_TO_REVIEW_WORD"
             :aria-label="LEFT_TO_REVIEW_WORD"
           />
+        </template>
+        <template #menu>
+          <RangeFilesMenu :paths="unreviewed" />
         </template>
         <template #file="{ file, label }">
           <RangeFileRow

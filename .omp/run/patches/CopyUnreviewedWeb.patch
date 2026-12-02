@@ -1,0 +1,355 @@
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 0937da4..0d7df80 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -14,6 +14,8 @@ Collapse toggle (plan §2 #126): `RangeView.vue`'s header button after Previous/
+ 
+ Reviewed marks (request `docs/slices/request-range-reviewed.md`, design `docs/slices/briefs/range-reviewed-design.md` option A, plan §2 #196): `rangeReviewed.ts` owns `marks` (written only after Rust answered), `counted`, `busy`, `toggle` (next file via `nextFile.ts` `nextOpen`), `reviewFromStart`, `loadSince` (a failure forgets the view). The mounted list (`MOUNTED_FILES`, `markShown`, `forget`) is in `rangeVisited.ts`. `RangeView.vue`'s header starts with the Reviewed button (Mark resolved's look: filled and `aria-pressed` when the file is reviewed, disabled while `busy` — also while the first list failed, which the problem bar names) and shows `reviewedCount` after the collapse toggle. `RangeApp.vue` keys each view by file and `useRangeController.ts` `viewKind` (a `changedSinceReview` mark → `"sinceReview"`, else `"whole"`), so a mark change remounts the view; `viewParts` gives the since view `loadSince` → `sinceShown` (reviewed text left under `SINCE_REVIEW_HEADING`, current right), no threads, `startsThreads: false` (a number press starts no drag), and the header note with Review from start. A search hit on the since view's left column opens the file without moving. `RangeFileRow.vue` ends with the mark: lucide `check` and a muted name, or `refresh-ccw-dot` in warning colour; every word is in `rangeText.ts`.
+ 
++Copy unreviewed paths (request `docs/slices/request-copy-unreviewed.md`, plan §2 #204): `FileList.vue`'s optional `menu` slot, right of the list/tree toggle, holds `RangeFilesMenu.vue` in the range window only — a ⋮ `useDropdownMenu` with one item that writes `rangeFolderSums.ts` `unreviewedPaths(files, marks, mode)` (`sidebarOrder` filtered by `isLeftToReview`, the rule `leftToReview` and `reviewedFolders` read) joined by `\n` through `copyOrSelect`; disabled (`aria-disabled`, `ALL_REVIEWED_TITLE`) when nothing is left, "Copy failed" until the menu closes after a failed write.
++
+ The sidebar's next file (request `docs/slices/request-sidebar-next-file.md`, plan §2 #201): `fileTree.ts` `sidebarOrder(files, mode)` is the one order rule — the list view's order in list view, the tree's file rows with every folder counted as open in tree view (`treeRows`, no second sort). Each window store calls `createFileListMode()` once and exposes it as `listMode` (`store.ts` for the merge window, `rangeStore.ts` for the range window); `FileList.vue` gets `mode` as a prop and emits `toggleMode`, and the window's next-file rule reads the same `listMode`: `opening.ts` `moveOn` (Mark resolved, Keep, Delete, Take) walks `nextUnresolved` and `rangeReviewed.ts` `mark` walks `nextOpen`, both over `sidebarOrder`; a target inside a closed folder opens it through `FileList.vue`'s `revealed`. The range window's heading total: `rangeFolderSums.ts` `leftToReview(files, marks)` sums git's counts of every file not marked "reviewed" (`notCounted` when none counts); `RangeApp.vue` puts it in `FileList.vue`'s optional `total` slot, left of the view toggle, as a `muted` `RangeCounts.vue` (`text-fg-muted`), a `role="group"` with title and accessible name `LEFT_TO_REVIEW_WORD` ("left to review"), nothing for `notCounted`; the merge window fills no slot.
+ 
+ Range threads (plan §2 #116–#120): `rangeThreads.ts` (list, open set, drafts through `rangeDrafts.ts`, counts, `boxOf`) and `rangeGitLab.ts` (the check, Send, `postButton`/`sendButton`/`queueButton`, the send result) are held by `rangeStore`; every thread word is in `rangeThreadText.ts` (labels, prompts, `threadCountText`, `sendNoticeRow`; Copy/Copied are `serverText.ts`'s). `RangeView` renders `RangeThreadLayer.vue`, which teleports one `RangeThreadBox.vue` per key of `useRangeController`'s `threadHosts` into the host the editor keeps for that thread, so a box keeps its DOM, focus and typed text across CodeMirror redraws. A box is a draft (place, text, Queue/Note/Cancel) or an open thread (place, collapse, one `RangeMessage.vue` per message, the reply field); a collapsed thread has no host and so no box. A thread's place is a `ThreadPlace` (plan §2 #145–#148): a drag over the line numbers reaches `startThread(file, place)` through `rangeThreadParts`' `events`; it focuses the open draft of the same file whose place has the same `start` (`sameDiffLine`) and an `end` in the same column on the same line (`rangeDrafts.ts` `samePlace`), and any other place is a new draft, even one ending on the same line. `threadPlaceText(entry, place)` is the box header, its `aria-label` and the AI's `RELATIVE_FILE_PATH_WITH_LINE`: each end is a removed line's old path (renamed) and old number, or any other line's path and new number; one line reads `path:204`, both ends removed or neither `path:201-204`, one of each `path:-200 to +204`, and one of each in a renamed file `old.md:-3 to new.md:+4`. `RangeMessage` shows a note's text or the one `aiAnswer` line (an exhaustive switch C replaces), or in its place the message's open `RangeMessageEditor.vue`; the `postButton` (disabled ones keep their sentence as title on a wrapper), the posting label, and for a pending message the link as selectable text with Copy (a failed clipboard write selects the link). `postButton` returns the label, the title and the press action (`queue` | `write` | `unqueue` | null); `queue` (a note, plan §2 #198) queues its text at once; `write` (an AI answer) opens `RangeMessageEditor.vue` (`box="post"`, label "Text to post", Queue) in the message's place by writing a `post` draft (`rangeDrafts.ts`, keyed by `MessageId`: `postDraft`/`writePost`/`dropPost`), so a half-edited Post text survives a collapse and the 16-view eviction; a queue that lands drops it, and focus moves to the message's Post/Unqueue button after a queue or a Cancel. `RangeMessageEditor.vue` is the one in-place message editor for Post and Edit: it shows the `text` and the `button` (`rangeGitLab.ts` `ButtonView`) `RangeMessage` passes and writes the draft its `box` names, focuses its field on mount, keeps focus in the field on a submit press (`@mousedown.prevent`) and emits `submit(text, sendNow)`/`cancel` unless the button is off; Edit's Save is off while the text is blank or a block is set (its text the title), Post's button is `queueButton`'s (below). A failed clipboard write selects the link (`copyOrSelect.ts`, shared with `ServerMenu`). Keys in every box field (the range boxes and the merge-request reply field `MergeRequestReplyField.vue`) go through the window-neutral `boxKeys.ts` `boxKeydown`: `Mod-Enter` submits and `Escape` cancels (built with `keys.ts` `keyList`, matched by `pressesKey`; only the composing check is its own) (a draft is dropped, a reply cleared), both `preventDefault` and `stopPropagation`; every other key stays the field's. `RangeApp` calls `fileListKey(event, navigator.platform)` as the other roots do; the box's Queue and Note keep focus in the field (`@mousedown.prevent`). `RangeSendButton.vue` sits left of the gear in each `RangeView` header; `RangeApp` shows the last send's result (`sendNoticeRow`) as a closable `NoticeBar` row and passes each file's thread count to `RangeFileRow` (a muted speech bubble, none at 0).
+diff --git a/frontend/src/ui/FileList.vue b/frontend/src/ui/FileList.vue
+index e54d412..9987d8e 100644
+--- a/frontend/src/ui/FileList.vue
++++ b/frontend/src/ui/FileList.vue
+@@ -19,6 +19,7 @@ defineSlots<{
+   file(props: { file: F; label: string }): unknown;
+   folder?(props: { path: string }): unknown;
+   total?(): unknown;
++  menu?(): unknown;
+   footer(): unknown;
+ }>();
+ 
+@@ -65,6 +66,7 @@ function toggleFolder(path: string): void {
+       >
+         <component :is="viewButton.icon" class="size-4" aria-hidden="true" />
+       </button>
++      <slot name="menu" />
+     </div>
+     <FileTree
+       v-if="mode === 'tree'"
+diff --git a/frontend/src/ui/RangeApp.vue b/frontend/src/ui/RangeApp.vue
+index 4a1cadd..d8f9253 100644
+--- a/frontend/src/ui/RangeApp.vue
++++ b/frontend/src/ui/RangeApp.vue
+@@ -16,7 +16,8 @@ import ProblemBar from "./ProblemBar.vue";
+ import QuestionDialog from "./QuestionDialog.vue";
+ import RangeCounts from "./RangeCounts.vue";
+ import RangeFileRow from "./RangeFileRow.vue";
+-import { folderSums, leftToReview, reviewedFolders } from "./rangeFolderSums";
++import RangeFilesMenu from "./RangeFilesMenu.vue";
++import { folderSums, leftToReview, reviewedFolders, unreviewedPaths } from "./rangeFolderSums";
+ import RangeHeadingLine from "./RangeHeadingLine.vue";
+ import { useRangeStore } from "./rangeStore";
+ import {
+@@ -74,6 +75,7 @@ const files = computed(() => start.value?.files ?? []);
+ const sums = computed(() => folderSums(files.value));
+ const doneFolders = computed(() => reviewedFolders(files.value, marks.value));
+ const leftLines = computed(() => leftToReview(files.value, marks.value));
++const unreviewed = computed(() => unreviewedPaths(files.value, marks.value, listMode.mode.value));
+ const emptyText = computed(() =>
+   start.value !== null && start.value.files.length === 0 ? emptyRangeText(start.value) : null,
+ );
+@@ -145,6 +147,9 @@ function viewOf(file: RangeEntry): RangeViewKind {
+             :aria-label="LEFT_TO_REVIEW_WORD"
+           />
+         </template>
++        <template #menu>
++          <RangeFilesMenu :paths="unreviewed" />
++        </template>
+         <template #file="{ file, label }">
+           <RangeFileRow
+             :file="file"
+diff --git a/frontend/src/ui/RangeFilesMenu.test.ts b/frontend/src/ui/RangeFilesMenu.test.ts
+new file mode 100644
+index 0000000..e8df0c5
+--- /dev/null
++++ b/frontend/src/ui/RangeFilesMenu.test.ts
+@@ -0,0 +1,67 @@
++import { beforeEach, expect, test, vi } from "vitest";
++import { createSSRApp, h } from "vue";
++import { renderToString } from "vue/server-renderer";
++
++import RangeFilesMenu from "./RangeFilesMenu.vue";
++
++const dropdown = vi.hoisted(() => ({ open: false }));
++
++// vi.mock is hoisted above the file's imports (vitest "vi.mock"), so its factory imports vue itself.
++vi.mock("./useDropdownMenu", async () => {
++  const { shallowRef } = await import("vue");
++  return {
++    useDropdownMenu: () => ({
++      openFor: shallowRef(dropdown.open ? "files" : null),
++      above: shallowRef(false),
++      toggle: async () => undefined,
++      close: async () => undefined,
++      menuKey: () => undefined,
++    }),
++  };
++});
++
++beforeEach(() => {
++  dropdown.open = false;
++});
++
++function render(paths: readonly string[]): Promise<string> {
++  return renderToString(createSSRApp({ render: () => h(RangeFilesMenu, { paths }) }));
++}
++
++function item(html: string): string {
++  const start = html.indexOf('role="menuitem"');
++  if (start === -1) {
++    throw new Error("the menu has no item");
++  }
++  return html.slice(html.lastIndexOf("<button", start), html.indexOf("</button>", start));
++}
++
++test("closed, the ⋮ opener is labelled More actions and announces a menu, with no menu rendered", async () => {
++  const html = await render(["src/a.ts"]);
++
++  expect(html).toContain('title="More actions"');
++  expect(html).toContain('aria-label="More actions"');
++  expect(html).toContain('aria-haspopup="menu"');
++  expect(html).toContain('aria-expanded="false"');
++  expect(html).not.toContain('role="menu"');
++});
++
++test("open with paths left, the one item reads Copy unreviewed paths and is enabled, without a title", async () => {
++  dropdown.open = true;
++  const html = await render(["src/a.ts", "b.ts"]);
++
++  expect(html).toContain('aria-expanded="true"');
++  expect(html.match(/role="menuitem"/gu)).toHaveLength(1);
++  expect(item(html)).toContain('aria-disabled="false"');
++  expect(item(html)).not.toContain("title=");
++  expect(item(html)).toContain("Copy unreviewed paths");
++});
++
++test("open with every file reviewed, the item is disabled and its title says so", async () => {
++  dropdown.open = true;
++  const html = await render([]);
++
++  expect(item(html)).toContain('aria-disabled="true"');
++  expect(item(html)).toContain('title="Every file is reviewed"');
++  expect(item(html)).toContain("Copy unreviewed paths");
++});
+diff --git a/frontend/src/ui/RangeFilesMenu.vue b/frontend/src/ui/RangeFilesMenu.vue
+new file mode 100644
+index 0000000..cf5680a
+--- /dev/null
++++ b/frontend/src/ui/RangeFilesMenu.vue
+@@ -0,0 +1,84 @@
++<script setup lang="ts">
++import { computed, shallowRef, useTemplateRef, watch } from "vue";
++import EllipsisVertical from "~icons/lucide/ellipsis-vertical";
++
++import { log } from "../ipc";
++import { copyOrSelect } from "./copyOrSelect";
++import {
++  ALL_REVIEWED_TITLE,
++  COPY_FAILED_WORD,
++  COPY_UNREVIEWED_LABEL,
++  FILES_MENU_LABEL,
++} from "./rangeText";
++import { useDropdownMenu } from "./useDropdownMenu";
++
++const props = defineProps<{ paths: readonly string[] }>();
++
++const opener = useTemplateRef<HTMLButtonElement>("opener");
++const menu = useTemplateRef<HTMLUListElement>("menu");
++const { openFor, above, toggle, close, menuKey } = useDropdownMenu<"files">({
++  menu: () => menu.value,
++  opener: () => opener.value,
++});
++const failed = shallowRef(false);
++
++const nothingLeft = computed(() => props.paths.length === 0);
++
++watch(openFor, (now) => {
++  if (now === null) {
++    failed.value = false;
++  }
++});
++
++async function copyUnreviewed(): Promise<void> {
++  if (nothingLeft.value) {
++    return;
++  }
++  if (await copyOrSelect(props.paths.join("\n"), null)) {
++    await close();
++    return;
++  }
++  failed.value = true;
++  log.warn("range.copy_unreviewed_failed", { paths: props.paths.length });
++}
++</script>
++
++<template>
++  <div class="relative flex">
++    <button
++      ref="opener"
++      type="button"
++      :title="FILES_MENU_LABEL"
++      :aria-label="FILES_MENU_LABEL"
++      aria-haspopup="menu"
++      :aria-expanded="openFor !== null"
++      class="rounded p-1.5 hover:bg-hover aria-expanded:bg-row-selected"
++      @mousedown.prevent
++      @click="toggle('files')"
++    >
++      <EllipsisVertical class="size-4" aria-hidden="true" />
++    </button>
++    <ul
++      v-if="openFor !== null"
++      ref="menu"
++      role="menu"
++      :aria-label="FILES_MENU_LABEL"
++      class="absolute right-0 z-10 w-max rounded border border-control-border bg-panel py-1"
++      :class="above ? 'bottom-full' : 'top-full'"
++      @keydown="menuKey"
++    >
++      <li role="none">
++        <button
++          type="button"
++          role="menuitem"
++          :aria-disabled="nothingLeft"
++          :title="nothingLeft ? ALL_REVIEWED_TITLE : undefined"
++          class="flex w-full px-3 py-1 text-left whitespace-nowrap outline-none hover:bg-hover focus:bg-row-selected aria-disabled:text-fg-muted aria-disabled:hover:bg-transparent"
++          @click="copyUnreviewed"
++        >
++          {{ failed ? COPY_FAILED_WORD : COPY_UNREVIEWED_LABEL }}
++        </button>
++      </li>
++    </ul>
++  </div>
++</template>
+diff --git a/frontend/src/ui/rangeFolderSums.test.ts b/frontend/src/ui/rangeFolderSums.test.ts
+index 974cd6e..a03e2a9 100644
+--- a/frontend/src/ui/rangeFolderSums.test.ts
++++ b/frontend/src/ui/rangeFolderSums.test.ts
+@@ -7,7 +7,7 @@ import {
+   type RangeLineCounts,
+   type ReviewMark,
+ } from "../ipc";
+-import { folderSums, leftToReview, reviewedFolders } from "./rangeFolderSums";
++import { folderSums, leftToReview, reviewedFolders, unreviewedPaths } from "./rangeFolderSums";
+ 
+ function counted(path: string, added: number, removed: number) {
+   return { path, lines: { kind: "counted", added, removed } satisfies RangeLineCounts };
+@@ -163,3 +163,44 @@ test("leftToReview: only notCounted files left unreviewed is notCounted", async
+     ]),
+   ).toEqual({ kind: "notCounted" });
+ });
++
++async function marked(listed: readonly [string, ReviewMark | null][]): Promise<{
++  files: readonly { id: RangeFileId; path: string }[];
++  marks: ReadonlyMap<RangeFileId, ReviewMark>;
++}> {
++  const ids = await fixtureIds(listed.length);
++  const files = ids.map((id, index) => ({ id, path: listed[index]?.[0] ?? "" }));
++  const marks = new Map<RangeFileId, ReviewMark>(
++    ids.flatMap((id, index): [RangeFileId, ReviewMark][] => {
++      const mark = listed[index]?.[1] ?? null;
++      return mark === null ? [] : [[id, mark]];
++    }),
++  );
++  return { files, marks };
++}
++
++const MIXED: readonly [string, ReviewMark | null][] = [
++  ["b.ts", null],
++  ["a/y.ts", "reviewed"],
++  ["a/x.ts", "changedSinceReview"],
++  ["c.ts", "reviewed"],
++];
++
++test("unreviewedPaths: unmarked and changedSinceReview files in list order, reviewed ones left out", async () => {
++  const { files, marks } = await marked(MIXED);
++  expect(unreviewedPaths(files, marks, "list")).toEqual(["b.ts", "a/x.ts"]);
++});
++
++test("unreviewedPaths: in tree mode the tree's file order, folders first", async () => {
++  const { files, marks } = await marked(MIXED);
++  expect(unreviewedPaths(files, marks, "tree")).toEqual(["a/x.ts", "b.ts"]);
++});
++
++test("unreviewedPaths: every file reviewed, or no files, is empty", async () => {
++  const { files, marks } = await marked([
++    ["a/x.ts", "reviewed"],
++    ["b.ts", "reviewed"],
++  ]);
++  expect(unreviewedPaths(files, marks, "list")).toEqual([]);
++  expect(unreviewedPaths([], marks, "tree")).toEqual([]);
++});
+diff --git a/frontend/src/ui/rangeFolderSums.ts b/frontend/src/ui/rangeFolderSums.ts
+index 1a904ed..0e11017 100644
+--- a/frontend/src/ui/rangeFolderSums.ts
++++ b/frontend/src/ui/rangeFolderSums.ts
+@@ -1,8 +1,13 @@
+-import type { RangeEntry, RangeLineCounts, ReviewMarks } from "../ipc";
+-import { folderPaths } from "./fileTree";
++import type { RangeEntry, RangeFileId, RangeLineCounts, ReviewMarks } from "../ipc";
++import type { FileListMode } from "./fileListMode";
++import { folderPaths, sidebarOrder } from "./fileTree";
+ 
+ type Counted = Extract<RangeLineCounts, { kind: "counted" }>;
+ 
++function isLeftToReview(marks: ReviewMarks, id: RangeFileId): boolean {
++  return marks.get(id) !== "reviewed";
++}
++
+ /** Git's counts summed per folder over every counted file below it, at any depth, keyed by the folder's full path as
+  *  `folderPaths` names it — the path a tree folder row carries, a joined chain's deepest folder included. A
+  *  `notCounted` file adds nothing; a folder with no counted file below it has no entry. */
+@@ -35,7 +40,7 @@ export function reviewedFolders(
+   const reviewed = new Set<string>();
+   const open = new Set<string>();
+   for (const { id, path } of files) {
+-    const done = marks.get(id) === "reviewed";
++    const done = !isLeftToReview(marks, id);
+     for (const folder of folderPaths(path)) {
+       if (!done) {
+         open.add(folder);
+@@ -53,7 +58,7 @@ export function leftToReview(
+   marks: ReviewMarks,
+ ): RangeLineCounts {
+   const left = files.flatMap(({ id, lines }) =>
+-    lines.kind === "counted" && marks.get(id) !== "reviewed" ? [lines] : [],
++    lines.kind === "counted" && isLeftToReview(marks, id) ? [lines] : [],
+   );
+   if (left.length === 0) {
+     return { kind: "notCounted" };
+@@ -64,3 +69,14 @@ export function leftToReview(
+     removed: left.reduce((sum, { removed }) => sum + removed, 0),
+   };
+ }
++
++/** The path of every file not marked "reviewed", in the sidebar's order for `mode` (`sidebarOrder`). */
++export function unreviewedPaths(
++  files: readonly Pick<RangeEntry, "id" | "path">[],
++  marks: ReviewMarks,
++  mode: FileListMode,
++): readonly string[] {
++  return sidebarOrder(files, mode).flatMap(({ id, path }) =>
++    isLeftToReview(marks, id) ? [path] : [],
++  );
++}
+diff --git a/frontend/src/ui/rangeText.ts b/frontend/src/ui/rangeText.ts
+index f2e7ec5..93824a8 100644
+--- a/frontend/src/ui/rangeText.ts
++++ b/frontend/src/ui/rangeText.ts
+@@ -75,6 +75,11 @@ export const FOLDER_REVIEWED_WORD = "every file reviewed";
+ 
+ export const LEFT_TO_REVIEW_WORD = "left to review";
+ 
++export const FILES_MENU_LABEL = "More actions";
++export const COPY_UNREVIEWED_LABEL = "Copy unreviewed paths";
++export const COPY_FAILED_WORD = "Copy failed";
++export const ALL_REVIEWED_TITLE = "Every file is reviewed";
++
+ const CHANGE_MARKS: Readonly<Record<RangeChange["kind"], ChangeMark>> = {
+   added: { letter: "A", word: "added" },
+   modified: { letter: "M", word: "modified" },

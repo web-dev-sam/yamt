@@ -19,6 +19,7 @@ defineSlots<{
   file(props: { file: F; label: string }): unknown;
   folder?(props: { path: string }): unknown;
   total?(): unknown;
+  menu?(): unknown;
   footer(): unknown;
 }>();
 
@@ -65,6 +66,7 @@ function toggleFolder(path: string): void {
       >
         <component :is="viewButton.icon" class="size-4" aria-hidden="true" />
       </button>
+      <slot name="menu" />
     </div>
     <FileTree
       v-if="mode === 'tree'"

@@ -7,7 +7,7 @@ import {
   type RangeLineCounts,
   type ReviewMark,
 } from "../ipc";
-import { folderSums, leftToReview, reviewedFolders } from "./rangeFolderSums";
+import { folderSums, leftToReview, reviewedFolders, unreviewedPaths } from "./rangeFolderSums";
 
 function counted(path: string, added: number, removed: number) {
   return { path, lines: { kind: "counted", added, removed } satisfies RangeLineCounts };
@@ -162,4 +162,45 @@ test("leftToReview: only notCounted files left unreviewed is notCounted", async 
       [{ kind: "notCounted" }, "changedSinceReview"],
     ]),
   ).toEqual({ kind: "notCounted" });
+});
+
+async function marked(listed: readonly [string, ReviewMark | null][]): Promise<{
+  files: readonly { id: RangeFileId; path: string }[];
+  marks: ReadonlyMap<RangeFileId, ReviewMark>;
+}> {
+  const ids = await fixtureIds(listed.length);
+  const files = ids.map((id, index) => ({ id, path: listed[index]?.[0] ?? "" }));
+  const marks = new Map<RangeFileId, ReviewMark>(
+    ids.flatMap((id, index): [RangeFileId, ReviewMark][] => {
+      const mark = listed[index]?.[1] ?? null;
+      return mark === null ? [] : [[id, mark]];
+    }),
+  );
+  return { files, marks };
+}
+
+const MIXED: readonly [string, ReviewMark | null][] = [
+  ["b.ts", null],
+  ["a/y.ts", "reviewed"],
+  ["a/x.ts", "changedSinceReview"],
+  ["c.ts", "reviewed"],
+];
+
+test("unreviewedPaths: unmarked and changedSinceReview files in list order, reviewed ones left out", async () => {
+  const { files, marks } = await marked(MIXED);
+  expect(unreviewedPaths(files, marks, "list")).toEqual(["b.ts", "a/x.ts"]);
+});
+
+test("unreviewedPaths: in tree mode the tree's file order, folders first", async () => {
+  const { files, marks } = await marked(MIXED);
+  expect(unreviewedPaths(files, marks, "tree")).toEqual(["a/x.ts", "b.ts"]);
+});
+
+test("unreviewedPaths: every file reviewed, or no files, is empty", async () => {
+  const { files, marks } = await marked([
+    ["a/x.ts", "reviewed"],
+    ["b.ts", "reviewed"],
+  ]);
+  expect(unreviewedPaths(files, marks, "list")).toEqual([]);
+  expect(unreviewedPaths([], marks, "tree")).toEqual([]);
 });

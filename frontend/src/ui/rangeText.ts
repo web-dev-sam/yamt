@@ -75,6 +75,11 @@ export const FOLDER_REVIEWED_WORD = "every file reviewed";
 
 export const LEFT_TO_REVIEW_WORD = "left to review";
 
+export const FILES_MENU_LABEL = "More actions";
+export const COPY_UNREVIEWED_LABEL = "Copy unreviewed paths";
+export const COPY_FAILED_WORD = "Copy failed";
+export const ALL_REVIEWED_TITLE = "Every file is reviewed";
+
 const CHANGE_MARKS: Readonly<Record<RangeChange["kind"], ChangeMark>> = {
   added: { letter: "A", word: "added" },
   modified: { letter: "M", word: "modified" },

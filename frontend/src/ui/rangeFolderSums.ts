@@ -1,7 +1,12 @@
-import type { RangeEntry, RangeLineCounts, ReviewMarks } from "../ipc";
-import { folderPaths } from "./fileTree";
+import type { RangeEntry, RangeFileId, RangeLineCounts, ReviewMarks } from "../ipc";
+import type { FileListMode } from "./fileListMode";
+import { folderPaths, sidebarOrder } from "./fileTree";
 
 type Counted = Extract<RangeLineCounts, { kind: "counted" }>;
+
+function isLeftToReview(marks: ReviewMarks, id: RangeFileId): boolean {
+  return marks.get(id) !== "reviewed";
+}
 
 /** Git's counts summed per folder over every counted file below it, at any depth, keyed by the folder's full path as
  *  `folderPaths` names it — the path a tree folder row carries, a joined chain's deepest folder included. A
@@ -35,7 +40,7 @@ export function reviewedFolders(
   const reviewed = new Set<string>();
   const open = new Set<string>();
   for (const { id, path } of files) {
-    const done = marks.get(id) === "reviewed";
+    const done = !isLeftToReview(marks, id);
     for (const folder of folderPaths(path)) {
       if (!done) {
         open.add(folder);
@@ -53,7 +58,7 @@ export function leftToReview(
   marks: ReviewMarks,
 ): RangeLineCounts {
   const left = files.flatMap(({ id, lines }) =>
-    lines.kind === "counted" && marks.get(id) !== "reviewed" ? [lines] : [],
+    lines.kind === "counted" && isLeftToReview(marks, id) ? [lines] : [],
   );
   if (left.length === 0) {
     return { kind: "notCounted" };
@@ -63,4 +68,15 @@ export function leftToReview(
     added: left.reduce((sum, { added }) => sum + added, 0),
     removed: left.reduce((sum, { removed }) => sum + removed, 0),
   };
+}
+
+/** The path of every file not marked "reviewed", in the sidebar's order for `mode` (`sidebarOrder`). */
+export function unreviewedPaths(
+  files: readonly Pick<RangeEntry, "id" | "path">[],
+  marks: ReviewMarks,
+  mode: FileListMode,
+): readonly string[] {
+  return sidebarOrder(files, mode).flatMap(({ id, path }) =>
+    isLeftToReview(marks, id) ? [path] : [],
+  );
 }
