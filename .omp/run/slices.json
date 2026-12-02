@@ -1,1 +1,15 @@
-{}
+{
+  "CopyUnreviewedWeb": {
+    "owned": [
+      "frontend/src/ui/FileList.vue",
+      "frontend/src/ui/RangeApp.vue",
+      "frontend/src/ui/RangeFilesMenu.vue",
+      "frontend/src/ui/RangeFilesMenu.test.ts",
+      "frontend/src/ui/rangeFolderSums.ts",
+      "frontend/src/ui/rangeFolderSums.test.ts",
+      "frontend/src/ui/rangeText.ts",
+      "frontend/src/ui/rangeText.test.ts",
+      "frontend/src/ui/AGENTS.md"
+    ]
+  }
+}

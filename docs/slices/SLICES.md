@@ -6,6 +6,20 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Copy unreviewed paths (session 62; owner: "a button in review/diffmode on the left to copy a list of all changes (files), that have not been approved/reviewed yet. Hide it in a dropdown behind a three dot icon")
+
+Request `docs/slices/request-copy-unreviewed.md` (rules 1–5, acceptance, non-goals); plan #204 (extends #196, #201);
+base `3b048f90`. Orchestrator's details (OR13, owner may veto): range window only; item "Copy unreviewed paths";
+"changed since review" counts as unreviewed (#201's rule, one predicate); sidebar order of the current list mode;
+one path per line; disabled when none; a copy closes the menu, a failure says "Copy failed". Shape given, no design
+round. Order: web, then both reviews ∥ smoke, docs keeper, final.
+
+| row | slice                                                   | owner    | status  | evidence |
+| --- | ------------------------------------------------------- | -------- | ------- | -------- |
+| 1   | web (`briefs/copy-unreviewed.md`)                       | web-impl | running |          |
+| 2   | docs keeper; final (`briefs/copy-unreviewed-verify.md`) | mixed    | todo    |          |
+| 3   | owner check                                             | human    | todo    |          |
+
 ## Release 0.7.5 (session 61, owner: "release next patch version, and give the commands to push the tag")
 
 0.7.5 = 0.7.4 plus the diff windows' resizable columns and Shift in a text field reaching only its own box. The owner
