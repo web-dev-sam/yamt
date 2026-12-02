@@ -50,7 +50,7 @@ type State = {
   readonly busy: ShallowRef<boolean>;
 };
 
-function isReviewed(marks: ReviewMarks, file: RangeFileId): boolean {
+export function isReviewed(marks: ReviewMarks, file: RangeFileId): boolean {
   return marks.get(file) === "reviewed";
 }
 

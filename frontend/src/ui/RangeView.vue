@@ -13,6 +13,7 @@ import PaneDivider from "./PaneDivider.vue";
 import PaneFrame from "./PaneFrame.vue";
 import { diffColumns } from "./paneSplit";
 import RangeColumnHeading from "./RangeColumnHeading.vue";
+import { isReviewed } from "./rangeReviewed";
 import RangeSendButton from "./RangeSendButton.vue";
 import { useRangeStore } from "./rangeStore";
 import {
@@ -76,9 +77,9 @@ const since = computed(() => props.view === "sinceReview");
 const isColumns = computed(() => content.value.kind === "columns");
 const note = computed(() => (content.value.kind === "columns" ? content.value.note : null));
 const sentence = computed(() => (content.value.kind === "sentence" ? content.value.text : null));
-const isReviewed = computed(() => marks.value.get(props.file.id) === "reviewed");
+const fileReviewed = computed(() => isReviewed(marks.value, props.file.id));
 const reviewedLook = computed(() =>
-  isReviewed.value
+  fileReviewed.value
     ? "border-primary bg-primary text-on-primary hover:brightness-110"
     : "border-control-border hover:bg-hover",
 );
@@ -113,7 +114,7 @@ function reviewFromStart(): void {
       <header class="flex h-10 shrink-0 items-center gap-1 px-2">
         <button
           type="button"
-          :aria-pressed="isReviewed"
+          :aria-pressed="fileReviewed"
           :disabled="busy"
           class="mr-2 rounded border px-3.5 py-1 disabled:pointer-events-none disabled:border-control-border disabled:bg-transparent disabled:text-fg-muted"
           :class="reviewedLook"

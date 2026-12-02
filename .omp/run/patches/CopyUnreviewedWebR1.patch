@@ -1,0 +1,117 @@
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 0d7df80..6245d7a 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -14,7 +14,7 @@ Collapse toggle (plan §2 #126): `RangeView.vue`'s header button after Previous/
+ 
+ Reviewed marks (request `docs/slices/request-range-reviewed.md`, design `docs/slices/briefs/range-reviewed-design.md` option A, plan §2 #196): `rangeReviewed.ts` owns `marks` (written only after Rust answered), `counted`, `busy`, `toggle` (next file via `nextFile.ts` `nextOpen`), `reviewFromStart`, `loadSince` (a failure forgets the view). The mounted list (`MOUNTED_FILES`, `markShown`, `forget`) is in `rangeVisited.ts`. `RangeView.vue`'s header starts with the Reviewed button (Mark resolved's look: filled and `aria-pressed` when the file is reviewed, disabled while `busy` — also while the first list failed, which the problem bar names) and shows `reviewedCount` after the collapse toggle. `RangeApp.vue` keys each view by file and `useRangeController.ts` `viewKind` (a `changedSinceReview` mark → `"sinceReview"`, else `"whole"`), so a mark change remounts the view; `viewParts` gives the since view `loadSince` → `sinceShown` (reviewed text left under `SINCE_REVIEW_HEADING`, current right), no threads, `startsThreads: false` (a number press starts no drag), and the header note with Review from start. A search hit on the since view's left column opens the file without moving. `RangeFileRow.vue` ends with the mark: lucide `check` and a muted name, or `refresh-ccw-dot` in warning colour; every word is in `rangeText.ts`.
+ 
+-Copy unreviewed paths (request `docs/slices/request-copy-unreviewed.md`, plan §2 #204): `FileList.vue`'s optional `menu` slot, right of the list/tree toggle, holds `RangeFilesMenu.vue` in the range window only — a ⋮ `useDropdownMenu` with one item that writes `rangeFolderSums.ts` `unreviewedPaths(files, marks, mode)` (`sidebarOrder` filtered by `isLeftToReview`, the rule `leftToReview` and `reviewedFolders` read) joined by `\n` through `copyOrSelect`; disabled (`aria-disabled`, `ALL_REVIEWED_TITLE`) when nothing is left, "Copy failed" until the menu closes after a failed write.
++Copy unreviewed paths (request `docs/slices/request-copy-unreviewed.md`, plan §2 #204): `FileList.vue`'s optional `menu` slot, right of the list/tree toggle, holds `RangeFilesMenu.vue` in the range window only — a ⋮ `useDropdownMenu` with one item that writes `rangeFolderSums.ts` `unreviewedPaths(files, marks, mode)` (`sidebarOrder` filtered by `rangeReviewed.ts` `isReviewed`, the marks owner's rule that `leftToReview`, `reviewedFolders` and `RangeView.vue`'s button also read) joined by `\n` through `copyOrSelect`; disabled (`aria-disabled`, `ALL_REVIEWED_TITLE`) when nothing is left, "Copy failed" until the menu closes after a failed write.
+ 
+ The sidebar's next file (request `docs/slices/request-sidebar-next-file.md`, plan §2 #201): `fileTree.ts` `sidebarOrder(files, mode)` is the one order rule — the list view's order in list view, the tree's file rows with every folder counted as open in tree view (`treeRows`, no second sort). Each window store calls `createFileListMode()` once and exposes it as `listMode` (`store.ts` for the merge window, `rangeStore.ts` for the range window); `FileList.vue` gets `mode` as a prop and emits `toggleMode`, and the window's next-file rule reads the same `listMode`: `opening.ts` `moveOn` (Mark resolved, Keep, Delete, Take) walks `nextUnresolved` and `rangeReviewed.ts` `mark` walks `nextOpen`, both over `sidebarOrder`; a target inside a closed folder opens it through `FileList.vue`'s `revealed`. The range window's heading total: `rangeFolderSums.ts` `leftToReview(files, marks)` sums git's counts of every file not marked "reviewed" (`notCounted` when none counts); `RangeApp.vue` puts it in `FileList.vue`'s optional `total` slot, left of the view toggle, as a `muted` `RangeCounts.vue` (`text-fg-muted`), a `role="group"` with title and accessible name `LEFT_TO_REVIEW_WORD` ("left to review"), nothing for `notCounted`; the merge window fills no slot.
+ 
+diff --git a/frontend/src/ui/RangeView.vue b/frontend/src/ui/RangeView.vue
+index 9d7b9c9..666de4a 100644
+--- a/frontend/src/ui/RangeView.vue
++++ b/frontend/src/ui/RangeView.vue
+@@ -13,6 +13,7 @@ import PaneDivider from "./PaneDivider.vue";
+ import PaneFrame from "./PaneFrame.vue";
+ import { diffColumns } from "./paneSplit";
+ import RangeColumnHeading from "./RangeColumnHeading.vue";
++import { isReviewed } from "./rangeReviewed";
+ import RangeSendButton from "./RangeSendButton.vue";
+ import { useRangeStore } from "./rangeStore";
+ import {
+@@ -76,9 +77,9 @@ const since = computed(() => props.view === "sinceReview");
+ const isColumns = computed(() => content.value.kind === "columns");
+ const note = computed(() => (content.value.kind === "columns" ? content.value.note : null));
+ const sentence = computed(() => (content.value.kind === "sentence" ? content.value.text : null));
+-const isReviewed = computed(() => marks.value.get(props.file.id) === "reviewed");
++const fileReviewed = computed(() => isReviewed(marks.value, props.file.id));
+ const reviewedLook = computed(() =>
+-  isReviewed.value
++  fileReviewed.value
+     ? "border-primary bg-primary text-on-primary hover:brightness-110"
+     : "border-control-border hover:bg-hover",
+ );
+@@ -113,7 +114,7 @@ function reviewFromStart(): void {
+       <header class="flex h-10 shrink-0 items-center gap-1 px-2">
+         <button
+           type="button"
+-          :aria-pressed="isReviewed"
++          :aria-pressed="fileReviewed"
+           :disabled="busy"
+           class="mr-2 rounded border px-3.5 py-1 disabled:pointer-events-none disabled:border-control-border disabled:bg-transparent disabled:text-fg-muted"
+           :class="reviewedLook"
+diff --git a/frontend/src/ui/rangeFolderSums.ts b/frontend/src/ui/rangeFolderSums.ts
+index 0e11017..f5e4d3c 100644
+--- a/frontend/src/ui/rangeFolderSums.ts
++++ b/frontend/src/ui/rangeFolderSums.ts
+@@ -1,13 +1,10 @@
+-import type { RangeEntry, RangeFileId, RangeLineCounts, ReviewMarks } from "../ipc";
++import type { RangeEntry, RangeLineCounts, ReviewMarks } from "../ipc";
+ import type { FileListMode } from "./fileListMode";
+ import { folderPaths, sidebarOrder } from "./fileTree";
++import { isReviewed } from "./rangeReviewed";
+ 
+ type Counted = Extract<RangeLineCounts, { kind: "counted" }>;
+ 
+-function isLeftToReview(marks: ReviewMarks, id: RangeFileId): boolean {
+-  return marks.get(id) !== "reviewed";
+-}
+-
+ /** Git's counts summed per folder over every counted file below it, at any depth, keyed by the folder's full path as
+  *  `folderPaths` names it — the path a tree folder row carries, a joined chain's deepest folder included. A
+  *  `notCounted` file adds nothing; a folder with no counted file below it has no entry. */
+@@ -40,13 +37,15 @@ export function reviewedFolders(
+   const reviewed = new Set<string>();
+   const open = new Set<string>();
+   for (const { id, path } of files) {
+-    const done = !isLeftToReview(marks, id);
++    const done = isReviewed(marks, id);
+     for (const folder of folderPaths(path)) {
+-      if (!done) {
++      if (done) {
++        if (!open.has(folder)) {
++          reviewed.add(folder);
++        }
++      } else {
+         open.add(folder);
+         reviewed.delete(folder);
+-      } else if (!open.has(folder)) {
+-        reviewed.add(folder);
+       }
+     }
+   }
+@@ -58,7 +57,7 @@ export function leftToReview(
+   marks: ReviewMarks,
+ ): RangeLineCounts {
+   const left = files.flatMap(({ id, lines }) =>
+-    lines.kind === "counted" && isLeftToReview(marks, id) ? [lines] : [],
++    lines.kind === "counted" && !isReviewed(marks, id) ? [lines] : [],
+   );
+   if (left.length === 0) {
+     return { kind: "notCounted" };
+@@ -76,7 +75,5 @@ export function unreviewedPaths(
+   marks: ReviewMarks,
+   mode: FileListMode,
+ ): readonly string[] {
+-  return sidebarOrder(files, mode).flatMap(({ id, path }) =>
+-    isLeftToReview(marks, id) ? [path] : [],
+-  );
++  return sidebarOrder(files, mode).flatMap(({ id, path }) => (isReviewed(marks, id) ? [] : [path]));
+ }
+diff --git a/frontend/src/ui/rangeReviewed.ts b/frontend/src/ui/rangeReviewed.ts
+index 5d4ab3d..fb4cc1b 100644
+--- a/frontend/src/ui/rangeReviewed.ts
++++ b/frontend/src/ui/rangeReviewed.ts
+@@ -50,7 +50,7 @@ type State = {
+   readonly busy: ShallowRef<boolean>;
+ };
+ 
+-function isReviewed(marks: ReviewMarks, file: RangeFileId): boolean {
++export function isReviewed(marks: ReviewMarks, file: RangeFileId): boolean {
+   return marks.get(file) === "reviewed";
+ }
+ 
