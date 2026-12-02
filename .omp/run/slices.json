@@ -1,1 +1,17 @@
-{}
+{
+  "UnreviewedFlagMarks": {
+    "owned": [
+      "crates/reviewed/**",
+      "frontend/src/ui/rangeReviewed.ts",
+      "frontend/src/ui/rangeReviewed.test.ts"
+    ]
+  },
+  "UnreviewedFlagLookup": {
+    "owned": [
+      "crates/merge-requests/src/open.rs",
+      "crates/merge-requests/src/lib.rs",
+      "crates/merge-requests/tests/open.rs",
+      "crates/merge-requests/AGENTS.md"
+    ]
+  }
+}

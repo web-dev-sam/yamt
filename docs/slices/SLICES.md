@@ -6,6 +6,17 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## `--diff=!<iid>` and `--unreviewed` (session 62; owner: "also add a flag for it: yamt --diff=!gitlabmrid --unreviewed")
+
+Request `docs/slices/request-unreviewed-flag.md` (rules 1–5, owner's answer 1, acceptance, non-goals); follows #204;
+base `c7616518`. Owner's answer: `--diff=!<iid>` alone opens the MR's changes window. Orchestrator's details (OR13):
+prints to stdout and exits, list order, `\n` after every line, reads marks only, no window-lock refusal. Open feature
+→ design first.
+
+| row | slice                                       | owner    | status  | evidence |
+| --- | ------------------------------------------- | -------- | ------- | -------- |
+| 1   | design (`briefs/unreviewed-flag-design.md`) | designer | running |          |
+
 ## Copy unreviewed paths (session 62; owner: "a button in review/diffmode on the left to copy a list of all changes (files), that have not been approved/reviewed yet. Hide it in a dropdown behind a three dot icon")
 
 Request `docs/slices/request-copy-unreviewed.md` (rules 1–5, acceptance, non-goals); plan #204 (extends #196, #201);
