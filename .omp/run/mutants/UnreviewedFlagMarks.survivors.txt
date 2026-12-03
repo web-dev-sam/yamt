@@ -1,0 +1,2 @@
+just mutants HEAD: Rust 5 mutants (4 caught, 1 unviable, 0 missed); TS rangeReviewed.ts 75 killed, 0 survived, 2 no coverage, score 97.40%
+frontend/src/ui/rangeReviewed.ts:61 default branch emptied (NoCoverage, 2 mutants) — gate-covered: `mark` is `never` there, so a new ReviewMark variant fails `pnpm -C frontend typecheck`

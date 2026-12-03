@@ -51,7 +51,18 @@ type State = {
 };
 
 export function isReviewed(marks: ReviewMarks, file: RangeFileId): boolean {
-  return marks.get(file) === "reviewed";
+  const mark = marks.get(file);
+  switch (mark) {
+    case "reviewed":
+      return true;
+    case "changedSinceReview":
+    case undefined:
+      return false;
+    default: {
+      const _exhaustive: never = mark;
+      return _exhaustive;
+    }
+  }
 }
 
 async function load(state: State): Promise<void> {

@@ -30,9 +30,7 @@ impl ReviewedStore {
     /// written), refuses newer/broken (file untouched), drops marks on paths `range` does not list and sweeps
     /// `texts/` files no mark names (writing only when something was dropped), then classifies each listed file.
     pub fn open(reviewed_dir: &Path, review: ReviewOf, range: &Range) -> Result<ReviewedStore> {
-        let folder = reviewed_dir
-            .join(range.repo_key()?)
-            .join(review.folder_name());
+        let folder = review_folder(reviewed_dir, &review, range)?;
         let has_folder = fs::exists(&folder).map_err(|error| Error::ReadFailed {
             path: folder.clone(),
             message: error.to_string(),
@@ -151,6 +149,33 @@ impl ReviewedStore {
         let index = usize::try_from(file.0).ok()?;
         self.files.get_mut(index)
     }
+}
+
+/// Plan §2 #201/#204's list: the path of every file `range` lists, in `Range::entries` order (the window's
+/// `RangeStart.files`), whose mark is not `Reviewed` — no mark, or `ChangedSinceReview` as `ReviewedStore::open`
+/// classifies it. Reads `reviewed.json` without the lock and writes nothing: no folder or no file answers every listed
+/// path and creates nothing; `NewerFormat` and `Broken` are refused as `open` refuses them.
+pub fn unreviewed_paths(
+    reviewed_dir: &Path,
+    review: &ReviewOf,
+    range: &Range,
+) -> Result<Vec<String>> {
+    let folder = review_folder(reviewed_dir, review, range)?;
+    let marks = read_reviewed(&folder, review)?.marks;
+    let mut paths = Vec::new();
+    for (entry, marked) in range.entries().iter().zip(classified(range, marks)?) {
+        match marked.map(|marked| marked.mark) {
+            Some(ReviewMark::Reviewed) => {}
+            Some(ReviewMark::ChangedSinceReview) | None => paths.push(entry.path.clone()),
+        }
+    }
+    Ok(paths)
+}
+
+fn review_folder(reviewed_dir: &Path, review: &ReviewOf, range: &Range) -> Result<PathBuf> {
+    Ok(reviewed_dir
+        .join(range.repo_key()?)
+        .join(review.folder_name()))
 }
 
 fn listed_path(range: &Range, file: RangeFileId) -> Result<&str> {

@@ -13,7 +13,7 @@ use yamt_merge_core::Difference;
 use yamt_range::RangeFileId;
 
 pub use crate::review_of::ReviewOf;
-pub use crate::store::ReviewedStore;
+pub use crate::store::{ReviewedStore, unreviewed_paths};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]

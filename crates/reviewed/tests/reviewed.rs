@@ -2,6 +2,7 @@
 
 mod fixture;
 mod stored_file;
+mod unreviewed;
 
 use std::fs;
 

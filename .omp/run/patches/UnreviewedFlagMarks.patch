@@ -1,0 +1,304 @@
+diff --git a/crates/reviewed/AGENTS.md b/crates/reviewed/AGENTS.md
+index a2e761c..3902788 100644
+--- a/crates/reviewed/AGENTS.md
++++ b/crates/reviewed/AGENTS.md
+@@ -1 +1 @@
+-Owner skill: `skill://rust-conventions`. The user's "Reviewed" marks on a range's files, remembered per review in yamt's data folder (plan §2 #195; request `docs/slices/request-range-reviewed.md`, design `docs/slices/briefs/range-reviewed-design.md` option A): `lib.rs` (the IPC types `ReviewMark` — `reviewed`/`changedSinceReview` —, `FileReview { file, mark }`, `SinceReview` — `texts { reviewed, current, differences }` (the right side's text at the mark against today's, `yamt_merge_core::compare`) or `noText`; `Error`), `review_of.rs` (`ReviewOf`: a range's `yamt_range::SideNames` or a merge request's project and iid; `key_text()` — `range ref:refs/heads/dev...ref:refs/heads/x`, `range commit:<hex>..ref:…`, `merge-request group/project!12` — whose FNV-1a 64 (`yamt_range::fnv1a_64`, 16 hex digits) names the review's folder), `stored.rs` (the folder `<reviewed_dir>/<repo key>/<16 hex>/`: `lock` (`File::lock`, held for one read-modify-write only), `reviewed.json` format 1 — `format`, `review` (`{kind: range, left, dots: two|three, right}` with sides `{kind: ref, name}` | `{kind: commit, id}`, or `{kind: mergeRequest, project, iid}`), `marks` sorted by path, each `path`, `left`/`right` `{id, kind: file|executable|link|submodule}` or `null`, `keptText` —, and `texts/<right blob id>`, the right side's text at a mark, written once; refusals by name, the file untouched: `NewerFormat` above format 1, `Broken` with serde's line and column (a mark missing `left` or `right` included), another `review` in the file, marks out of path order or an id that is not git's; every write is a temp file + rename, a leftover `.tmp` ignored), `store.rs` (`ReviewedStore`: `open` — no folder: no marks and nothing written; else under the lock drops marks on paths the range does not list (written back once), sweeps `texts/` files no mark keeps, then classifies each listed file once: `Reviewed` while its right side's `(id, kind)` is the marked one, else `ChangedSinceReview` —; `mark`/`unmark` take the lock, re-read `reviewed.json`, write the text first, apply one change by path and write, so two windows on one review keep both their clicks; a failed write changes nothing in memory; `since_review` for a marked file: `""` for a deleted right side, the kept text (`NoText` when another window's open swept it), else `NoText`, against `Range::right_text`; an unmarked file answers `NoText`). The folder is outside `range/`, so `yamt_range::pair_folders` never lists it. Depends on `yamt-range`, `yamt-gitio` (`Oid`) and `yamt-merge-core` (`compare`) only among `yamt-*`, never on tauri (`scripts/arch-check.sh`). Tests: `tests/reviewed.rs` (marks across new commits, a moved left side, a rename, a deletion, two stores on one review, since-review texts) and `tests/stored_file/` (key text, the pinned folder name and file, refusals, a failed write, a leftover temp file, not a pair folder) over `yamt-conflict-repo` temp repositories.
++Owner skill: `skill://rust-conventions`. The user's "Reviewed" marks on a range's files, remembered per review in yamt's data folder (plan §2 #195; request `docs/slices/request-range-reviewed.md`, design `docs/slices/briefs/range-reviewed-design.md` option A): `lib.rs` (the IPC types `ReviewMark` — `reviewed`/`changedSinceReview` —, `FileReview { file, mark }`, `SinceReview` — `texts { reviewed, current, differences }` (the right side's text at the mark against today's, `yamt_merge_core::compare`) or `noText`; `Error`), `review_of.rs` (`ReviewOf`: a range's `yamt_range::SideNames` or a merge request's project and iid; `key_text()` — `range ref:refs/heads/dev...ref:refs/heads/x`, `range commit:<hex>..ref:…`, `merge-request group/project!12` — whose FNV-1a 64 (`yamt_range::fnv1a_64`, 16 hex digits) names the review's folder), `stored.rs` (the folder `<reviewed_dir>/<repo key>/<16 hex>/`: `lock` (`File::lock`, held for one read-modify-write only), `reviewed.json` format 1 — `format`, `review` (`{kind: range, left, dots: two|three, right}` with sides `{kind: ref, name}` | `{kind: commit, id}`, or `{kind: mergeRequest, project, iid}`), `marks` sorted by path, each `path`, `left`/`right` `{id, kind: file|executable|link|submodule}` or `null`, `keptText` —, and `texts/<right blob id>`, the right side's text at a mark, written once; refusals by name, the file untouched: `NewerFormat` above format 1, `Broken` with serde's line and column (a mark missing `left` or `right` included), another `review` in the file, marks out of path order or an id that is not git's; every write is a temp file + rename, a leftover `.tmp` ignored), `store.rs` (`ReviewedStore`: `open` — no folder: no marks and nothing written; else under the lock drops marks on paths the range does not list (written back once), sweeps `texts/` files no mark keeps, then classifies each listed file once: `Reviewed` while its right side's `(id, kind)` is the marked one, else `ChangedSinceReview` —; `mark`/`unmark` take the lock, re-read `reviewed.json`, write the text first, apply one change by path and write, so two windows on one review keep both their clicks; a failed write changes nothing in memory; `since_review` for a marked file: `""` for a deleted right side, the kept text (`NoText` when another window's open swept it), else `NoText`, against `Range::right_text`; an unmarked file answers `NoText`; `unreviewed_paths` (plan §2 #201/#204, the CLI's `--unreviewed`) — read-only and lock-free: reads `reviewed.json` without the lock (every write is a rename, so it sees one whole file), never prunes, sweeps or creates the folder, classifies as `open` does and answers the listed paths whose mark is not `Reviewed`, in `Range::entries` order; its `match` on the mark names every variant, as its TS twin `frontend/src/ui/rangeReviewed.ts` `isReviewed` switches over every `ReviewMark`). The folder is outside `range/`, so `yamt_range::pair_folders` never lists it. Depends on `yamt-range`, `yamt-gitio` (`Oid`) and `yamt-merge-core` (`compare`) only among `yamt-*`, never on tauri (`scripts/arch-check.sh`). Tests: `tests/reviewed.rs` (marks across new commits, a moved left side, a rename, a deletion, two stores on one review, since-review texts), `tests/stored_file/` (key text, the pinned folder name and file, refusals, a failed write, a leftover temp file, not a pair folder) and `tests/unreviewed/` (`unreviewed_paths`: list order, no folder, the folder left byte for byte, a held lock, refusals) over `yamt-conflict-repo` temp repositories.
+diff --git a/crates/reviewed/src/lib.rs b/crates/reviewed/src/lib.rs
+index 48c765f..16ad2c6 100644
+--- a/crates/reviewed/src/lib.rs
++++ b/crates/reviewed/src/lib.rs
+@@ -13,7 +13,7 @@ use yamt_merge_core::Difference;
+ use yamt_range::RangeFileId;
+ 
+ pub use crate::review_of::ReviewOf;
+-pub use crate::store::ReviewedStore;
++pub use crate::store::{ReviewedStore, unreviewed_paths};
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+ #[serde(rename_all = "camelCase")]
+diff --git a/crates/reviewed/src/store.rs b/crates/reviewed/src/store.rs
+index 01bc4cc..7028cbf 100644
+--- a/crates/reviewed/src/store.rs
++++ b/crates/reviewed/src/store.rs
+@@ -30,9 +30,7 @@ impl ReviewedStore {
+     /// written), refuses newer/broken (file untouched), drops marks on paths `range` does not list and sweeps
+     /// `texts/` files no mark names (writing only when something was dropped), then classifies each listed file.
+     pub fn open(reviewed_dir: &Path, review: ReviewOf, range: &Range) -> Result<ReviewedStore> {
+-        let folder = reviewed_dir
+-            .join(range.repo_key()?)
+-            .join(review.folder_name());
++        let folder = review_folder(reviewed_dir, &review, range)?;
+         let has_folder = fs::exists(&folder).map_err(|error| Error::ReadFailed {
+             path: folder.clone(),
+             message: error.to_string(),
+@@ -153,6 +151,33 @@ impl ReviewedStore {
+     }
+ }
+ 
++/// Plan §2 #201/#204's list: the path of every file `range` lists, in `Range::entries` order (the window's
++/// `RangeStart.files`), whose mark is not `Reviewed` — no mark, or `ChangedSinceReview` as `ReviewedStore::open`
++/// classifies it. Reads `reviewed.json` without the lock and writes nothing: no folder or no file answers every listed
++/// path and creates nothing; `NewerFormat` and `Broken` are refused as `open` refuses them.
++pub fn unreviewed_paths(
++    reviewed_dir: &Path,
++    review: &ReviewOf,
++    range: &Range,
++) -> Result<Vec<String>> {
++    let folder = review_folder(reviewed_dir, review, range)?;
++    let marks = read_reviewed(&folder, review)?.marks;
++    let mut paths = Vec::new();
++    for (entry, marked) in range.entries().iter().zip(classified(range, marks)?) {
++        match marked.map(|marked| marked.mark) {
++            Some(ReviewMark::Reviewed) => {}
++            Some(ReviewMark::ChangedSinceReview) | None => paths.push(entry.path.clone()),
++        }
++    }
++    Ok(paths)
++}
++
++fn review_folder(reviewed_dir: &Path, review: &ReviewOf, range: &Range) -> Result<PathBuf> {
++    Ok(reviewed_dir
++        .join(range.repo_key()?)
++        .join(review.folder_name()))
++}
++
+ fn listed_path(range: &Range, file: RangeFileId) -> Result<&str> {
+     match range.entry(file) {
+         Some(entry) => Ok(&entry.path),
+diff --git a/crates/reviewed/tests/reviewed.rs b/crates/reviewed/tests/reviewed.rs
+index 41d7803..6255dc0 100644
+--- a/crates/reviewed/tests/reviewed.rs
++++ b/crates/reviewed/tests/reviewed.rs
+@@ -2,6 +2,7 @@
+ 
+ mod fixture;
+ mod stored_file;
++mod unreviewed;
+ 
+ use std::fs;
+ 
+diff --git a/crates/reviewed/tests/unreviewed/mod.rs b/crates/reviewed/tests/unreviewed/mod.rs
+new file mode 100644
+index 0000000..04e390d
+--- /dev/null
++++ b/crates/reviewed/tests/unreviewed/mod.rs
+@@ -0,0 +1,162 @@
++use std::collections::BTreeMap;
++use std::fs;
++use std::path::{Path, PathBuf};
++use std::sync::mpsc;
++use std::thread;
++use std::time::Duration;
++
++use tempfile::TempDir;
++use yamt_conflict_repo::git_ok;
++use yamt_range::Range;
++use yamt_reviewed::{Error, unreviewed_paths};
++
++use crate::fixture::{
++    REVIEWED_FILE, TEXTS_FOLDER, THREE_DOTS, commit, mark, open, range, range_folder, repo,
++    review_of,
++};
++
++const LOCK_FILE: &str = "lock";
++const LOCK_WAIT: Duration = Duration::from_secs(10);
++
++fn unreviewed(data: &TempDir, range: &Range) -> Vec<String> {
++    unreviewed_paths(data.path(), &review_of(range), range).unwrap()
++}
++
++fn listed_paths(range: &Range) -> Vec<String> {
++    range
++        .entries()
++        .iter()
++        .map(|entry| entry.path.clone())
++        .collect()
++}
++
++/// Every file under `folder` by its path relative to it, with its bytes.
++fn folder_bytes(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
++    let mut files = BTreeMap::new();
++    let mut folders = vec![folder.to_owned()];
++    while let Some(next) = folders.pop() {
++        for entry in fs::read_dir(&next).unwrap() {
++            let path = entry.unwrap().path();
++            if path.is_dir() {
++                folders.push(path);
++            } else {
++                let bytes = fs::read(&path).unwrap();
++                files.insert(path.strip_prefix(folder).unwrap().to_owned(), bytes);
++            }
++        }
++    }
++    files
++}
++
++#[test]
++fn unreviewed_paths_are_the_unmarked_and_changed_files_in_list_order() {
++    let repo = repo();
++    let data = tempfile::tempdir().unwrap();
++    let before = range(&repo, THREE_DOTS);
++    mark(
++        &mut open(&data, &before),
++        &before,
++        &["a.txt", "b.txt", "bin.dat"],
++    );
++
++    commit(&repo, "a.txt", b"a2\n");
++    commit(&repo, "new.txt", b"new\n");
++    let after = range(&repo, THREE_DOTS);
++
++    let expected: Vec<String> = listed_paths(&after)
++        .into_iter()
++        .filter(|path| ["a.txt", "gone.txt", "new.txt"].contains(&path.as_str()))
++        .collect();
++    assert_eq!(expected, ["a.txt", "gone.txt", "new.txt"]);
++    assert_eq!(unreviewed(&data, &after), expected);
++}
++
++#[test]
++fn unreviewed_paths_without_a_marks_folder_are_every_listed_path_and_create_nothing() {
++    let repo = repo();
++    let data = tempfile::tempdir().unwrap();
++    let range = range(&repo, THREE_DOTS);
++
++    assert_eq!(unreviewed(&data, &range), listed_paths(&range));
++    assert!(!range_folder(&data, &range).exists());
++    assert_eq!(fs::read_dir(data.path()).unwrap().count(), 0);
++}
++
++#[test]
++fn unreviewed_paths_leave_the_marks_folder_byte_for_byte() {
++    let repo = repo();
++    let data = tempfile::tempdir().unwrap();
++    let before = range(&repo, THREE_DOTS);
++    mark(&mut open(&data, &before), &before, &["a.txt", "b.txt"]);
++    let folder = range_folder(&data, &before);
++    fs::remove_file(folder.join(LOCK_FILE)).unwrap();
++    fs::write(
++        folder.join(TEXTS_FOLDER).join("0".repeat(40)),
++        "kept by no mark\n",
++    )
++    .unwrap();
++    git_ok(repo.path(), &["mv", "b.txt", "c.txt"]).unwrap();
++    git_ok(repo.path(), &["commit", "--quiet", "-m", "rename"]).unwrap();
++    let after = range(&repo, THREE_DOTS);
++    let on_disk = folder_bytes(&folder);
++
++    let answer = unreviewed(&data, &after);
++
++    assert_eq!(answer, ["bin.dat", "c.txt", "gone.txt"]);
++    assert_eq!(folder_bytes(&folder), on_disk);
++    assert!(!folder.join(LOCK_FILE).exists());
++}
++
++#[test]
++fn unreviewed_paths_do_not_wait_for_a_window_s_lock() {
++    let repo = repo();
++    let data = tempfile::tempdir().unwrap();
++    let range = range(&repo, THREE_DOTS);
++    mark(&mut open(&data, &range), &range, &["a.txt"]);
++    let expected = unreviewed(&data, &range);
++    let held = fs::File::open(range_folder(&data, &range).join(LOCK_FILE)).unwrap();
++    held.lock().unwrap();
++
++    let (answered, answer) = mpsc::channel();
++    let reviewed_dir = data.path().to_owned();
++    thread::spawn(move || {
++        let paths = unreviewed_paths(&reviewed_dir, &review_of(&range), &range);
++        answered.send(paths.unwrap()).unwrap();
++    });
++
++    assert_eq!(answer.recv_timeout(LOCK_WAIT).unwrap(), expected);
++    held.unlock().unwrap();
++}
++
++/// The error `unreviewed_paths` answers for a `reviewed.json` holding `json`, after checking that the folder still
++/// holds that file alone, unchanged; with the file's path.
++fn refused(json: &str) -> (Error, PathBuf) {
++    let repo = repo();
++    let range = range(&repo, THREE_DOTS);
++    let data = tempfile::tempdir().unwrap();
++    let folder = range_folder(&data, &range);
++    fs::create_dir_all(&folder).unwrap();
++    let path = folder.join(REVIEWED_FILE);
++    fs::write(&path, json).unwrap();
++
++    let error = unreviewed_paths(data.path(), &review_of(&range), &range).unwrap_err();
++
++    assert_eq!(fs::read_to_string(&path).unwrap(), json);
++    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
++    (error, path)
++}
++
++#[test]
++fn unreviewed_paths_refuse_a_newer_or_broken_file_by_name() {
++    let (newer, path) = refused(r#"{"format":2}"#);
++    assert!(
++        matches!(&newer, Error::NewerFormat { path: refused, format: 2 } if *refused == path),
++        "{newer:?}"
++    );
++
++    let (broken, path) = refused("{");
++    assert!(
++        matches!(&broken, Error::Broken { path: refused, .. } if *refused == path),
++        "{broken:?}"
++    );
++}
+diff --git a/frontend/src/ui/rangeReviewed.test.ts b/frontend/src/ui/rangeReviewed.test.ts
+index b5a7667..3e16941 100644
+--- a/frontend/src/ui/rangeReviewed.test.ts
++++ b/frontend/src/ui/rangeReviewed.test.ts
+@@ -14,7 +14,7 @@ import {
+ } from "../ipc";
+ import { createFileListMode, type FileListView } from "./fileListMode";
+ import type { Problem } from "./problem";
+-import { createRangeReviewed, type RangeReviewed } from "./rangeReviewed";
++import { createRangeReviewed, isReviewed, type RangeReviewed } from "./rangeReviewed";
+ 
+ type Edit = (fixture: RangeSource) => Partial<RangeSource>;
+ 
+@@ -357,3 +357,17 @@ test("a_failed_since_load_forgets_the_view_and_reports", async () => {
+   expect(window.forgotten).toEqual([board.id]);
+   expect(window.problems).toHaveLength(1);
+ });
++
++test.each<[string, boolean]>([
++  ["docs/current.md", true],
++  ["docs/keys.md", false],
++  ["src/board/board.ts", false],
++])("is_reviewed_is_true_only_for_a_reviewed_mark: %s → %s", async (path, expected) => {
++  const window = await opened();
++  const marks: ReviewMarks = new Map([
++    [entry(window, "docs/current.md").id, "reviewed"],
++    [entry(window, "docs/keys.md").id, "changedSinceReview"],
++  ]);
++
++  expect(isReviewed(marks, entry(window, path).id)).toBe(expected);
++});
+diff --git a/frontend/src/ui/rangeReviewed.ts b/frontend/src/ui/rangeReviewed.ts
+index fb4cc1b..8c93f94 100644
+--- a/frontend/src/ui/rangeReviewed.ts
++++ b/frontend/src/ui/rangeReviewed.ts
+@@ -51,7 +51,18 @@ type State = {
+ };
+ 
+ export function isReviewed(marks: ReviewMarks, file: RangeFileId): boolean {
+-  return marks.get(file) === "reviewed";
++  const mark = marks.get(file);
++  switch (mark) {
++    case "reviewed":
++      return true;
++    case "changedSinceReview":
++    case undefined:
++      return false;
++    default: {
++      const _exhaustive: never = mark;
++      return _exhaustive;
++    }
++  }
+ }
+ 
+ async function load(state: State): Promise<void> {

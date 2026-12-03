@@ -14,7 +14,7 @@ import {
 } from "../ipc";
 import { createFileListMode, type FileListView } from "./fileListMode";
 import type { Problem } from "./problem";
-import { createRangeReviewed, type RangeReviewed } from "./rangeReviewed";
+import { createRangeReviewed, isReviewed, type RangeReviewed } from "./rangeReviewed";
 
 type Edit = (fixture: RangeSource) => Partial<RangeSource>;
 
@@ -356,4 +356,18 @@ test("a_failed_since_load_forgets_the_view_and_reports", async () => {
   });
   expect(window.forgotten).toEqual([board.id]);
   expect(window.problems).toHaveLength(1);
+});
+
+test.each<[string, boolean]>([
+  ["docs/current.md", true],
+  ["docs/keys.md", false],
+  ["src/board/board.ts", false],
+])("is_reviewed_is_true_only_for_a_reviewed_mark: %s → %s", async (path, expected) => {
+  const window = await opened();
+  const marks: ReviewMarks = new Map([
+    [entry(window, "docs/current.md").id, "reviewed"],
+    [entry(window, "docs/keys.md").id, "changedSinceReview"],
+  ]);
+
+  expect(isReviewed(marks, entry(window, path).id)).toBe(expected);
 });
