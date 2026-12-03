@@ -119,7 +119,11 @@ test("bash-guard: every justfile recipe passes for an implementer except the orc
 
 test("bash-guard: git and destructive commands", async () => {
   const h = toolCallHandler(bashGuard);
-  await assertVerdict(h, bash("git push origin main"), MAIN, true);
+  await assertVerdict(h, bash("git push origin main"), MAIN, false);
+  await assertVerdict(h, bash("git push origin v0.7.6"), MAIN, false);
+  await assertVerdict(h, bash("git push --force origin main"), MAIN, true);
+  await assertVerdict(h, bash("git push -f origin main"), MAIN, true);
+  await assertVerdict(h, bash("git push origin +main"), MAIN, true);
   await assertVerdict(h, bash("git push"), IMPLEMENTER, true);
   await assertVerdict(h, bash("git commit -m x"), IMPLEMENTER, true);
   await assertVerdict(h, bash("git commit -m x"), MAIN, false);

@@ -3,7 +3,10 @@ import type { ExtensionAPI } from "@oh-my-pi/pi-coding-agent";
 type Rule = { pattern: RegExp; reason: string };
 
 const DENIED_FOR_EVERYONE: Rule[] = [
-  { pattern: /\bgit\s+push\b/, reason: "git push is a human action" },
+  {
+    pattern: /\bgit\s+push\b[^;&|]*\s(?:--force(?:-with-lease)?\b|-\w*f\b|\+\S)/,
+    reason: "a forced push rewrites the remote's history",
+  },
   { pattern: /\bgit\s+reset\s+--hard\b/, reason: "git reset --hard discards work" },
   { pattern: /\bgit\s+checkout\s+(?:--\s+)?\.(?:\s|$)/, reason: "git checkout . discards work" },
   { pattern: /\bgit\s+clean\s+-\w*f/, reason: "git clean -f discards untracked files" },
@@ -37,6 +40,7 @@ const DENIED_FOR_SUBAGENTS: Rule[] = [
     pattern: /\bgit\s+(?:add|commit|rebase|merge|stash|tag|cherry-pick|am|apply)\b/,
     reason: "only the orchestrator commits (SP9); git in a scratch repo must use `git -C /tmp/...`",
   },
+  { pattern: /\bgit\s+push\b/, reason: "only the orchestrator pushes, when the owner asks" },
   {
     pattern: /\bjust\s+golden-update(?![\w-])/,
     reason:
