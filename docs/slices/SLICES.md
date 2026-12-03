@@ -8,14 +8,19 @@ Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `r
 
 ## `--diff=!<iid>` and `--unreviewed` (session 62; owner: "also add a flag for it: yamt --diff=!gitlabmrid --unreviewed")
 
-Request `docs/slices/request-unreviewed-flag.md` (rules 1–5, owner's answer 1, acceptance, non-goals); follows #204;
-base `c7616518`. Owner's answer: `--diff=!<iid>` alone opens the MR's changes window. Orchestrator's details (OR13):
-prints to stdout and exits, list order, `\n` after every line, reads marks only, no window-lock refusal. Open feature
-→ design first.
+Request `docs/slices/request-unreviewed-flag.md` (rules 1–5, owner's answers 1–2, acceptance, non-goals); plan #205,
+#206; base `c7616518`. Owner's answers: `--diff=!<iid>` alone opens the MR's changes window; `--mr=<iid>` is the
+same without quotes. Orchestrator's details (OR13): prints to stdout and exits, list order, `\n` after every line,
+reads marks only, no window-lock refusal; merged MR refused; the window keeps the terminal.
 
-| row | slice                                       | owner    | status  | evidence |
-| --- | ------------------------------------------- | -------- | ------- | -------- |
-| 1   | design (`briefs/unreviewed-flag-design.md`) | designer | running |          |
+| row | slice                                                   | owner     | status  | evidence                                                             |
+| --- | ------------------------------------------------------- | --------- | ------- | -------------------------------------------------------------------- |
+| 1   | design (`briefs/unreviewed-flag-design.md`)             | designer  | done    | option A; `90d1b9c9`                                                 |
+| 2   | marks (`briefs/unreviewed-flag-marks.md`)               | rust-impl | done    | `19296095`; reviews pass (#2622 dropped)                             |
+| 3   | lookup (`briefs/unreviewed-flag-lookup.md`)             | rust-impl | done    | `7c39307d`; reviews pass (#2620 dropped, #2621 RK40 by orchestrator) |
+| 4   | cli (`briefs/unreviewed-flag-cli.md`)                   | rust-impl | running | needs `dirs` (`0bf622cb`)                                            |
+| 5   | docs + final check (`briefs/unreviewed-flag-verify.md`) | verifier  | todo    |                                                                      |
+| 6   | owner check                                             | owner     | todo    |                                                                      |
 
 ## Copy unreviewed paths (session 62; owner: "a button in review/diffmode on the left to copy a list of all changes (files), that have not been approved/reviewed yet. Hide it in a dropdown behind a three dot icon")
 
