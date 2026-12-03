@@ -6,6 +6,17 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Release 0.7.6 (session 62, owner: "publish patch version")
+
+0.7.6 = 0.7.5 plus the diff window's ⋮ "Copy unreviewed paths" and `--diff=!<iid>` / `--mr=<iid>` / `--unreviewed`.
+The owner pushes `main`, waits for green ci, then tags.
+
+| row | slice                                                                                            | owner        | status  | evidence                            |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------- | ----------------------------------- |
+| 1   | release commit 0.7.6: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `39856262` (`readmer check` exit 0) |
+| 2   | final run 0.7.6 before tagging (`briefs/release-0.7.6-verify.md`)                                | verifier     | running |                                     |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.6`, publish                                    | human        | todo    |                                     |
+
 ## `--diff=!<iid>` and `--unreviewed` (session 62; owner: "also add a flag for it: yamt --diff=!gitlabmrid --unreviewed")
 
 Request `docs/slices/request-unreviewed-flag.md` (rules 1–5, owner's answers 1–2, acceptance, non-goals); plan #205,
