@@ -5,7 +5,7 @@ description: Where things live in yamt, which module may depend on which, who ow
 
 # yamt — project map
 
-Verified against commit: `2d6b98de` (the range window's Files ⋮ menu copies unreviewed paths, plan §2 #204: `RangeFilesMenu.vue` in `FileList`'s optional `menu` slot; `rangeFolderSums.ts` `unreviewedPaths(files, marks, mode)` in `sidebarOrder`; `rangeReviewed.ts` `isReviewed` exported, the one reviewed rule). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
+Verified against commit: `41f41039` (the terminal's merge request, plan §2 #205, #206: `--diff=!<iid>`/`--mr=<iid>` open its changes window through `range.rs` `run_merge_request` and `merge_request_lookup.rs`; `--unreviewed` prints its unreviewed paths through `unreviewed.rs`, `yamt_merge_requests::merge_request_changes` and `yamt_reviewed::unreviewed_paths`, both lock-free; `args/window.rs`, `window.rs` `yamt_folder`, test-only `fake_gitlab.rs`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
 
 ## Core visions (ranked; lower number wins a conflict)
 

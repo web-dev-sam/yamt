@@ -519,6 +519,8 @@ M0 acceptance lives here: `just golden` (`golden run`) passes, the `git merge-fi
   `MergeRequests`, never for the merge window; `open_with_data_folder(kind, manage, at_exit)` and
   `open_and_wait(app, title, kind)` take the kind whole; `manage` answers the window's title (`COMPARE_TITLE` for the
   compare window, a range's `range_title`, plan §2 #199).
+  `window.rs` `yamt_folder()` is `dirs::data_dir()` joined `yamt`, the folder Tauri's `data_dir()` names (pinned by a
+  test): `open_with_data_folder` hands it to `manage`, and the terminal's merge request reads it before any toolkit.
   `compare::manage_store_in(app, data_dir)` opens `yamt_compare::TabStore` in `<data_dir>/yamt/compare/` and manages it
   as `CompareState = Mutex<TabStore>` (the third `Mutex`, never held with another, plan §2 #97); a failure ends before
   any window with exit 2 and one line (`another yamt --diff window is open (<folder>)`, the crate's `Broken`/`NewerFormat`
@@ -625,6 +627,25 @@ M0 acceptance lives here: `just golden` (`golden run`) passes, the `git merge-fi
   an AppImage (`appimage.rs` `running_appimage`: the mount goes away with this process), else `current_exe`; in a
   process group of its own on Unix (`process_group(0)`), `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` on Windows; a
   thread waits for its exit (`reap`).
+- **The terminal's merge request** (plan §2 #205, #206; request `docs/slices/request-unreviewed-flag.md`): `--diff=!<iid>`
+  (a `--diff=` value starting with `!` and holding no `..`) and `--mr=<iid>` (the same without the quotes a shell
+  needs) parse in `args/window.rs` to `Window::MergeRequest(iid)` (`merge_request_number`: a `u32` above 0, the one
+  number rule `--review-of` shares; another window flag → `DIFF_TWICE`), then `Invocation::MergeRequest { iid, repo, ai,
+  start }`; `--review-of` or a `--mr-*` name with it → `MERGE_REQUEST_NAMES_ITSELF`. `range.rs`
+  `run_merge_request(folder, iid, ai, start)`: `merge_request_lookup.rs` `gitlab_repository_in(folder)` (no GitLab remote
+  → one line), `prepare_open` with glab on PATH and `<yamt_folder>/range`, as the page's open does, then
+  `MergeRequestWindow::of(RangeToOpen)` — the root, spec and `RangeOf::MergeRequest` with names the page's second yamt
+  parses from `range_arguments` (equal by a `second_window.rs` test) —, then `run_range`; each `OpenReply` refusal is
+  `refusal_line(reply, iid)`, one line, exit 2, before any window. `--unreviewed` → `Invocation::Unreviewed { iid, repo
+  }` only with a merge request (else `UNREVIEWED_WITHOUT_MERGE_REQUEST`; it takes no `--mr` or `--ai` flag, `YAMT_AI` is
+  not refused): `unreviewed.rs` `print_unreviewed` runs `merge_request_changes` (no pair lock: a window showing the
+  range does not stop it), lists the range and prints `yamt_reviewed::unreviewed_paths` from `<yamt_folder>/reviewed/`
+  (`range.rs` `reviewed_folder`, the window's too): the whole list first, then each path and `\n` on stdout, exit 0; a
+  refusal `yamt: <line>` on stderr, exit 2, stdout empty; a reader gone (`BrokenPipe`) exit 0 quietly, another write
+  error one line, exit 2. No window, no toolkit; `lib.rs` `log_default` sets its default log level off (`YAMT_LOG`
+  still asks). Tests: `args/tests/merge_request.rs`, `merge_request_lookup/tests.rs`, `unreviewed/tests.rs`,
+  `range/tests.rs` and `tests/cli.rs` over `fake_gitlab.rs` (`FakeGitLab`: `scripts/range-repo.sh`'s repository and
+  the fake glab on `tests/glab/merge-requests`, `MERGE_REQUEST_12`; test-only).
 - **A merge yamt started, at start-up** (`outcome.rs` `startup`, plan §2 #140, #143): it opens the session, then
   `claim_recorded_merge`: with a live record it takes the window claim (`yamt_local_merge::claim_window`, retrying for
   up to 1 s); another window holding it → exit 2 "the merge of !<iid> is already open in another yamt window". A live
@@ -774,7 +795,11 @@ Plan §2 #93, #97. Package `yamt-compare`; depends on `merge-core` only among `y
   clicks until it is reopened (#196). A failed write changes nothing in memory. `since_review(range, file)` →
   `SinceReview::Texts { reviewed, current, differences }` (`merge_core::compare` of the kept text — `""` for a
   deleted right side — against today's `right_text`) or `NoText` (the mark kept no text, today's file is not text,
-  the file has no mark, or another window's open swept the kept text). `Error`: `ReadFailed`, `Broken`, `NewerFormat`,
+  the file has no mark, or another window's open swept the kept text). `unreviewed_paths(reviewed_dir, review, range)`
+  (#204, #206): every listed path whose mark is not `Reviewed` (no mark or `ChangedSinceReview`, `open`'s
+  classification), in `Range::entries` order; reads `reviewed.json` without the lock and writes nothing (no folder or
+  no file → every listed path), `NewerFormat` and `Broken` refused as `open` refuses them; the terminal's
+  `--unreviewed`. `Error`: `ReadFailed`, `Broken`, `NewerFormat`,
   `WriteFailed`, `UnknownFile`, `Range`. Depends on range, gitio, merge-core; no tauri (arch-check).
 - **`pipe` (yamt-pipe).** `Running::start`/`start_without(removed env)`: one supervisor, a stdin writer, a stdout
   reader per `Framing { ContentLength, Lines }`, stderr as 8 KiB log lines; `Exited` once and last; a stop is a grace,
@@ -1004,8 +1029,9 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   `notOpen` | `noRemote` | `fetchFailed` | `missingCommit` | `startFailed` | `glabMissing` | `notLoggedIn` | `failed`,
   `PageOpened` `opened` | `notOffered` | `failed`, `ResolveRefusal` `notOpen` | `fromFork` | `noRemote { project }` |
   `glabMissing` | `notLoggedIn { detail }` | `failed { message }`; `RangeToOpen { root, spec, project, iid, names }` (`project`
-  the logged-in project's full path, for `--review-of`, #195; `names` the `MergeRequestNames` the window shows, #199) and `ResolveTarget {
-  root, iid, remote, branch, target }` (not IPC). `PAGE_SIZE` 100,
+  the logged-in project's full path, for `--review-of`, #195; `names` the `MergeRequestNames` the window shows, #199),
+  `MergeRequestChanges { to_open: RangeToOpen, resolved }` and `ResolveTarget { root, iid, remote, branch, target }`
+  (not IPC). `PAGE_SIZE` 100,
   `MAX_MERGE_REQUESTS` 500, `MAX_FAILED_JOBS` 50.
 - **Detection** (`detect.rs`, #130): `gitlab_repository(folder)`: `Repo::discover`, `Repo::remote_urls`,
   `Repo::common_dir`, no network and no glab; a remote is on GitLab when its URL's host (scp-like or
@@ -1067,7 +1093,7 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   whose `readiness_after` differs from `readiness()` goes to `on_checked` as a `CheckedRow`, in finishing order.
   Writes no ref, no `FETCH_HEAD`, no index, no working tree; one log line per load (`CheckSummary`: rows, merges,
   fetched refs, remembered, moving, kept, the first problem; `warn` with a problem, else `info`).
-- **Opening** (`open.rs`, `remote.rs`, #132): `prepare_open(repository, glab, iid, range_dir)`: glab, logged in, the
+- **Opening** (`open.rs`, `remote.rs`, #132, #206): `merge_request_changes(repository, glab, iid)`: glab, logged in, the
   project, then the details query asked afresh (`state title sourceBranch targetBranch sourceProjectId targetProjectId
   sourceProject { namespace { fullPath } } diffRefs`; not `opened` → `NotOpen`, no `diffRefs` → `Preparing`), whose
   title and branches become `MergeRequestNames` (#199: `shown_source` names a fork's source `<namespace full
@@ -1078,8 +1104,10 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   `refs/merge-requests/<iid>/head` and `refs/heads/<target>` (`head_ref`, `branch_ref`: the one place each ref is
   built, shared with `check.rs`; `FetchFailed`; a target holding `:` → `Failed`, `branch_ref` through
   `require_branch_name`); then
-  `Resolved::resolve` of `<base>..<head>` (`MissingCommit`, 7 characters) and a `PairLock::take` probe let go at once
-  (`AlreadyOpen`); `Ok(RangeToOpen)` for the shell to start (§3.5).
+  `Resolved::resolve` of `<base>..<head>` (`MissingCommit`, 7 characters) → `MergeRequestChanges { to_open, resolved }`,
+  taking no lock (the terminal's `--unreviewed`, §3.5). `prepare_open(repository, glab, iid, range_dir)` is
+  `merge_request_changes` then a `PairLock::take` probe let go at once (`AlreadyOpen`); `Ok(RangeToOpen)` for the
+  shell to start (§3.5).
 - **Resolving** (`resolve.rs`, #139): `prepare_resolve(repository, glab, iid)`: glab (`GlabMissing`),
   `logged_in_project`, then the branches query asked afresh (`branches_args`: `state sourceBranch targetBranch
   sourceProjectId targetProjectId`; no merge request or not `opened` → `NotOpen`), `is_from_fork` → `FromFork`, a
@@ -1490,7 +1518,8 @@ with `createLog(forward)` (`log.ts` exports the factory, not an instance); `log.
 may touch `console.*` (oxlint `no-console` with a file override): every entry is mirrored to
 the webview console as a structured line (`[warn] scroll.drift {lines: 3}`) so devtools in
 Epiphany/Tauri show it live, and forwarded to Rust fire-and-forget. Rust forwards to
-`tracing`; `--log <file>` / `YAMT_LOG` select sink and level. Debug level is console-only
+`tracing`; `--log <file>` / `YAMT_LOG` select sink and level (default `info`; `--unreviewed`'s default is off, so
+its stdout and stderr carry only its paths or its refusal). Debug level is console-only
 unless `import.meta.env.DEV`; the IPC call never blocks or throws into caller code.
 
 Workflow for changing it: edit Rust types → `just bindings` → commit both. Hand edits are
@@ -1814,12 +1843,12 @@ The compare window (`yamt --diff`, plan §2 #93–#97) has its own rows:
 
 The range window (`yamt --diff=<a>..<b>`, plan §2 #103–#127, #195, #199) has its own rows:
 
-| state                                                                          | owner                                                                                                                                                                                                                                                                                                                                                                                                                                                | why                                                                                    |
-| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| the Reviewed marks: the stored marks and their kept texts                      | Rust `yamt-reviewed` `ReviewedStore` (`<data_dir>/yamt/reviewed/<repo key>/<review>/`: `reviewed.json` format 1, `texts/<blob id>`, `lock`), one per range window as `RangeState.reviewed: Mutex<ReviewedStore>`; the file written only by `open` (unlisted marks dropped, unkept texts swept), `mark` and `unmark`, each under the lock after a re-read                                                                                             | survives a restart; two windows on one review keep both clicks (plan §2 #195, RK79)    |
-| each listed file's mark in the window, the count, busy                         | `ui/rangeReviewed.ts` `createRangeReviewed`, held by `rangeStore.ts` as `reviewed`: `marks` written only after Rust answered ok — `load` (`listReviewed` at start-up), `toggle` and `reviewFromStart` (`markReviewed`/`unmarkReviewed`) —; `counted` computed from it; `busy` true until the first list answers ok and while a write runs; read by `RangeApp` (the view kind), `RangeView` (the button, the count) and `RangeFileRow` (the row mark) | Rust's classification at open, changed only by this window's own clicks (plan §2 #196) |
-| the mounted views (`shown`, `visited`, `recent`) and a view's load             | `ui/rangeVisited.ts` over the range store's refs: `markShown` (at most `MOUNTED_FILES` 16, the least recently shown unmounted first) and `loadView`, the one view-load rule — a failure unmounts the file and reports, a success clears the problem about its path —, called by `rangeStore.ts` `loadFile` and `reviewed.loadSince`                                                                                                                  | one rule for the whole and the since-review view (plan §2 #195)                        |
-| what the window names and the range's totals (`start.heading`, `start.totals`) | Rust: the `--review-of` and `--mr-*` arguments parsed once into `RangeOf` (`args::parse`), read once by `range.rs` `manage_range_in` (`heading_of`) into `RangeState.heading`, never changed; `totals` computed by `yamt-range` `entries::totals` in each `Range::start`; the window's `start` written only from `openRange`'s reply; read by `RangeHeadingLine` and `columnNames` (headers, pane titles, empty text)                                | one naming and one sum for the title bar and the line (plan §2 #199)                   |
+| state                                                                          | owner                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | why                                                                                    |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| the Reviewed marks: the stored marks and their kept texts                      | Rust `yamt-reviewed` `ReviewedStore` (`<data_dir>/yamt/reviewed/<repo key>/<review>/`: `reviewed.json` format 1, `texts/<blob id>`, `lock`), one per range window as `RangeState.reviewed: Mutex<ReviewedStore>`; the file written only by `open` (unlisted marks dropped, unkept texts swept), `mark` and `unmark`, each under the lock after a re-read; `unreviewed_paths` (the terminal's `--unreviewed`, plan §2 #206) reads it without the lock and writes nothing                                                      | survives a restart; two windows on one review keep both clicks (plan §2 #195, RK79)    |
+| each listed file's mark in the window, the count, busy                         | `ui/rangeReviewed.ts` `createRangeReviewed`, held by `rangeStore.ts` as `reviewed`: `marks` written only after Rust answered ok — `load` (`listReviewed` at start-up), `toggle` and `reviewFromStart` (`markReviewed`/`unmarkReviewed`) —; `counted` computed from it; `busy` true until the first list answers ok and while a write runs; read by `RangeApp` (the view kind), `RangeView` (the button, the count) and `RangeFileRow` (the row mark)                                                                         | Rust's classification at open, changed only by this window's own clicks (plan §2 #196) |
+| the mounted views (`shown`, `visited`, `recent`) and a view's load             | `ui/rangeVisited.ts` over the range store's refs: `markShown` (at most `MOUNTED_FILES` 16, the least recently shown unmounted first) and `loadView`, the one view-load rule — a failure unmounts the file and reports, a success clears the problem about its path —, called by `rangeStore.ts` `loadFile` and `reviewed.loadSince`                                                                                                                                                                                          | one rule for the whole and the since-review view (plan §2 #195)                        |
+| what the window names and the range's totals (`start.heading`, `start.totals`) | Rust: the `--review-of` and `--mr-*` arguments parsed once into `RangeOf` (`args::parse`; for `--diff=!<iid>` `range.rs` `MergeRequestWindow::of` builds it from `prepare_open`'s `RangeToOpen`), read once by `range.rs` `manage_range_in` (`heading_of`) into `RangeState.heading`, never changed; `totals` computed by `yamt-range` `entries::totals` in each `Range::start`; the window's `start` written only from `openRange`'s reply; read by `RangeHeadingLine` and `columnNames` (headers, pane titles, empty text) | one naming and one sum for the title bar and the line (plan §2 #199)                   |
 
 The merge-request page (plan §2 #128–#143, #149, #151–#157; the compare and range windows) has its own rows:
 
