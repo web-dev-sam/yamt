@@ -13,14 +13,14 @@ Request `docs/slices/request-unreviewed-flag.md` (rules 1–5, owner's answers 1
 same without quotes. Orchestrator's details (OR13): prints to stdout and exits, list order, `\n` after every line,
 reads marks only, no window-lock refusal; merged MR refused; the window keeps the terminal.
 
-| row | slice                                                   | owner     | status  | evidence                                                             |
-| --- | ------------------------------------------------------- | --------- | ------- | -------------------------------------------------------------------- |
-| 1   | design (`briefs/unreviewed-flag-design.md`)             | designer  | done    | option A; `90d1b9c9`                                                 |
-| 2   | marks (`briefs/unreviewed-flag-marks.md`)               | rust-impl | done    | `19296095`; reviews pass (#2622 dropped)                             |
-| 3   | lookup (`briefs/unreviewed-flag-lookup.md`)             | rust-impl | done    | `7c39307d`; reviews pass (#2620 dropped, #2621 RK40 by orchestrator) |
-| 4   | cli (`briefs/unreviewed-flag-cli.md`)                   | rust-impl | running | needs `dirs` (`0bf622cb`)                                            |
-| 5   | docs + final check (`briefs/unreviewed-flag-verify.md`) | verifier  | todo    |                                                                      |
-| 6   | owner check                                             | owner     | todo    |                                                                      |
+| row | slice                                                   | owner     | status  | evidence                                                                    |
+| --- | ------------------------------------------------------- | --------- | ------- | --------------------------------------------------------------------------- |
+| 1   | design (`briefs/unreviewed-flag-design.md`)             | designer  | done    | option A; `90d1b9c9`                                                        |
+| 2   | marks (`briefs/unreviewed-flag-marks.md`)               | rust-impl | done    | `19296095`; reviews pass (#2622 dropped)                                    |
+| 3   | lookup (`briefs/unreviewed-flag-lookup.md`)             | rust-impl | done    | `7c39307d`; reviews pass (#2620 dropped, #2621 RK40 by orchestrator)        |
+| 4   | cli (`briefs/unreviewed-flag-cli.md`)                   | rust-impl | done    | `de3387b3` + R1 `ef9a0502` (block #2623, #2624–#2630 fixed); re-review pass |
+| 5   | docs + final check (`briefs/unreviewed-flag-verify.md`) | verifier  | running |                                                                             |
+| 6   | owner check                                             | owner     | todo    |                                                                             |
 
 ## Copy unreviewed paths (session 62; owner: "a button in review/diffmode on the left to copy a list of all changes (files), that have not been approved/reviewed yet. Hide it in a dropdown behind a three dot icon")
 

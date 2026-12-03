@@ -23,7 +23,7 @@ fake="PATH=$PWD/scripts/fake-glab:$PATH YAMT_FAKE_GLAB=$PWD/tests/glab/merge-req
 
 ## C. The window from the terminal (owner's answer 1)
 
-1. `just app-session start-app --name uv --range '!12' --repo "$rr" --glab tests/glab/merge-requests --home "$home"`
+1. `just app-session start-app --name uv --range '!12' --repo "$rr" --glab merge-requests --home "$home"`
    (passes `--diff=!12`). The window's line reads `!12 Reminders before a card is due` and `feature → main`; the list
    is !12's files. Shot.
 2. Mark the first two files of the list Reviewed (the Reviewed button on each). `stop`.
@@ -39,18 +39,23 @@ fake="PATH=$PWD/scripts/fake-glab:$PATH YAMT_FAKE_GLAB=$PWD/tests/glab/merge-req
 2. Same command while the window of C.4 is open → the same output (rule 3). `stop` the window.
 3. The marks folder's files (`find "$home/.local/share/yamt/reviewed" -type f -exec sha256sum {} +`) are identical
    before and after D.1 (read, never written).
-4. "Push a change to a reviewed file": with a fresh `home`, mark every file of `--range 531ea52..feature~1
-   --review-of 'taskboard/taskboard!12'` Reviewed in the window (`start-app … --range 531ea52..feature~1 --review-of
-   'taskboard/taskboard!12'`), `stop`; then D.1's command → the files `feature`'s last commit changed (and those only
-   `feature` lists) are printed, `exit 0`.
+4. "Push a change to a reviewed file": with a fresh `home`, mark every file of `--range 5f9d381..feature~1
+   --review-of 'taskboard/taskboard!12'` Reviewed in the window (`start-app … --range 5f9d381..feature~1 --review-of
+   'taskboard/taskboard!12'`), `stop`; then D.1's command → exactly the 9 paths of the cli test
+   `a_file_changed_since_its_mark_is_listed_again` (the files `feature`'s last commit changed after their mark, plus
+   `data/big.txt` and `public/logo.png`, which the marked range does not hold), `exit 0`. (`531ea52..feature~1` is the
+   wrong range: the last commit changes none of its files, finding #2623.)
 5. All reviewed: in `--range '!12'`'s window mark every file, `stop`; D.1's command prints nothing, `exit 0`.
 6. `'--diff=!99'` → stdout empty, one line `yamt: !99 is not an open merge request of this repository's GitLab
    project.`, exit 2; `'--diff=!15'` (merged) the same kind of line; a folder without a GitLab remote (`mktemp -d` with
    `git init`) → one `yamt:` line naming it, exit 2.
-7. Flags: `--unreviewed` alone, with `--mr`, with `--ai`, with `--review-of=x!1`; `'--diff=!0'`; each refused by name,
-   exit 2; `yamt --help` shows both `'--diff=!<iid>'` lines and `--unreviewed`.
+7. Flags: `--unreviewed` alone, with `--mr`, with `--ai`, with `--review-of=x!1`; `'--diff=!0'`; `--mr=x`;
+   `--mr=12 '--diff=!12'`; each refused by name, exit 2; `yamt --help` shows both `'--diff=!<iid>'` lines, the
+   `--mr=<iid>` line and `--unreviewed`.
 8. `env $fake target/debug/yamt '--diff=!12' --unreviewed --repo "$rr" | head -1; echo "${PIPESTATUS[0]}"` → one
    path, `0`, no panic text.
+9. Owner's answer 2: `env $fake target/debug/yamt --mr=12 --unreviewed --repo "$rr"`, typed unquoted in bash, gives
+   D.1's output (that `--mr=12` alone opens the same window as `'--diff=!12'` is pinned by the args tests).
 
 ## Evidence
 

@@ -11,6 +11,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The diff window's Files heading has a ⋮ menu whose "Copy unreviewed paths" copies the paths of every file not yet
   marked Reviewed, one per line, in the order the list or tree shows them.
+- `yamt '--diff=!12'` (or `yamt --mr=12`, which needs no quotes) opens merge request !12's changes window from the
+  terminal, as clicking it on the merge-request page does. Add `--unreviewed` to print instead the paths of its files
+  not yet marked Reviewed, one per line in list order; a file changed since you marked it counts as not reviewed.
 
 ## [0.7.5] - 2026-12-01
 
