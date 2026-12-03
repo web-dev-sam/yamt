@@ -1,0 +1,1825 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 73ab663..565c088 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4623,6 +4623,7 @@ dependencies = [
+ name = "yamt-app"
+ version = "0.7.5"
+ dependencies = [
++ "dirs",
+  "gtk",
+  "serde",
+  "serde_json",
+diff --git a/src-tauri/AGENTS.md b/src-tauri/AGENTS.md
+index d726efb..7a13a03 100644
+--- a/src-tauri/AGENTS.md
++++ b/src-tauri/AGENTS.md
+@@ -1,7 +1,9 @@
+-Owner skill: `skill://ipc-contract`. Thin Tauri shell over `yamt_session::MergeSession` and `yamt_lsp_host::Host`, or with `--diff` over `yamt_compare::TabStore` (plan §2 #93–#97, #101), or with `--diff=<range>` over `yamt_range::Range`, the pair's review threads in `yamt_review::ThreadStore` (plan §2 #103–#107, #117–#119) and the review's Reviewed marks in `yamt_reviewed::ReviewedStore` (plan §2 #195), with `--ai` also over the AI's `yamt_agent::Workspace` (plan §2 #108–#111, #114); the compare and range windows also over `yamt_merge_requests` for their merge-request page (plan §2 #128–#135, #137) and over `yamt_local_merge` for resolving a merge request's conflicts in this checkout, which the merge window then finishes, aborts or pushes (plan §2 #139–#143): `lib.rs` (`run`, `export_bindings`) shared by both bins, `from_start_dir` (every window's folder as given, through `appimage.rs` on Linux; the compare window's is `args.rs` `START_FOLDER`); `run` reads `YAMT_AI` (`AI_VAR`) once and hands its value to `args::parse`; `merge(repo)` keeps `Startup::Merge`'s window claim alive until `window::run` returns; `graphics.rs` (NVIDIA guard: the first statement of `run()`, the project's one `unsafe` line, plan §2 #43), `args.rs` (`yamt [--repo <path>]` → `Merge`, `yamt --diff` → `Compare { ai, start }`, `yamt --diff=<a>..<b>`/`--diff=<a>...<b>` with `--repo <path>` in either order → `Range { spec, repo, ai, start, range_of }` through `RangeSpec::parse`, whose error is the usage line; without `--repo` the repository is `START_FOLDER`, the folder yamt was started in; `--diff` with `--repo` is a usage error, so is `--diff` with a `--diff=` or a second `--diff=` ("give --diff or one --diff=<range>, not both"); `--help`/`--version` win; `--ai` is accepted with every mode and never stored, `Range` and `Compare` keep it as `Ai` = `Off` | `On`, the compare window only for the range windows its merge-request page opens, plan §2 #108, #144; `parse(args, ai_variable)` starts `ai` from `YAMT_AI`'s value — unset, empty or `0` off, any other value (non-UTF-8 too) on — and `--ai` turns it on regardless; `--mr` sets `StartScreen` = `Files` | `MergeRequests`, carried by `Compare` and `Range` only: without `--diff`/`--diff=<range>` it means `--diff` (so with `--repo` it is `--diff`'s usage error), twice is once; `--review-of` and the `--mr-*` names, the last two paragraphs; its tests in `args/tests.rs`), `appimage.rs` (inside an AppImage — `APPIMAGE` and `APPDIR` set and the binary under `$APPDIR` — a relative window folder is resolved against `OWD` by `repo_from_start_dir`; never chdir, WebKit's helper paths are relative to `$APPDIR/usr`; called through `from_start_dir` for every window; `running_appimage`: the `$APPIMAGE` file only inside the AppImage, else `None`, the program `second_window.rs` starts, since the mount the running binary lives in goes away with this process), `outcome.rs` (start-up decision, exit status 0/1/2: `MergeSession::open`'s error is exit 2; with a live record of a merge yamt started (`yamt_local_merge::find_live`) the window first takes `claim_window` — another window holding it is exit 2 "the merge of !<iid> is already open in another yamt window" (RK47), a git error exit 2 with its line — and opens even on a stop with no file; without a record and no file "nothing to merge in <root>", exit 0; `Startup::Merge { session, claim }`; the close ending, `ending_when_git_is_done` — `ending_on_close` once `lock_when_git_is_done` lets go: `Finished(kind)` and `Committed` 0 with `<operation> finished` (`merge finished` for `Committed`), `Aborted(kind)` 1 with `<operation> aborted` (`merge aborted` for a merge), reading and writing nothing; `Held` lists through `refresh_stop` and counts git's view, a `MovedOn` there counting the stop git moved on to like `MovedOn`; `MovedOn` opens the stop git is at only to count its unmerged files, settling nothing; its tests in `outcome/tests.rs`, the start-up ones on a merge yamt started with `merge/tests/merge_request.rs`'s repository helpers), `merge.rs` (`Merge` = `Held(Box<MergeSession>)` | `Running(kind)` | `MovedOn { root, highest_disk_version }` | `Aborted(kind)` | `Committed { root, offer: PushOffer }` | `Finished(kind)`, the app's merge state as `MergeState` = `Mutex<Merge>`; `session()` answers `GitRunning`, `StopMovedOn`, `MergeAborted` or `MergeFinished` (also for `Committed`) outside `Held` — the one state → refusal mapping, also what a worker hand-over refuses with; `has_ended()` is true only for `Finished`/`Aborted` (a `Committed` merge still asks whether to push); `list_stop` opens the new stop after a move with `MergeSession::open_after(root, highest_disk_version)`, so its disk versions start above the old session's and a write meant for the old stop is refused (#1383), becomes `MovedOn` when git moved on, and builds `Listing::Files` from session's `StopList` by an exhaustive destructure, so a new field does not compile until it is listed, plus `merge_request`: the live record's `MergeView`, read fresh by `find_live` on every list (a git error → `Git`, through `ipc_error.rs`); every `MovedOn` is built by `moved_on(&session)` (root and `highest_disk_version()`); `abort_operation`/`continue_operation` read the live record before they hand the session to a `spawn_blocking` worker while `Running` and put the outcome back: refused → `Held`, the stop moved on outside yamt (`StopMovedOn`) → `MovedOn`, so the next `list_stop` opens git's stop (#1440), stopped → `MovedOn`, a panicked worker → `MovedOn` built before the hand-over, answering `StopMovedOn` like every later call (the window goes to the next stop) and logging the join error with `tracing::error!`; the abort's worker runs git's abort and then, for a recorded merge, `LiveMerge::restore`, answering `AbortReply { leftovers }` (#140); a continue that finishes a recorded merge calls `LiveMerge::committed` and becomes `Committed`, answering `ContinueReply::ReadyToPush { branch }` (#141); `push_merged_branch` takes the offer out of `Committed` only (else `NoOperation`, RK45), pushes through `blocking_reply` while `Running(Merge)` — `Pushed` → `Finished(Merge)`, `Failed` or a panicked worker (`WorkerStopped`) → `Committed` again; `end_committed` (Keep Local): `Committed` → `Finished(Merge)`, any other state stays; `lock_when_git_is_done` makes the close ending wait for git; plan §2 #74, #88, #89, #140, #141; its tests in `merge/tests.rs` and, on `scripts/mr-conflict-repo.sh` with the merge started by `yamt_local_merge::start`, `merge/tests/merge_request.rs`), `compare.rs` (the compare window, plan §2 #94/#95/#97: `manage_store_in` opens `TabStore` and manages it as `CompareState` in `<data_dir>/yamt/compare/` before any window, its failure the one line `yamt --diff` ends with (exit 2); `CompareState` = `Mutex<TabStore>`; the eight commands `open_compare`, `load_tab`, `set_column`, `add_tab`, `close_tab`, `rename_tab`, `set_tab_language`, `show_tab`; `load_tab`/`set_column` run on a `spawn_blocking` worker that locks the store only to call it, then builds the reply (`tab_texts`/`comparison`, the diff) after the lock is released; a worker that panicked answers `WorkerStopped`), `range.rs` (the range window, plan §2 #103–#107, #117, #195, #199: `run_range` resolves the range before any app is built — not a repository, an unknown name, no merge base: one `yamt: …` line, exit 2, no window —, builds the app with `with_commands`, takes the pair's `PairLock` under `<data_dir>/yamt/range/` before listing (another window on the same pair: one line naming both short ids, exit 2), then opens the pair folder's `threads.json` with `ThreadStore::open` before any window (unreadable, broken or newer: one `yamt: …` line naming the file, exit 2, the file untouched), then the review's marks with `ReviewedStore::open` (the Reviewed marks paragraph), and logs the stored paths the range does not list once with `tracing::warn!`; manages the AI's state through `ai::manage`, the merge-request page's through `merge_requests::manage` on the range's repository root with the window's `ai`, and `RangeState { range, heading, threads: Mutex<ThreadStore>, reviewed: Mutex<ReviewedStore>, sending: Mutex<()>, _lock }` (the range and its heading never change after start), answers the window's title (`range_title`, last paragraph), opens the window and, once it closed, runs `ai::end_at_exit`, then ends with exit 0 and no message; never a `MergeSession`, `HostState` or `TabStore`; the two commands `open_range` (`Range::start` with the window's heading) and `load_range_file` (`Range::load` on a `spawn_blocking` worker, a panic → `WorkerStopped`); `range_folder(app_folder)`, the folder pair locks live in, shared with `merge_requests.rs`; its test helpers `open_range_window`/`open_range_window_with(ai)`/`open_range_window_in(repo, data, ai)`/`open_range_window_on(repo, range)` (Unix only)/`RangeWindow` are shared with `review.rs` and `ai.rs`), `ai.rs` (the range window's AI, plan §2 #108–#111, #114: `AiState` = `Off` | `On(Workspace)`, managed as `Mutex<AiState>` by every range window; `AiState::workspace()` is the one `AiOff` mapping, the private `lock` the only way to the state; `manage` builds the `Workspace` (repository root, pair folder, the right commit's full id) only in its `Ai::On` arm and there starts a background thread that holds the state while `Workspace::remove_own_leftovers` removes this pair's partial and removing folders, `manage` returning once it holds it, so no checkout of the pair is made or removed meanwhile; the thread then releases the state and runs `yamt_agent::sweep_other_pairs` without it (`sweep_own_then_others(state, held, others)`, whose test sees the state free when `others` runs), so the looks at every other pair's kept checkout never hold up a command; `stop_agent_on_page_start(app, event)`: a page that starts loading stops the agent with `try_lock`; while a prepare, a start, a discard or the own-pair sweep holds the state, a thread waits for the lock and stops the agent then (deferred, never dropped), the checkout kept; `end_at_exit` takes the workspace out and calls `Workspace::end` (stop and reap the agent, look again, remove only a clean checkout); the seven commands `prepare_checkout` (on a `spawn_blocking` worker, under the lock), `start_agent` (a worker command: under the lock it stops and reaps an earlier agent — up to about 3 s — and spawns the new one; a small thread forwards the agent's events into its `Channel` through `servers::forward`), `send_to_agent`, `stop_agent`, `checkout_changes` (the `LookJob` taken under the lock, git's look on the worker after it is released), `discard_checkout` (worker, under the lock while the folder is removed; a failed removal → `RemoveFailed`), `diff_texts` (worker, `yamt_compare::text_differences`, needs no AI state, a side over 8 MiB → `ColumnTooLarge`); its tests in `ai/tests.rs`), `review.rs` (the range window's threads and posting, plan §2 #117–#119, #121: `list_threads`, `add_thread`, `add_note`, `queue_message`, `unqueue_message`, `set_thread_session`, `add_ai_answer` lock `threads`, call one `ThreadStore` method with the range and let go; `check_gitlab` and `send_queue` run on a `spawn_blocking` worker (a panic → `WorkerStopped`) with the glab `yamt_review::Glab::find()` finds on PATH at each call; `send_queue` takes the send guard with `try_lock` — another send running answers `SendRunning`, a guard poisoned by a panicked send is taken again — and holds it for the whole send, while `yamt_review::send_queue` locks `threads` only between glab calls; each `SendProgress` goes to the call's `Channel`, a failed send logged; its tests in `review/tests.rs`, whose Unix-only `through_glab` tests run `send_queue` and `check_gitlab` in a child test process whose PATH starts with the committed `scripts/fake-glab`, on `scripts/range-repo.sh`'s `main...feature` and the scenarios `tests/glab/slow-post` and `lined-up`), `merge_requests.rs` (the merge-request page of the compare and range windows, plan §2 #128–#135, #137, #139, #143, #144, #149, #150, #152, #153, #158, #162, #169, #171–#176, #180–#182, #193: `manage(app, folder, app_folder, ai)` reads `folder`'s remotes once, offline, with `gitlab_repository` and manages `MergeRequestState { gitlab, range_dir, ai, pages: Mutex<BTreeSet<WebPage>>, merged: Mutex<MergedPairs>, pictures: Pictures, job_logs: JobLogs }`, `ai` the window's own `--ai`, `merged` the run's merged pairs; no GitLab remote → every list and open answers the one line `NO_PROJECT`, a re-request, a job log, each asked discussions row, a people search, a people change, a description read, a links read, a thread read, each thread write and a preview `Failed { NO_PROJECT }`, a resolve `GitLabRefused { Failed { NO_PROJECT } }`, a continue `Ended`, `find_local_merge` `Free`, every picture 404; `offer(state, pages, pictures)` (then `Pictures::offer`) and `offer_described(state, pages, uploads)` (then `Pictures::offer_uploads`) are the two writer paths of `pages`, each taking `pages` and then the pictures' shelf, one after the other, never together; `offer` is used by `merge_requests/list.rs` `forward_page` (`row_pages`: a row's page, then its failed jobs' pages), `discussions_reply` and `merge_requests/links.rs` `links_reply`, `offer_described` by `merge_requests/description.rs` `description_reply` and `merge_requests/discussion_thread.rs` `thread_reply` and `preview_reply`; the twenty commands `find_gitlab_project`, `ask_gitlab_again` (a worker; the remembered project, next paragraph), `list_merge_requests` (a worker, `merge_requests/list.rs` `list`: every `MergeRequestPage` then one `ListEnd` as `ListMessage` on the call's `Channel`, the end on the channel too since tauri delivers a large channel message by a later fetch; each page's rows' and failed jobs' pages, and its `ListedPage.pictures`, offered through `offer` before it is sent; then, when the list reached the project, `check_conflicts` under `merged`, held for the whole check so a second load's check waits and merges nothing twice, sending each row the check changed as `ListMessage::Checked` (a send that fails is not logged: the check's one line per load); the command answers after the check), `open_merge_request` (a worker: `prepare_open` checks glab's login, asks glab for the merge request's commits, title and branches, fetches them only when one is missing (plan §2 #132), tries the pair's lock, then `second_window::start_range` with the state's `ai`), `rerequest_review(iid, username)` (a worker, `rerequested`: `yamt_merge_requests::rerequest_review` on the repository, its `RerequestReply` the answer; the re-request mutation is its only write), `read_job_log(page)` (a worker, `merge_requests/job_logs.rs` `job_log_reply`: a page this window was never sent → `NotOffered` with a warning and no glab run; a `Log` kept for the page → that log without glab; no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_job_log`, and only a `Log` is kept), `read_discussions(iids)` (a worker, `merge_requests/discussions.rs` `discussions_reply`: no project → `unread_discussions(iids, NO_PROJECT)`; else `yamt_merge_requests::read_discussions`, then the read's `pages` — every answered note's page and every first comment's link page — and the authors' uploaded pictures offered through `offer`, then the first comments' uploads through `Pictures::offer_uploads`, before the rows are returned; `pages` never held while glab runs; plan §2 #162, #193, RK41, RK53, RK60), `search_people(text)` and `change_people(iid, change)` (workers, `merge_requests/people.rs` `search_reply`/`change_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::search_people`/`change_people`, then the people found, or everyone in GitLab's answered lists, offered through `Pictures::offer` before the reply is returned; a search writes nothing, a change one `APPEND` or `REMOVE` of one username; plan §2 #169, RK53, RK54), `read_description(iid)` (a worker, in `merge_requests/description.rs`, registered as `merge_requests::description::read_description`; `description_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_description`, then its linked pages and its uploads offered through `offer_described` before the reply is returned; nothing written; plan §2 #171–#173, RK41, RK53), `read_links(iid)` (a worker, in `merge_requests/links.rs`, registered as `merge_requests::links::read_links`; `links_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_links`, then every line's and parent's page offered through `offer`, with no pictures, before the reply is returned; `pages` never held while glab runs; nothing written; plan §2 #176, RK41), `read_discussion_thread(iid, discussion)`, `reply_to_discussion(iid, discussion, kind, text)`, `resolve_discussion(iid, discussion, resolve)`, `submit_review(iid)` and `preview_markdown(iid, text)` (workers, in `merge_requests/discussion_thread.rs`, registered after `read_links` as `merge_requests::discussion_thread::<name>`; a `discussion` that is not 40 lowercase hex fails deserialisation (`DiscussionId`), so no glab runs; `thread_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_discussion_thread`, then the thread's comments' and links' pages and its uploads offered through `offer_described`, then its authors' and editors' uploaded pictures through `Pictures::offer`, each lock held alone, before the reply is returned; `preview_reply`: the same for `yamt_merge_requests::preview_markdown`'s pages and uploads, with no pictures; the three writes go through `written` (no project → `Failed { NO_PROJECT }`) and offer nothing, a write answering no page; each is exactly one glab call of the crate's, a blank reply none; plan §2 #180–#182, RK41, RK53, RK54), `resolve_merge_request` (a worker, `resolved`: `prepare_resolve` → `GitLabRefused`, `yamt_local_merge::start` → `Refused`, then the window start → `Started` or `WindowFailed { started, message }`), `continue_merge_request` (a worker, `continued`: no live record or another merge request's → `Ended` (a git error logged), its window open (`window_is_open`) → `AlreadyOpen`, else the window start → `Opened { branch, target }` or `WindowFailed`; nothing in git changes), `find_local_merge` (a worker: `yamt_local_merge::local_merge` on the repository) and `open_page` (only a merge request's, failed job's or note's page, a first comment's or a description's link, a links reply's line or parent page, a thread's comment or link page or a preview's link this window was sent reaches the browser, else `NotOffered` with the warning "a GitLab page this window was never sent"); `resolved` and `continued` take the window start as a parameter, the commands pass `second_window::start_merge`; glab is `Glab::find()` at each call; `pages` is locked only to add or look; `merge_requests/job_logs.rs` (plan §2 #158, RK57): `JobLogs`, the run's logs, a `Mutex<BTreeMap<WebPage, JobLog>>` holding the latest `Log` per page, a failure never kept so the next ask reads GitLab again; never locked while glab runs nor together with `pages`; `merge_requests/pictures.rs` (plan §2 #152, #173): the `yamt-picture` URI scheme, `PICTURE_SCHEME`, which `commands.rs` `with_commands` registers with `answer_picture`: `yamt-picture://localhost/<name>` answered on a `spawn_blocking` thread by `picture_answer`, the bytes glab fetched for a username (ASCII letters, digits, `.`, `_`, `-`) a list, a discussions reply, a thread reply, a people search or a people change of this run offered, or for an upload key (`UploadKey::is_key`: `upload~` and 32 lowercase hex digits) a description, discussions (a first comment's), thread or preview reply offered (its uploads API route, then its web path on 403/404), with their `Content-Type` and `X-Content-Type-Options: nosniff`, else — not offered, no glab, no GitLab remote, a failed fetch (logged with `tracing::warn!` "a picture was not fetched") — 404 with an empty body; `Pictures` is the one gate: a shelf `Mutex` (offered addresses, each fetch, a failure too, so one glab run per picture per run) and a `Condvar` the askers wait on for a running fetch or a free one of `PICTURE_FETCHES` (4), the shelf never locked together with another `Mutex` nor held across a glab run; its tests in `merge_requests/tests.rs` (`through_glab::opens_each`: pages opened through `open_page` and logged by the fake opener in order, skipped on macOS, shared by every page-offering command's test), `merge_requests/tests/resolve.rs`, `tests/rerequest.rs`, `tests/picture_scheme.rs`, `tests/job_log.rs` (a page no list offered, before a list and after one, runs no glab; a kept log runs none; a failure is not kept), `tests/discussions.rs` (a note page offered before the reply and opened, another note `notOffered`; a first comment's link page and upload offered before the reply, opened and served; an author's picture 404 → 200; no project fails each row; the command's JSON; the read's one `info` line pinned through `frontend_log::tests::logged`, counts and score only), `tests/people.rs` (a searched person's and every changed person's picture 404 → 200 after the reply, another person's still 404; no project fails search and change; both commands' JSON), `tests/description.rs` (a described page offered before the reply and opened, an address no reply named not; an upload 404 → 200 after the reply, served from its web path after the API's 404, an unoffered key 404 without glab; another site's image never fetched; no project fails the read; the command's JSON), `tests/links.rs` (a line's page and its parent's offered before the reply and opened; a page the reply did not name — a parent on another host, a milestone, another server's issue — `notOffered`; an unseen thing's address offered; no project fails the read; the command's JSON), `tests/discussion_thread.rs` (a thread's comment and link pages `notOffered` and its upload and its editor's picture 404 before the read, opened and served after; a preview's link likewise; the whole thread through the command, with its edits and drafts; a comment, a draft, a resolve, an unresolve and a submit each one logged write with its body; GitLab's refusals and failures as their reason; a blank reply and a discussion id that is not 40 hex run no glab; no project fails all five) and `tests/csp.rs` (`tauri.conf.json`'s `img-src` admits the scheme and any https image only; scripts, frames, media and fonts the app's only), whose Unix-only `through_glab` tests run in a child test process whose PATH starts with `scripts/fake-glab` and `scripts/fake-open`, on `scripts/range-repo.sh` and the scenarios `tests/glab/merge-requests`, `mr-row-details` (`mr-row-details/crowd` for the pictures' fetches), `mr-people`, `ci-job-log`, `mr-discussions`, `mr-description`, `mr-links`, `mr-threads` and `mr-threads-refused`, or on `scripts/mr-conflict-repo.sh` and `tests/glab/mr-conflicts` with a recording or failing window start), `second_window.rs` (a second yamt started by this one, plan §2 #132, #139, #144, #195, #199: `start_range(range, ai)`, `yamt --diff=<spec> --repo <root> --review-of=<project>!<iid> --mr-title=<title> --mr-source=<source> --mr-target=<target>`, then `--ai` when `ai` is `On`, a failed start → `OpenReply::StartFailed`; `start_merge(root)`, `yamt --repo <root>`, never `--ai` (the merge window has no AI), `Err` with why it did not start; both through one private `spawn`: in `root`, stdin and stdout closed, stderr inherited, in a process group of its own (Unix `process_group(0)`, Windows `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`) so it outlives this one and the terminal; the program is `appimage.rs` `running_appimage` when there is one, else `current_exe`; a thread reaps it and logs its exit; RK42's tests parse both argument lists with `args::parse`, the range's, with the merge request's names, with and without `--ai`), `clipboard.rs` (`read_clipboard(selection: ClipboardSelection)` → the text or `None`, for every window, no managed state, plan §2 #99: on Linux GTK's text request (`gtk::Clipboard::request_text`), started on the main thread by `run_on_main_thread` and waited for on a `spawn_blocking` worker, so a hung owner never blocks the window; it never asks GTK for the selection's format list — no `request_targets`, `wait_for_targets`, `wait_is_*_available`, `wait_for_contents`, `request_contents` — since WebKitGTK 2.54 crashes on a failed one; other systems answer `None`), `window.rs` (one window per run, merge, compare or range, built by one `open_and_wait` (private, as is `context()`; `open_with_data_folder` and `window_title` are `pub(crate)` for `range.rs`): reads `stored_at_start` once — theme and antialiasing — and applies font rendering before building the webview with the start script; `WindowKind` = `Merge` | `Compare { start }` | `Range { ai, start }`, each kind with only the start options its start script reads (`name()`: merge, compare or range); `open_with_data_folder(kind, manage, at_exit)`: `manage` before the window, answering its title, `at_exit` after it closed; close fallback: a close request between `UNANSWERED_CLOSE_GRACE` and `UNANSWERED_CLOSE_TIMEOUT` after an unanswered one destroys the window; after the event loop the merge window runs `stop_all` so no language server outlives a normal close, then the ending once git is done; `run_compare(folder, ai, start)`: the compare window, titled `Compare — yamt`, manages its `TabStore` and `merge_requests::manage` on `folder` with `ai` (plan §2 #94 as amended for #130, #132; its start script never gets `data-ai`, it has no threads): it reads `folder`'s remotes at start and runs glab, and a fetch if needed, only for the merge-request page, never opens a `MergeSession` or manages `Mutex<Merge>`/`HostState`, and ends with exit 0 and no message), `start_script.rs` (`start_script(theme, kind)`: sets `<html data-theme>` and `<html data-window="merge|compare|range">` before the first frame, `<html data-ai="on">` only for a range window started with `--ai`, and `<html data-open="mergeRequests">` only for a compare or range window started with `--mr`), `font_rendering.rs` (Linux: the Antialiasing setting onto GTK's `gtk-xft-antialias`/`gtk-xft-rgba` before the webview is built, plan §2 #60), `commands.rs` (commands ≤ 15 lines delegating to `session` through `Merge::session`, or to `merge.rs`; the async commands destroy the window only when `Merge::has_ended()` (finished or aborted, never after `Stopped` nor while `Committed`), which ends the event loop without a close request, so the page asks nothing — `abort_operation` only when `leftovers` is empty too (the page shows them first), `push_merged_branch` after `Pushed`; `close_ended_merge` ends a `Committed` merge (Keep Local) and destroys the window when the merge has ended, also after an abort with leftovers; they take the window and read the state from it, since tauri's check of an async command with a borrowed argument expands to an `unreachable!`; `specta_builder` registers every command of every window; `with_session` manages `Mutex<Merge>`, calls `servers::manage` for the host, sets the invoke handler and registers the merge window's page-load hook: a page that starts loading calls `servers::stop_runs_on_page_start`; `with_commands` (the compare and range windows) sets the invoke handler, registers the `yamt-picture` scheme (`merge_requests::PICTURE_SCHEME` → `merge_requests::answer_picture`, asynchronous) and its page-load hook: a page that starts loading calls `ai::stop_agent_on_page_start` with the app handle, which does nothing without a `Mutex<AiState>` (every range window manages one, never the compare window); Tauri keeps only the last `on_page_load`, so each builder registers one; its tests in `commands/tests.rs`), `servers.rs` (`manage`: builds and manages the `HostState` (`Mutex<Host>`) for the session's repository, nothing else; `stop_runs_on_page_start`: on `PageLoadEvent::Started` stops every run of the page before it (`Host::stop_every`), since a reloaded page's channels still take events; `forward`: the one rule that hands a run's events to its Tauri `Channel` and, when a send fails, drops them so the run stops itself, used by `start_server` and `ai::start_agent`; the six language server commands, plan §2 #70: `servers_context`, `start_server`, `send_to_server`, `stop_server`, `find_program`, `project_files`; its Unix-only test helpers `channel_into` and `is_alive` are shared with `ai.rs`), `settings.rs` (`Places` and the ten settings commands, `set_discussion_details` among them (plan §2 #163); `set_server_answer` and `set_server_switch` (a found server switched off or on, plan §2 #83) key their change by the host's root, and a root that is not UTF-8 only reads), `ipc_error.rs` (`IpcError`, mapped from `yamt_session::Error` — git's refusal of a Continue is `Git` with git's own text —, from `yamt_settings::Error`, from `yamt_compare::Error` (a stored-tabs problem is `ReadFailed`, `UnknownTab`, a column over the limit `ColumnTooLarge { limit }`), from `yamt_range::Error` (`UnknownFile` → `UnknownRangeFile { file }`, everything else `Git` with its line), from `yamt_review::Error` (`WriteFailed { path, message }`, `UnknownFile` → `UnknownRangeFile`, `UnknownThread { thread }`, `UnknownMessage { message }`, `EmptyMessage`, `MessagePending { message }`; the start-only read refusals `Git` with their line), from `yamt_agent::Error` (`Remove`/`Rename` → `RemoveFailed { folder, message }`, `Git` → `Git`) and from `yamt_local_merge::Error` (`Git` and `LockFailed` → `Git` with their line), plus `MergeAborted`, `GitRunning`, `MergeFinished`, `WorkerStopped`, `SendRunning`, `AiOff`; `blocking_reply`: a worker command's work on `spawn_blocking`, a panic logged and answered `WorkerStopped`; every mapping's tests in `ipc_error/tests.rs`), `frontend_log.rs` (`LogEntry` → `tracing`, target `frontend`), `mock_window.rs` (tests only: a conflict or operation repository opened in a mock-runtime window, `invoke` a command by name, `invoke_on` from another thread, `ending()` calls `outcome::ending_when_git_is_done` — the close ending as `window.rs` computes it; used by the command tests in `commands/tests.rs`, `merge/tests.rs`, `merge/tests/merge_request.rs` and `servers.rs`; `open_compare_window`: the compare window on a temp data folder, used by `compare.rs`; `range.rs` and `merge_requests/tests.rs` build their own mock windows and call `invoke_on`). Merge window: `Mutex<Merge>` and `Mutex<Host>`, and, on a merge yamt started, the `WindowClaim` held by `lib.rs` `merge()` for the window's life (a file lock, never a `Mutex`); compare window: `Mutex<TabStore>`; range window: `Mutex<ThreadStore>`, `Mutex<ReviewedStore>`, the send guard `Mutex<()>` and `Mutex<AiState>` (its long holders: a prepare while git makes the checkout, a start while it reaps the earlier agent (up to about 3 s), a discard while it removes the folder, and the start's own-pair sweep; meanwhile the sync `send_to_agent`/`stop_agent` wait on the main thread); compare and range windows: `MergeRequestState`'s `pages`, `merged` and `job_logs` `Mutex`es and the `Pictures` shelf (`merged` held for a whole local conflict check, never together with `pages`; the shelf and `job_logs` never across a glab run). Never two held together, but for a send: it holds the send guard throughout and takes `threads` only between glab calls; a command locks one, calls one method and lets go; a worker never holds the merge's lock while git runs, nor the store's while it diffs, nor the AI's while it looks at the checkout or sweeps other pairs. `bin/export-bindings.rs` generates `frontend/src/ipc/bindings.ts` (`just bindings`). `tauri.conf.json` `bundle.resources` ships `LICENSE` and `THIRD_PARTY_LICENSES.txt` (`scripts/third-party-licenses.sh`) in every bundle. Depends on `session`, `settings`, `lsp-host`, `compare`, `range`, `review`, `reviewed`, `agent`, `merge-requests` and `local-merge` only, never on `gitio` or `merge-core` (arch-check).
++Owner skill: `skill://ipc-contract`. Thin Tauri shell over `yamt_session::MergeSession` and `yamt_lsp_host::Host`, or with `--diff` over `yamt_compare::TabStore` (plan §2 #93–#97, #101), or with `--diff=<range>` over `yamt_range::Range`, the pair's review threads in `yamt_review::ThreadStore` (plan §2 #103–#107, #117–#119) and the review's Reviewed marks in `yamt_reviewed::ReviewedStore` (plan §2 #195), with `--ai` also over the AI's `yamt_agent::Workspace` (plan §2 #108–#111, #114); the compare and range windows also over `yamt_merge_requests` for their merge-request page (plan §2 #128–#135, #137) and over `yamt_local_merge` for resolving a merge request's conflicts in this checkout, which the merge window then finishes, aborts or pushes (plan §2 #139–#143): `lib.rs` (`run`, `export_bindings`) shared by both bins, `from_start_dir` (every window's folder as given, through `appimage.rs` on Linux; the compare window's is `args.rs` `START_FOLDER`); `run` reads `YAMT_AI` (`AI_VAR`) once and hands its value to `args::parse`; `merge(repo)` keeps `Startup::Merge`'s window claim alive until `window::run` returns; `graphics.rs` (NVIDIA guard: the first statement of `run()`, the project's one `unsafe` line, plan §2 #43), `args.rs` (`yamt [--repo <path>]` → `Merge`, `yamt --diff` → `Compare { ai, start }`, `yamt --diff=<a>..<b>`/`--diff=<a>...<b>` with `--repo <path>` in either order → `Range { spec, repo, ai, start, range_of }` through `RangeSpec::parse`, whose error is the usage line; without `--repo` the repository is `START_FOLDER`, the folder yamt was started in; `--diff` with `--repo` is a usage error, so is `--diff` with a `--diff=` or a second `--diff=` ("give --diff, one --diff=<range> or one merge request (--diff=!<iid> or --mr=<iid>), not more"); `--help`/`--version` win; `--ai` is accepted with every mode and never stored, `Range` and `Compare` keep it as `Ai` = `Off` | `On`, the compare window only for the range windows its merge-request page opens, plan §2 #108, #144; `parse(args, ai_variable)` starts `ai` from `YAMT_AI`'s value — unset, empty or `0` off, any other value (non-UTF-8 too) on — and `--ai` turns it on regardless; `--mr` sets `StartScreen` = `Files` | `MergeRequests`, carried by `Compare` and `Range` only: without `--diff`/`--diff=<range>` it means `--diff` (so with `--repo` it is `--diff`'s usage error), twice is once; `--review-of` and the `--mr-*` names, the last two paragraphs; its tests in `args/tests.rs`), `appimage.rs` (inside an AppImage — `APPIMAGE` and `APPDIR` set and the binary under `$APPDIR` — a relative window folder is resolved against `OWD` by `repo_from_start_dir`; never chdir, WebKit's helper paths are relative to `$APPDIR/usr`; called through `from_start_dir` for every window; `running_appimage`: the `$APPIMAGE` file only inside the AppImage, else `None`, the program `second_window.rs` starts, since the mount the running binary lives in goes away with this process), `outcome.rs` (start-up decision, exit status 0/1/2: `MergeSession::open`'s error is exit 2; with a live record of a merge yamt started (`yamt_local_merge::find_live`) the window first takes `claim_window` — another window holding it is exit 2 "the merge of !<iid> is already open in another yamt window" (RK47), a git error exit 2 with its line — and opens even on a stop with no file; without a record and no file "nothing to merge in <root>", exit 0; `Startup::Merge { session, claim }`; the close ending, `ending_when_git_is_done` — `ending_on_close` once `lock_when_git_is_done` lets go: `Finished(kind)` and `Committed` 0 with `<operation> finished` (`merge finished` for `Committed`), `Aborted(kind)` 1 with `<operation> aborted` (`merge aborted` for a merge), reading and writing nothing; `Held` lists through `refresh_stop` and counts git's view, a `MovedOn` there counting the stop git moved on to like `MovedOn`; `MovedOn` opens the stop git is at only to count its unmerged files, settling nothing; its tests in `outcome/tests.rs`, the start-up ones on a merge yamt started with `merge/tests/merge_request.rs`'s repository helpers), `merge.rs` (`Merge` = `Held(Box<MergeSession>)` | `Running(kind)` | `MovedOn { root, highest_disk_version }` | `Aborted(kind)` | `Committed { root, offer: PushOffer }` | `Finished(kind)`, the app's merge state as `MergeState` = `Mutex<Merge>`; `session()` answers `GitRunning`, `StopMovedOn`, `MergeAborted` or `MergeFinished` (also for `Committed`) outside `Held` — the one state → refusal mapping, also what a worker hand-over refuses with; `has_ended()` is true only for `Finished`/`Aborted` (a `Committed` merge still asks whether to push); `list_stop` opens the new stop after a move with `MergeSession::open_after(root, highest_disk_version)`, so its disk versions start above the old session's and a write meant for the old stop is refused (#1383), becomes `MovedOn` when git moved on, and builds `Listing::Files` from session's `StopList` by an exhaustive destructure, so a new field does not compile until it is listed, plus `merge_request`: the live record's `MergeView`, read fresh by `find_live` on every list (a git error → `Git`, through `ipc_error.rs`); every `MovedOn` is built by `moved_on(&session)` (root and `highest_disk_version()`); `abort_operation`/`continue_operation` read the live record before they hand the session to a `spawn_blocking` worker while `Running` and put the outcome back: refused → `Held`, the stop moved on outside yamt (`StopMovedOn`) → `MovedOn`, so the next `list_stop` opens git's stop (#1440), stopped → `MovedOn`, a panicked worker → `MovedOn` built before the hand-over, answering `StopMovedOn` like every later call (the window goes to the next stop) and logging the join error with `tracing::error!`; the abort's worker runs git's abort and then, for a recorded merge, `LiveMerge::restore`, answering `AbortReply { leftovers }` (#140); a continue that finishes a recorded merge calls `LiveMerge::committed` and becomes `Committed`, answering `ContinueReply::ReadyToPush { branch }` (#141); `push_merged_branch` takes the offer out of `Committed` only (else `NoOperation`, RK45), pushes through `blocking_reply` while `Running(Merge)` — `Pushed` → `Finished(Merge)`, `Failed` or a panicked worker (`WorkerStopped`) → `Committed` again; `end_committed` (Keep Local): `Committed` → `Finished(Merge)`, any other state stays; `lock_when_git_is_done` makes the close ending wait for git; plan §2 #74, #88, #89, #140, #141; its tests in `merge/tests.rs` and, on `scripts/mr-conflict-repo.sh` with the merge started by `yamt_local_merge::start`, `merge/tests/merge_request.rs`), `compare.rs` (the compare window, plan §2 #94/#95/#97: `manage_store_in` opens `TabStore` and manages it as `CompareState` in `<data_dir>/yamt/compare/` before any window, its failure the one line `yamt --diff` ends with (exit 2); `CompareState` = `Mutex<TabStore>`; the eight commands `open_compare`, `load_tab`, `set_column`, `add_tab`, `close_tab`, `rename_tab`, `set_tab_language`, `show_tab`; `load_tab`/`set_column` run on a `spawn_blocking` worker that locks the store only to call it, then builds the reply (`tab_texts`/`comparison`, the diff) after the lock is released; a worker that panicked answers `WorkerStopped`), `range.rs` (the range window, plan §2 #103–#107, #117, #195, #199: `run_range` resolves the range before any app is built — not a repository, an unknown name, no merge base: one `yamt: …` line, exit 2, no window —, builds the app with `with_commands`, takes the pair's `PairLock` under `<data_dir>/yamt/range/` before listing (another window on the same pair: one line naming both short ids, exit 2), then opens the pair folder's `threads.json` with `ThreadStore::open` before any window (unreadable, broken or newer: one `yamt: …` line naming the file, exit 2, the file untouched), then the review's marks with `ReviewedStore::open` (the Reviewed marks paragraph), and logs the stored paths the range does not list once with `tracing::warn!`; manages the AI's state through `ai::manage`, the merge-request page's through `merge_requests::manage` on the range's repository root with the window's `ai`, and `RangeState { range, heading, threads: Mutex<ThreadStore>, reviewed: Mutex<ReviewedStore>, sending: Mutex<()>, _lock }` (the range and its heading never change after start), answers the window's title (`range_title`, last paragraph), opens the window and, once it closed, runs `ai::end_at_exit`, then ends with exit 0 and no message; never a `MergeSession`, `HostState` or `TabStore`; the two commands `open_range` (`Range::start` with the window's heading) and `load_range_file` (`Range::load` on a `spawn_blocking` worker, a panic → `WorkerStopped`); `range_folder(app_folder)`, the folder pair locks live in, shared with `merge_requests.rs`; its test helpers `open_range_window`/`open_range_window_with(ai)`/`open_range_window_in(repo, data, ai)`/`open_range_window_on(repo, range)` (Unix only)/`RangeWindow` are shared with `review.rs` and `ai.rs`), `ai.rs` (the range window's AI, plan §2 #108–#111, #114: `AiState` = `Off` | `On(Workspace)`, managed as `Mutex<AiState>` by every range window; `AiState::workspace()` is the one `AiOff` mapping, the private `lock` the only way to the state; `manage` builds the `Workspace` (repository root, pair folder, the right commit's full id) only in its `Ai::On` arm and there starts a background thread that holds the state while `Workspace::remove_own_leftovers` removes this pair's partial and removing folders, `manage` returning once it holds it, so no checkout of the pair is made or removed meanwhile; the thread then releases the state and runs `yamt_agent::sweep_other_pairs` without it (`sweep_own_then_others(state, held, others)`, whose test sees the state free when `others` runs), so the looks at every other pair's kept checkout never hold up a command; `stop_agent_on_page_start(app, event)`: a page that starts loading stops the agent with `try_lock`; while a prepare, a start, a discard or the own-pair sweep holds the state, a thread waits for the lock and stops the agent then (deferred, never dropped), the checkout kept; `end_at_exit` takes the workspace out and calls `Workspace::end` (stop and reap the agent, look again, remove only a clean checkout); the seven commands `prepare_checkout` (on a `spawn_blocking` worker, under the lock), `start_agent` (a worker command: under the lock it stops and reaps an earlier agent — up to about 3 s — and spawns the new one; a small thread forwards the agent's events into its `Channel` through `servers::forward`), `send_to_agent`, `stop_agent`, `checkout_changes` (the `LookJob` taken under the lock, git's look on the worker after it is released), `discard_checkout` (worker, under the lock while the folder is removed; a failed removal → `RemoveFailed`), `diff_texts` (worker, `yamt_compare::text_differences`, needs no AI state, a side over 8 MiB → `ColumnTooLarge`); its tests in `ai/tests.rs`), `review.rs` (the range window's threads and posting, plan §2 #117–#119, #121: `list_threads`, `add_thread`, `add_note`, `queue_message`, `unqueue_message`, `set_thread_session`, `add_ai_answer` lock `threads`, call one `ThreadStore` method with the range and let go; `check_gitlab` and `send_queue` run on a `spawn_blocking` worker (a panic → `WorkerStopped`) with the glab `yamt_review::Glab::find()` finds on PATH at each call; `send_queue` takes the send guard with `try_lock` — another send running answers `SendRunning`, a guard poisoned by a panicked send is taken again — and holds it for the whole send, while `yamt_review::send_queue` locks `threads` only between glab calls; each `SendProgress` goes to the call's `Channel`, a failed send logged; its tests in `review/tests.rs`, whose Unix-only `through_glab` tests run `send_queue` and `check_gitlab` in a child test process whose PATH starts with the committed `scripts/fake-glab`, on `scripts/range-repo.sh`'s `main...feature` and the scenarios `tests/glab/slow-post` and `lined-up`), `merge_requests.rs` (the merge-request page of the compare and range windows, plan §2 #128–#135, #137, #139, #143, #144, #149, #150, #152, #153, #158, #162, #169, #171–#176, #180–#182, #193: `manage(app, folder, app_folder, ai)` reads `folder`'s remotes once, offline, with `gitlab_repository` and manages `MergeRequestState { gitlab, range_dir, ai, pages: Mutex<BTreeSet<WebPage>>, merged: Mutex<MergedPairs>, pictures: Pictures, job_logs: JobLogs }`, `ai` the window's own `--ai`, `merged` the run's merged pairs; no GitLab remote → every list and open answers the one line `NO_PROJECT`, a re-request, a job log, each asked discussions row, a people search, a people change, a description read, a links read, a thread read, each thread write and a preview `Failed { NO_PROJECT }`, a resolve `GitLabRefused { Failed { NO_PROJECT } }`, a continue `Ended`, `find_local_merge` `Free`, every picture 404; `offer(state, pages, pictures)` (then `Pictures::offer`) and `offer_described(state, pages, uploads)` (then `Pictures::offer_uploads`) are the two writer paths of `pages`, each taking `pages` and then the pictures' shelf, one after the other, never together; `offer` is used by `merge_requests/list.rs` `forward_page` (`row_pages`: a row's page, then its failed jobs' pages), `discussions_reply` and `merge_requests/links.rs` `links_reply`, `offer_described` by `merge_requests/description.rs` `description_reply` and `merge_requests/discussion_thread.rs` `thread_reply` and `preview_reply`; the twenty commands `find_gitlab_project`, `ask_gitlab_again` (a worker; the remembered project, next paragraph), `list_merge_requests` (a worker, `merge_requests/list.rs` `list`: every `MergeRequestPage` then one `ListEnd` as `ListMessage` on the call's `Channel`, the end on the channel too since tauri delivers a large channel message by a later fetch; each page's rows' and failed jobs' pages, and its `ListedPage.pictures`, offered through `offer` before it is sent; then, when the list reached the project, `check_conflicts` under `merged`, held for the whole check so a second load's check waits and merges nothing twice, sending each row the check changed as `ListMessage::Checked` (a send that fails is not logged: the check's one line per load); the command answers after the check), `open_merge_request` (a worker: `prepare_open` checks glab's login, asks glab for the merge request's commits, title and branches, fetches them only when one is missing (plan §2 #132), tries the pair's lock, then `second_window::start_range` with the state's `ai`), `rerequest_review(iid, username)` (a worker, `rerequested`: `yamt_merge_requests::rerequest_review` on the repository, its `RerequestReply` the answer; the re-request mutation is its only write), `read_job_log(page)` (a worker, `merge_requests/job_logs.rs` `job_log_reply`: a page this window was never sent → `NotOffered` with a warning and no glab run; a `Log` kept for the page → that log without glab; no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_job_log`, and only a `Log` is kept), `read_discussions(iids)` (a worker, `merge_requests/discussions.rs` `discussions_reply`: no project → `unread_discussions(iids, NO_PROJECT)`; else `yamt_merge_requests::read_discussions`, then the read's `pages` — every answered note's page and every first comment's link page — and the authors' uploaded pictures offered through `offer`, then the first comments' uploads through `Pictures::offer_uploads`, before the rows are returned; `pages` never held while glab runs; plan §2 #162, #193, RK41, RK53, RK60), `search_people(text)` and `change_people(iid, change)` (workers, `merge_requests/people.rs` `search_reply`/`change_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::search_people`/`change_people`, then the people found, or everyone in GitLab's answered lists, offered through `Pictures::offer` before the reply is returned; a search writes nothing, a change one `APPEND` or `REMOVE` of one username; plan §2 #169, RK53, RK54), `read_description(iid)` (a worker, in `merge_requests/description.rs`, registered as `merge_requests::description::read_description`; `description_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_description`, then its linked pages and its uploads offered through `offer_described` before the reply is returned; nothing written; plan §2 #171–#173, RK41, RK53), `read_links(iid)` (a worker, in `merge_requests/links.rs`, registered as `merge_requests::links::read_links`; `links_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_links`, then every line's and parent's page offered through `offer`, with no pictures, before the reply is returned; `pages` never held while glab runs; nothing written; plan §2 #176, RK41), `read_discussion_thread(iid, discussion)`, `reply_to_discussion(iid, discussion, kind, text)`, `resolve_discussion(iid, discussion, resolve)`, `submit_review(iid)` and `preview_markdown(iid, text)` (workers, in `merge_requests/discussion_thread.rs`, registered after `read_links` as `merge_requests::discussion_thread::<name>`; a `discussion` that is not 40 lowercase hex fails deserialisation (`DiscussionId`), so no glab runs; `thread_reply`: no project → `Failed { NO_PROJECT }`; else `yamt_merge_requests::read_discussion_thread`, then the thread's comments' and links' pages and its uploads offered through `offer_described`, then its authors' and editors' uploaded pictures through `Pictures::offer`, each lock held alone, before the reply is returned; `preview_reply`: the same for `yamt_merge_requests::preview_markdown`'s pages and uploads, with no pictures; the three writes go through `written` (no project → `Failed { NO_PROJECT }`) and offer nothing, a write answering no page; each is exactly one glab call of the crate's, a blank reply none; plan §2 #180–#182, RK41, RK53, RK54), `resolve_merge_request` (a worker, `resolved`: `prepare_resolve` → `GitLabRefused`, `yamt_local_merge::start` → `Refused`, then the window start → `Started` or `WindowFailed { started, message }`), `continue_merge_request` (a worker, `continued`: no live record or another merge request's → `Ended` (a git error logged), its window open (`window_is_open`) → `AlreadyOpen`, else the window start → `Opened { branch, target }` or `WindowFailed`; nothing in git changes), `find_local_merge` (a worker: `yamt_local_merge::local_merge` on the repository) and `open_page` (only a merge request's, failed job's or note's page, a first comment's or a description's link, a links reply's line or parent page, a thread's comment or link page or a preview's link this window was sent reaches the browser, else `NotOffered` with the warning "a GitLab page this window was never sent"); `resolved` and `continued` take the window start as a parameter, the commands pass `second_window::start_merge`; glab is `Glab::find()` at each call; `pages` is locked only to add or look; `merge_requests/job_logs.rs` (plan §2 #158, RK57): `JobLogs`, the run's logs, a `Mutex<BTreeMap<WebPage, JobLog>>` holding the latest `Log` per page, a failure never kept so the next ask reads GitLab again; never locked while glab runs nor together with `pages`; `merge_requests/pictures.rs` (plan §2 #152, #173): the `yamt-picture` URI scheme, `PICTURE_SCHEME`, which `commands.rs` `with_commands` registers with `answer_picture`: `yamt-picture://localhost/<name>` answered on a `spawn_blocking` thread by `picture_answer`, the bytes glab fetched for a username (ASCII letters, digits, `.`, `_`, `-`) a list, a discussions reply, a thread reply, a people search or a people change of this run offered, or for an upload key (`UploadKey::is_key`: `upload~` and 32 lowercase hex digits) a description, discussions (a first comment's), thread or preview reply offered (its uploads API route, then its web path on 403/404), with their `Content-Type` and `X-Content-Type-Options: nosniff`, else — not offered, no glab, no GitLab remote, a failed fetch (logged with `tracing::warn!` "a picture was not fetched") — 404 with an empty body; `Pictures` is the one gate: a shelf `Mutex` (offered addresses, each fetch, a failure too, so one glab run per picture per run) and a `Condvar` the askers wait on for a running fetch or a free one of `PICTURE_FETCHES` (4), the shelf never locked together with another `Mutex` nor held across a glab run; its tests in `merge_requests/tests.rs` (`through_glab::opens_each`: pages opened through `open_page` and logged by the fake opener in order, skipped on macOS, shared by every page-offering command's test), `merge_requests/tests/resolve.rs`, `tests/rerequest.rs`, `tests/picture_scheme.rs`, `tests/job_log.rs` (a page no list offered, before a list and after one, runs no glab; a kept log runs none; a failure is not kept), `tests/discussions.rs` (a note page offered before the reply and opened, another note `notOffered`; a first comment's link page and upload offered before the reply, opened and served; an author's picture 404 → 200; no project fails each row; the command's JSON; the read's one `info` line pinned through `frontend_log::tests::logged`, counts and score only), `tests/people.rs` (a searched person's and every changed person's picture 404 → 200 after the reply, another person's still 404; no project fails search and change; both commands' JSON), `tests/description.rs` (a described page offered before the reply and opened, an address no reply named not; an upload 404 → 200 after the reply, served from its web path after the API's 404, an unoffered key 404 without glab; another site's image never fetched; no project fails the read; the command's JSON), `tests/links.rs` (a line's page and its parent's offered before the reply and opened; a page the reply did not name — a parent on another host, a milestone, another server's issue — `notOffered`; an unseen thing's address offered; no project fails the read; the command's JSON), `tests/discussion_thread.rs` (a thread's comment and link pages `notOffered` and its upload and its editor's picture 404 before the read, opened and served after; a preview's link likewise; the whole thread through the command, with its edits and drafts; a comment, a draft, a resolve, an unresolve and a submit each one logged write with its body; GitLab's refusals and failures as their reason; a blank reply and a discussion id that is not 40 hex run no glab; no project fails all five) and `tests/csp.rs` (`tauri.conf.json`'s `img-src` admits the scheme and any https image only; scripts, frames, media and fonts the app's only), whose Unix-only `through_glab` tests run in a child test process whose PATH starts with `scripts/fake-glab` and `scripts/fake-open`, on `scripts/range-repo.sh` and the scenarios `tests/glab/merge-requests`, `mr-row-details` (`mr-row-details/crowd` for the pictures' fetches), `mr-people`, `ci-job-log`, `mr-discussions`, `mr-description`, `mr-links`, `mr-threads` and `mr-threads-refused`, or on `scripts/mr-conflict-repo.sh` and `tests/glab/mr-conflicts` with a recording or failing window start), `second_window.rs` (a second yamt started by this one, plan §2 #132, #139, #144, #195, #199: `start_range(range, ai)`, `yamt --diff=<spec> --repo <root> --review-of=<project>!<iid> --mr-title=<title> --mr-source=<source> --mr-target=<target>`, then `--ai` when `ai` is `On`, a failed start → `OpenReply::StartFailed`; `start_merge(root)`, `yamt --repo <root>`, never `--ai` (the merge window has no AI), `Err` with why it did not start; both through one private `spawn`: in `root`, stdin and stdout closed, stderr inherited, in a process group of its own (Unix `process_group(0)`, Windows `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`) so it outlives this one and the terminal; the program is `appimage.rs` `running_appimage` when there is one, else `current_exe`; a thread reaps it and logs its exit; RK42's tests parse both argument lists with `args::parse`, the range's, with the merge request's names, with and without `--ai`), `clipboard.rs` (`read_clipboard(selection: ClipboardSelection)` → the text or `None`, for every window, no managed state, plan §2 #99: on Linux GTK's text request (`gtk::Clipboard::request_text`), started on the main thread by `run_on_main_thread` and waited for on a `spawn_blocking` worker, so a hung owner never blocks the window; it never asks GTK for the selection's format list — no `request_targets`, `wait_for_targets`, `wait_is_*_available`, `wait_for_contents`, `request_contents` — since WebKitGTK 2.54 crashes on a failed one; other systems answer `None`), `window.rs` (one window per run, merge, compare or range, built by one `open_and_wait` (private, as is `context()`; `open_with_data_folder` and `window_title` are `pub(crate)` for `range.rs`): reads `stored_at_start` once — theme and antialiasing — and applies font rendering before building the webview with the start script; `WindowKind` = `Merge` | `Compare { start }` | `Range { ai, start }`, each kind with only the start options its start script reads (`name()`: merge, compare or range); `open_with_data_folder(kind, manage, at_exit)`: `manage` before the window, answering its title, `at_exit` after it closed; close fallback: a close request between `UNANSWERED_CLOSE_GRACE` and `UNANSWERED_CLOSE_TIMEOUT` after an unanswered one destroys the window; after the event loop the merge window runs `stop_all` so no language server outlives a normal close, then the ending once git is done; `run_compare(folder, ai, start)`: the compare window, titled `Compare — yamt`, manages its `TabStore` and `merge_requests::manage` on `folder` with `ai` (plan §2 #94 as amended for #130, #132; its start script never gets `data-ai`, it has no threads): it reads `folder`'s remotes at start and runs glab, and a fetch if needed, only for the merge-request page, never opens a `MergeSession` or manages `Mutex<Merge>`/`HostState`, and ends with exit 0 and no message), `start_script.rs` (`start_script(theme, kind)`: sets `<html data-theme>` and `<html data-window="merge|compare|range">` before the first frame, `<html data-ai="on">` only for a range window started with `--ai`, and `<html data-open="mergeRequests">` only for a compare or range window started with `--mr`), `font_rendering.rs` (Linux: the Antialiasing setting onto GTK's `gtk-xft-antialias`/`gtk-xft-rgba` before the webview is built, plan §2 #60), `commands.rs` (commands ≤ 15 lines delegating to `session` through `Merge::session`, or to `merge.rs`; the async commands destroy the window only when `Merge::has_ended()` (finished or aborted, never after `Stopped` nor while `Committed`), which ends the event loop without a close request, so the page asks nothing — `abort_operation` only when `leftovers` is empty too (the page shows them first), `push_merged_branch` after `Pushed`; `close_ended_merge` ends a `Committed` merge (Keep Local) and destroys the window when the merge has ended, also after an abort with leftovers; they take the window and read the state from it, since tauri's check of an async command with a borrowed argument expands to an `unreachable!`; `specta_builder` registers every command of every window; `with_session` manages `Mutex<Merge>`, calls `servers::manage` for the host, sets the invoke handler and registers the merge window's page-load hook: a page that starts loading calls `servers::stop_runs_on_page_start`; `with_commands` (the compare and range windows) sets the invoke handler, registers the `yamt-picture` scheme (`merge_requests::PICTURE_SCHEME` → `merge_requests::answer_picture`, asynchronous) and its page-load hook: a page that starts loading calls `ai::stop_agent_on_page_start` with the app handle, which does nothing without a `Mutex<AiState>` (every range window manages one, never the compare window); Tauri keeps only the last `on_page_load`, so each builder registers one; its tests in `commands/tests.rs`), `servers.rs` (`manage`: builds and manages the `HostState` (`Mutex<Host>`) for the session's repository, nothing else; `stop_runs_on_page_start`: on `PageLoadEvent::Started` stops every run of the page before it (`Host::stop_every`), since a reloaded page's channels still take events; `forward`: the one rule that hands a run's events to its Tauri `Channel` and, when a send fails, drops them so the run stops itself, used by `start_server` and `ai::start_agent`; the six language server commands, plan §2 #70: `servers_context`, `start_server`, `send_to_server`, `stop_server`, `find_program`, `project_files`; its Unix-only test helpers `channel_into` and `is_alive` are shared with `ai.rs`), `settings.rs` (`Places` and the ten settings commands, `set_discussion_details` among them (plan §2 #163); `set_server_answer` and `set_server_switch` (a found server switched off or on, plan §2 #83) key their change by the host's root, and a root that is not UTF-8 only reads), `ipc_error.rs` (`IpcError`, mapped from `yamt_session::Error` — git's refusal of a Continue is `Git` with git's own text —, from `yamt_settings::Error`, from `yamt_compare::Error` (a stored-tabs problem is `ReadFailed`, `UnknownTab`, a column over the limit `ColumnTooLarge { limit }`), from `yamt_range::Error` (`UnknownFile` → `UnknownRangeFile { file }`, everything else `Git` with its line), from `yamt_review::Error` (`WriteFailed { path, message }`, `UnknownFile` → `UnknownRangeFile`, `UnknownThread { thread }`, `UnknownMessage { message }`, `EmptyMessage`, `MessagePending { message }`; the start-only read refusals `Git` with their line), from `yamt_agent::Error` (`Remove`/`Rename` → `RemoveFailed { folder, message }`, `Git` → `Git`) and from `yamt_local_merge::Error` (`Git` and `LockFailed` → `Git` with their line), plus `MergeAborted`, `GitRunning`, `MergeFinished`, `WorkerStopped`, `SendRunning`, `AiOff`; `blocking_reply`: a worker command's work on `spawn_blocking`, a panic logged and answered `WorkerStopped`; every mapping's tests in `ipc_error/tests.rs`), `frontend_log.rs` (`LogEntry` → `tracing`, target `frontend`), `mock_window.rs` (tests only: a conflict or operation repository opened in a mock-runtime window, `invoke` a command by name, `invoke_on` from another thread, `ending()` calls `outcome::ending_when_git_is_done` — the close ending as `window.rs` computes it; used by the command tests in `commands/tests.rs`, `merge/tests.rs`, `merge/tests/merge_request.rs` and `servers.rs`; `open_compare_window`: the compare window on a temp data folder, used by `compare.rs`; `range.rs` and `merge_requests/tests.rs` build their own mock windows and call `invoke_on`). Merge window: `Mutex<Merge>` and `Mutex<Host>`, and, on a merge yamt started, the `WindowClaim` held by `lib.rs` `merge()` for the window's life (a file lock, never a `Mutex`); compare window: `Mutex<TabStore>`; range window: `Mutex<ThreadStore>`, `Mutex<ReviewedStore>`, the send guard `Mutex<()>` and `Mutex<AiState>` (its long holders: a prepare while git makes the checkout, a start while it reaps the earlier agent (up to about 3 s), a discard while it removes the folder, and the start's own-pair sweep; meanwhile the sync `send_to_agent`/`stop_agent` wait on the main thread); compare and range windows: `MergeRequestState`'s `pages`, `merged` and `job_logs` `Mutex`es and the `Pictures` shelf (`merged` held for a whole local conflict check, never together with `pages`; the shelf and `job_logs` never across a glab run). Never two held together, but for a send: it holds the send guard throughout and takes `threads` only between glab calls; a command locks one, calls one method and lets go; a worker never holds the merge's lock while git runs, nor the store's while it diffs, nor the AI's while it looks at the checkout or sweeps other pairs. `bin/export-bindings.rs` generates `frontend/src/ipc/bindings.ts` (`just bindings`). `tauri.conf.json` `bundle.resources` ships `LICENSE` and `THIRD_PARTY_LICENSES.txt` (`scripts/third-party-licenses.sh`) in every bundle. Depends on `session`, `settings`, `lsp-host`, `compare`, `range`, `review`, `reviewed`, `agent`, `merge-requests` and `local-merge` only, never on `gitio` or `merge-core` (arch-check).
+ 
+ The remembered GitLab login and project (plan §2 #187, RK75): `MergeRequestState.gitlab`'s `GitLabRepository`, built once per window, remembers the project glab named while logged in for the app's run (`yamt_merge_requests` `project.rs`); every GitLab action of the commands above reuses it. `ask_gitlab_again` (a worker, `blocking_reply`, so it waits for a lookup in flight) forgets it for every explicit refresh — the page's Refresh and Retry and the discussions box's reload — so the next action asks `glab auth status` and `projects/:fullpath` again; no GitLab project → `Ok(null)`, nothing to forget, no glab run (`merge_requests/tests/remembered.rs`). An action whose failure says the login or the project is lost forgets it too (the crate's `logged_out_after`). The range window's review send keeps its own check.
+ 
+ The range window's Reviewed marks (plan §2 #195; request `docs/slices/request-range-reviewed.md` rules 4–7, design `docs/slices/briefs/range-reviewed-design.md` option A): `args.rs` `--review-of=<project>!<iid>` (split at the last `!`, project non-empty, iid a `u32` > 0, else "--review-of=<text>: give <group/project>!<iid>"; with `--diff`, a merge or no flag: "--review-of goes with --diff=<range>"; a second `--review-of`, as a second `--diff=`: "give one --review-of=<project>!<iid>"; `--help`/`--version` still win) → `Range { …, range_of: RangeOf }`, `RangeOf` `SideNames` (no flag) | `MergeRequest { project, iid, names }` (`names`, last paragraph); `second_window.rs` `range_arguments` always adds `--review-of=<project>!<iid>` from `RangeToOpen` (the RK42 round trip covers it); `range.rs` `run_range(repo, spec, ai, start, range_of)`, `manage_range_in` after listing and opening `ThreadStore` (so every refusal comes before any write: opening `ReviewedStore` may rewrite `reviewed.json` without its unlisted marks) builds `ReviewOf` (`SideNames` → `ReviewOf::Range(range.side_names())`, `MergeRequest` → `ReviewOf::MergeRequest`) and opens `ReviewedStore` under `<data_dir>/yamt/reviewed/` (`REVIEWED_FOLDER`, a sibling of `range/`, so `pair_folders` never lists it) before any window — unreadable, broken or newer: one `yamt: …` line naming the file, exit 2, the file untouched, as `threads.json`'s —, kept as `RangeState.reviewed: Mutex<ReviewedStore>`; `reviewed.rs` `list_reviewed` (sync, the store's `marks`), `mark_reviewed`, `unmark_reviewed`, `load_since_review` (through `blocking_reply`, the store locked only inside the worker); `ipc_error.rs` maps `yamt_reviewed::Error` onto existing kinds (`WriteFailed`, `UnknownFile` → `UnknownRangeFile`, `ReadFailed`/`Broken`/`NewerFormat` → `ReadFailed { path, message }`, `Range` through `yamt_range`'s mapping). Tests: `reviewed/tests.rs` through `invoke_on` (two merge requests' marks apart, and the same iid under another project); the refusal and folder tests in `range/tests.rs` (the range window's tests and shared helpers, moved out of `range.rs`; a broken `threads.json` leaves `reviewed.json` byte-identical); `RangeWindow::with_marks_copied` reopens on a new data folder holding a copy of `yamt/reviewed/` (a dropped mock app keeps its state, so the old pair lock stays taken).
+ 
+ The merge request's heading (plan §2 #199; request `docs/slices/request-mr-heading.md` rules 1, 4–6, design `docs/slices/briefs/mr-heading-design.md` option A): `args.rs` `--mr-title=<text>`, `--mr-source=<branch>`, `--mr-target=<branch>`, each one argument whose value is everything after the prefix (quotes, `=`, a newline, a leading `-` included), all three once each with `--review-of` → `RangeOf::MergeRequest { names: Some(MergeRequestNames) }`, none → `names: None`; one or two of them, or one twice: "give --mr-title, --mr-source and --mr-target together, each once"; all three without `--review-of`: "--mr-title, --mr-source and --mr-target go with --review-of=<project>!<iid>". These two refusals come last: the window's (`--diff` twice, `--diff` with `--repo`) and `--review-of`'s refusals (a window without a range still answers "--review-of goes with --diff=<range>") come first, `Invocation::named` attaching the names to the matched invocation; `--help`/`--version` still win; `second_window.rs` `range_arguments` passes `RangeToOpen.names` as the three flags after `--review-of`. `range.rs` `manage_range_in` derives the `RangeHeading` from `range_of` before `review_of` takes it (`SideNames` → `Typed`, names → `MergeRequest { iid, names }`, no names → `UnnamedMergeRequest { iid }`), keeps it as `RangeState.heading`, and after listing answers `range_title(&range.start(heading), root)` as the window's title, so the title bar and `open_range` read one `RangeStart` with the same `totals`: `<range as typed>  +<added> −<removed> — <folder> — yamt`, `!<iid> <title>  <source> → <target>  +<added> −<removed> — <folder> — yamt` (each control character of the title a space) or `!<iid>  <left short id>..<right short id>  +<added> −<removed> — <folder> — yamt`, parts two spaces apart (`TITLE_GAP`, rule VU18). Tests: `args/tests.rs` (names with `--review-of`, the refusals and their order, a title holding quotes, `=`, a newline and a leading dash, no names, the usage), `second_window.rs` (the RK42 round trip with names), `range/tests.rs` (the three titles and a control character, `open_range`'s heading and totals).
++
++The terminal's merge request (plan §2 #205, #206; request `docs/slices/request-unreviewed-flag.md` rules 1–5 and owner's answers 1–2, design `docs/slices/briefs/unreviewed-flag-design.md` option A): `args.rs` `--diff=<text>` whose text starts with `!` and holds no `..` is a merge request number (`!` + a `u32` > 0, else "--diff=!<rest>: give a merge request number, such as --diff=!12"; `--diff=!a..b` stays a range), and `--mr=<iid>` is the same without the quotes an interactive shell needs ("--mr=<rest>: give a merge request number, such as --mr=12"; the bare `--mr` keeps its meaning) → `Window::MergeRequest(MergeRequestIid)` → `Invocation::MergeRequest { iid, repo, ai, start }`, with `--unreviewed` → `Invocation::Unreviewed { iid, repo }`; a second window flag is the extended DIFF_TWICE; `--unreviewed` without one: "--unreviewed goes with --diff=!<iid> or --mr=<iid>"; with `--mr` or the `--ai` flag (tracked apart from `YAMT_AI`, which `--unreviewed` ignores): "--unreviewed opens no window and takes no <flag>"; any `--review-of`/`--mr-title`/`--mr-source`/`--mr-target` with either: "--diff=!<iid> and --mr=<iid> find their merge request's marks and name themselves: …"; the parse state is `Seen`. `merge_request_lookup.rs`: `gitlab_repository_in(folder)` (no GitLab remote: one line naming the folder) and `refusal_line(reply, iid)`, the terminal's one line per `OpenReply` (exhaustive; the window's words stay in TS), control characters as spaces through `range::without_controls`. `range.rs`: `run_merge_request` runs `merge_request_window` — `prepare_open` as the page's `opened()` does, glab from PATH, the lock tried in `range_folder(yamt_folder())` — before any toolkit, so a refusal is one `yamt:` line and exit 2 without a display, then `run_range` on `MergeRequestWindow::of(range)` (`root`, `spec`, `RangeOf::MergeRequest { project, iid, names: Some(names) }`: what the page's second yamt parses from `range_arguments`, pinned in `second_window.rs`); `reviewed_folder(app_folder)` is the one place `reviewed/` is named. `unreviewed.rs` `print_unreviewed`: `merge_request_changes` (no lock, so a window showing it does not stop it) → `Resolved::list` → `yamt_reviewed::unreviewed_paths(reviewed_folder(yamt_folder()), ReviewOf::MergeRequest { project, iid })`, the whole list first, then each path and `\n` on stdout, exit 0; a refusal one `yamt:` line, exit 2, stdout empty; a reader gone (`BrokenPipe`) exit 0 quietly. `lib.rs` parses before `init_tracing`: `Unreviewed` logs nothing unless `YAMT_LOG` asks. `window.rs` `yamt_folder()` = `dirs::data_dir()` (the folder tauri's `data_dir()` names, pinned by a test) joined `yamt`, which `open_with_data_folder` uses too. Tests: `args/tests.rs`, `merge_request_lookup/tests.rs` (also `FakeGitLab`: `scripts/range-repo.sh` with the fake glab on `tests/glab/merge-requests` through a symlink), `unreviewed/tests.rs`, `range/tests.rs` `merge_request_window`, `tests/cli.rs` `unreviewed` (the binary with `HOME`, `XDG_DATA_HOME` and PATH's glab of its own).
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index 82b4a80..b51bb40 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -34,6 +34,7 @@ yamt-reviewed.workspace = true
+ yamt-agent.workspace = true
+ yamt-merge-requests.workspace = true
+ yamt-local-merge.workspace = true
++dirs.workspace = true
+ serde.workspace = true
+ specta.workspace = true
+ specta-typescript.workspace = true
+diff --git a/src-tauri/src/args.rs b/src-tauri/src/args.rs
+index 0adc056..dabf1cf 100644
+--- a/src-tauri/src/args.rs
++++ b/src-tauri/src/args.rs
+@@ -1,6 +1,7 @@
+ use std::ffi::{OsStr, OsString};
+ use std::path::PathBuf;
+ 
++use yamt_merge_requests::MergeRequestIid;
+ use yamt_range::{MergeRequestNames, RangeSpec};
+ 
+ pub(crate) const USAGE: &str = "\
+@@ -9,16 +10,26 @@ usage: yamt [--repo <path>]
+        yamt --diff [--mr]
+        yamt --diff=<a>..<b> [--repo <path>] [--mr]
+        yamt --diff=<a>...<b> [--repo <path>] [--mr]
++       yamt '--diff=!<iid>' [--repo <path>] [--mr]
++       yamt '--diff=!<iid>' --unreviewed [--repo <path>]
++       yamt --mr=<iid> [--unreviewed] [--repo <path>]
+ 
+ Resolves the conflicted files of the merge in progress in <path> (default: the current directory).
+ With --diff, compares any two pasted texts in two columns: no repository needed, its tabs kept between runs.
+ With --diff=<range>, shows read-only what changed between two commits of the repository: a..b compares the
+ two commits, a...b compares where b branched off a with b (a merge request's changes). Either side is any
+ name git knows (branch, tag, commit id, HEAD~3); an empty side is HEAD.
++With --diff=!<iid>, opens merge request !<iid>'s changes as its merge-request page does: <iid> is its number in the
++GitLab project of the repository's remote. Quote it: an interactive shell reads !<number> as a history line.
++--mr=<iid> is the same without quotes.
+ 
+   --repo <path>     any directory inside the work tree
+   --diff            compare pasted texts instead of merging
+   --diff=<range>    review a commit range
++  --diff=!<iid>     a merge request's changes window
++  --mr=<iid>        the same as --diff=!<iid>
++  --unreviewed      with --diff=!<iid>: print the paths of its files not marked Reviewed, one per line, in the
++                    list's order, and open no window
+   --mr              open the merge-request page at start; without --diff=<range> it means --diff
+   --ai              with --diff=<range>: an AI agent answers review comments in its own checkout; with --diff or
+                     --diff=<range>: the changes windows its merge-request page opens get it too
+@@ -33,8 +44,15 @@ name git knows (branch, tag, commit id, HEAD~3); an empty side is HEAD.
+ ";
+ 
+ const DIFF_WITH_REPO: &str = "--diff compares pasted text and takes no --repo";
+-const DIFF_TWICE: &str = "give --diff or one --diff=<range>, not both";
++const DIFF_TWICE: &str =
++    "give --diff, one --diff=<range> or one merge request (--diff=!<iid> or --mr=<iid>), not more";
+ const RANGE_FLAG: &str = "--diff=";
++const MERGE_REQUEST_FLAG: &str = "--mr=";
++const MERGE_REQUEST_MARK: char = '!';
++const RANGE_DOTS: &str = "..";
++const UNREVIEWED_WITHOUT_MERGE_REQUEST: &str = "--unreviewed goes with --diff=!<iid> or --mr=<iid>";
++const MERGE_REQUEST_NAMES_ITSELF: &str = "--diff=!<iid> and --mr=<iid> find their merge request's marks and name \
++     themselves: they take no --review-of, --mr-title, --mr-source or --mr-target";
+ const REVIEW_OF_FLAG: &str = "--review-of=";
+ const REVIEW_OF_WITHOUT_RANGE: &str = "--review-of goes with --diff=<range>";
+ const REVIEW_OF_TWICE: &str = "give one --review-of=<project>!<iid>";
+@@ -64,6 +82,18 @@ pub(crate) enum Invocation {
+         start: StartScreen,
+         range_of: RangeOf,
+     },
++    /// `--diff=!<iid>`: merge request `iid`'s changes window, as its merge-request page opens it.
++    MergeRequest {
++        iid: MergeRequestIid,
++        repo: PathBuf,
++        ai: Ai,
++        start: StartScreen,
++    },
++    /// `--diff=!<iid> --unreviewed`: its files not marked Reviewed, printed; no window.
++    Unreviewed {
++        iid: MergeRequestIid,
++        repo: PathBuf,
++    },
+     Help,
+     Version,
+ }
+@@ -138,6 +168,8 @@ impl Invocation {
+             (
+                 Invocation::Merge { .. }
+                 | Invocation::Compare { .. }
++                | Invocation::MergeRequest { .. }
++                | Invocation::Unreviewed { .. }
+                 | Invocation::Help
+                 | Invocation::Version,
+                 Some(_),
+@@ -201,27 +233,56 @@ fn name_flag(arg: &str) -> Option<(NameFlag, &str)> {
+         .find_map(|(prefix, flag)| Some((flag, arg.strip_prefix(prefix)?)))
+ }
+ 
+-/// What the `--diff` flags seen so far ask for.
++/// What the `--diff` and `--mr=` flags seen so far ask for.
+ enum Window {
+     Merge,
+     Compare,
+     Range(RangeSpec),
++    MergeRequest(MergeRequestIid),
+ }
+ 
+ impl Window {
+     fn with_compare(self) -> Result<Window, String> {
+         match self {
+             Window::Merge | Window::Compare => Ok(Window::Compare),
+-            Window::Range(_) => Err(DIFF_TWICE.to_owned()),
++            Window::Range(_) | Window::MergeRequest(_) => Err(DIFF_TWICE.to_owned()),
+         }
+     }
+ 
++    /// `--diff=<text>`: a merge request when `text` is `!` and no `..`, else a range.
+     fn with_range(self, text: &str) -> Result<Window, String> {
+         match self {
+-            Window::Merge => RangeSpec::parse(text)
+-                .map(Window::Range)
+-                .map_err(|error| error.to_string()),
+-            Window::Compare | Window::Range(_) => Err(DIFF_TWICE.to_owned()),
++            Window::Merge => match text.strip_prefix(MERGE_REQUEST_MARK) {
++                Some(number) if !text.contains(RANGE_DOTS) => merge_request_number(number)
++                    .map(Window::MergeRequest)
++                    .ok_or_else(|| {
++                        format!(
++                            "{RANGE_FLAG}!{number}: give a merge request number, such as --diff=!12"
++                        )
++                    }),
++                Some(_) | None => RangeSpec::parse(text)
++                    .map(Window::Range)
++                    .map_err(|error| error.to_string()),
++            },
++            Window::Compare | Window::Range(_) | Window::MergeRequest(_) => {
++                Err(DIFF_TWICE.to_owned())
++            }
++        }
++    }
++
++    /// `--mr=<number>`: `--diff=!<number>` without the quotes an interactive shell needs.
++    fn with_merge_request(self, number: &str) -> Result<Window, String> {
++        match self {
++            Window::Merge => merge_request_number(number)
++                .map(Window::MergeRequest)
++                .ok_or_else(|| {
++                    format!(
++                        "{MERGE_REQUEST_FLAG}{number}: give a merge request number, such as --mr=12"
++                    )
++                }),
++            Window::Compare | Window::Range(_) | Window::MergeRequest(_) => {
++                Err(DIFF_TWICE.to_owned())
++            }
+         }
+     }
+ 
+@@ -241,15 +302,20 @@ fn ai_from_variable(value: Option<&OsStr>) -> Ai {
+     }
+ }
+ 
++/// A merge request's number as `--review-of`, `--diff=!` and `--mr=` take it: a `u32` above 0.
++fn merge_request_number(text: &str) -> Option<MergeRequestIid> {
++    let iid = text.parse::<u32>().ok()?;
++    (iid > 0).then_some(MergeRequestIid(iid))
++}
++
+ fn merge_request_of(text: &str) -> Result<RangeOf, String> {
+     if let Some((project, iid)) = text.rsplit_once('!')
+         && !project.is_empty()
+-        && let Ok(iid) = iid.parse::<u32>()
+-        && iid > 0
++        && let Some(iid) = merge_request_number(iid)
+     {
+         return Ok(RangeOf::MergeRequest {
+             project: project.to_owned(),
+-            iid,
++            iid: iid.0,
+             names: None,
+         });
+     }
+@@ -258,45 +324,120 @@ fn merge_request_of(text: &str) -> Result<RangeOf, String> {
+     ))
+ }
+ 
++/// The arguments read so far; a flag's refusal waits until every argument is read, so `--help` and `--version` win.
++struct Seen {
++    repo: Option<PathBuf>,
++    ai_flag: bool,
++    start: StartScreen,
++    unreviewed: bool,
++    window: Result<Window, String>,
++    range_of: Result<RangeOf, String>,
++    names: Result<NameFlags, String>,
++    review_of_or_names: bool,
++}
++
+ pub(crate) fn parse(
+     args: Vec<OsString>,
+     ai_variable: Option<&OsStr>,
+ ) -> Result<Invocation, String> {
+     let mut args = args.into_iter();
+-    let mut repo = None;
+-    let mut ai = ai_from_variable(ai_variable);
+-    let mut start = StartScreen::Files;
+-    let mut window = Ok(Window::Merge);
+-    let mut range_of = Ok(RangeOf::SideNames);
+-    let mut names = Ok(NameFlags::default());
++    let mut seen = Seen::new();
+     while let Some(arg) = args.next() {
+         match arg.to_str() {
+             Some("--help") => return Ok(Invocation::Help),
+             Some("--version") => return Ok(Invocation::Version),
+-            Some("--diff") => window = window.and_then(Window::with_compare),
+-            Some("--mr") => start = StartScreen::MergeRequests,
+-            Some("--ai") => ai = Ai::On,
++            Some("--diff") => seen.window = seen.window.and_then(Window::with_compare),
++            Some("--mr") => seen.start = StartScreen::MergeRequests,
++            Some("--ai") => seen.ai_flag = true,
++            Some("--unreviewed") => seen.unreviewed = true,
+             Some("--repo") => {
+-                repo = Some(
++                seen.repo = Some(
+                     args.next()
+                         .map(PathBuf::from)
+                         .ok_or("--repo needs a path")?,
+                 );
+             }
+             Some(text) if let Some(range) = text.strip_prefix(RANGE_FLAG) => {
+-                window = window.and_then(|window| window.with_range(range));
++                seen.window = seen.window.and_then(|window| window.with_range(range));
++            }
++            Some(text) if let Some(number) = text.strip_prefix(MERGE_REQUEST_FLAG) => {
++                seen.window = seen
++                    .window
++                    .and_then(|window| window.with_merge_request(number));
+             }
+             Some(text) if let Some(review) = text.strip_prefix(REVIEW_OF_FLAG) => {
+-                range_of = range_of.and_then(|range_of| range_of.with_review_of(review));
++                seen.review_of_or_names = true;
++                seen.range_of = seen
++                    .range_of
++                    .and_then(|range_of| range_of.with_review_of(review));
+             }
+             Some(text) if let Some((flag, value)) = name_flag(text) => {
+-                names = names.and_then(|names| names.with(flag, value));
++                seen.review_of_or_names = true;
++                seen.names = seen.names.and_then(|names| names.with(flag, value));
+             }
+             _ => return Err(format!("unknown argument {}", arg.to_string_lossy())),
+         }
+     }
+-    let invocation = invocation(window?.started_on(start), repo, range_of?, ai, start)?;
+-    invocation.named(names?.names()?)
++    seen.invocation(ai_variable)
++}
++
++impl Seen {
++    fn new() -> Seen {
++        Seen {
++            repo: None,
++            ai_flag: false,
++            start: StartScreen::Files,
++            unreviewed: false,
++            window: Ok(Window::Merge),
++            range_of: Ok(RangeOf::SideNames),
++            names: Ok(NameFlags::default()),
++            review_of_or_names: false,
++        }
++    }
++
++    /// The window's refusals first, then `--review-of`'s, the `--mr-*` names' and `--unreviewed`'s.
++    fn invocation(self, ai_variable: Option<&OsStr>) -> Result<Invocation, String> {
++        let ai = if self.ai_flag {
++            Ai::On
++        } else {
++            ai_from_variable(ai_variable)
++        };
++        let window = self.window?.started_on(self.start);
++        if let Window::MergeRequest(_) = window
++            && self.review_of_or_names
++        {
++            return Err(MERGE_REQUEST_NAMES_ITSELF.to_owned());
++        }
++        let invocation = invocation(window, self.repo, self.range_of?, ai, self.start)?;
++        let invocation = invocation.named(self.names?.names()?)?;
++        if self.unreviewed {
++            return unreviewed(invocation, self.ai_flag);
++        }
++        Ok(invocation)
++    }
++}
++
++/// `--unreviewed` with `invocation`: a merge request's paths, printed without a window, so without `--mr` and the
++/// `--ai` flag (`YAMT_AI` is not refused: it is meant for every start).
++fn unreviewed(invocation: Invocation, ai_flag: bool) -> Result<Invocation, String> {
++    match invocation {
++        Invocation::MergeRequest {
++            start: StartScreen::MergeRequests,
++            ..
++        } => Err(unreviewed_takes_no("--mr")),
++        Invocation::MergeRequest { .. } if ai_flag => Err(unreviewed_takes_no("--ai")),
++        Invocation::MergeRequest { iid, repo, .. } => Ok(Invocation::Unreviewed { iid, repo }),
++        Invocation::Merge { .. }
++        | Invocation::Compare { .. }
++        | Invocation::Range { .. }
++        | Invocation::Unreviewed { .. }
++        | Invocation::Help
++        | Invocation::Version => Err(UNREVIEWED_WITHOUT_MERGE_REQUEST.to_owned()),
++    }
++}
++
++fn unreviewed_takes_no(flag: &str) -> String {
++    format!("--unreviewed opens no window and takes no {flag}")
+ }
+ 
+ fn invocation(
+@@ -306,21 +447,31 @@ fn invocation(
+     ai: Ai,
+     start: StartScreen,
+ ) -> Result<Invocation, String> {
++    let repo_or_start = |repo: Option<PathBuf>| repo.unwrap_or_else(|| PathBuf::from(START_FOLDER));
+     match (window, repo, range_of) {
+         (Window::Compare | Window::Merge, _, RangeOf::MergeRequest { .. }) => {
+             Err(REVIEW_OF_WITHOUT_RANGE.to_owned())
+         }
++        (Window::MergeRequest(_), _, RangeOf::MergeRequest { .. }) => {
++            Err(MERGE_REQUEST_NAMES_ITSELF.to_owned())
++        }
+         (Window::Compare, Some(_), RangeOf::SideNames) => Err(DIFF_WITH_REPO.to_owned()),
+         (Window::Compare, None, RangeOf::SideNames) => Ok(Invocation::Compare { ai, start }),
+         (Window::Range(spec), repo, range_of) => Ok(Invocation::Range {
+             spec,
+-            repo: repo.unwrap_or_else(|| PathBuf::from(START_FOLDER)),
++            repo: repo_or_start(repo),
+             ai,
+             start,
+             range_of,
+         }),
++        (Window::MergeRequest(iid), repo, RangeOf::SideNames) => Ok(Invocation::MergeRequest {
++            iid,
++            repo: repo_or_start(repo),
++            ai,
++            start,
++        }),
+         (Window::Merge, repo, RangeOf::SideNames) => Ok(Invocation::Merge {
+-            repo: repo.unwrap_or_else(|| PathBuf::from(START_FOLDER)),
++            repo: repo_or_start(repo),
+         }),
+     }
+ }
+diff --git a/src-tauri/src/args/tests.rs b/src-tauri/src/args/tests.rs
+index 7468e07..41ee9f2 100644
+--- a/src-tauri/src/args/tests.rs
++++ b/src-tauri/src/args/tests.rs
+@@ -183,7 +183,10 @@ fn each_malformed_range_is_its_usage_line() {
+ 
+ #[test]
+ fn diff_and_a_range_or_two_ranges_are_a_usage_error() {
+-    let refused = Err("give --diff or one --diff=<range>, not both".to_owned());
++    let refused = Err(
++        "give --diff, one --diff=<range> or one merge request (--diff=!<iid> or --mr=<iid>), not more"
++            .to_owned(),
++    );
+     assert_eq!(parsed(&["--diff", "--diff=a..b"]), refused);
+     assert_eq!(parsed(&["--diff=a..b", "--diff"]), refused);
+     assert_eq!(parsed(&["--diff=a..b", "--diff=a..b"]), refused);
+@@ -501,3 +504,222 @@ fn yamt_ai_that_is_not_utf8_is_on() {
+         Ok(compare(Ai::On, StartScreen::Files))
+     );
+ }
++
++fn merge_request(iid: u32, repo: &str, ai: Ai, start: StartScreen) -> Invocation {
++    Invocation::MergeRequest {
++        iid: MergeRequestIid(iid),
++        repo: PathBuf::from(repo),
++        ai,
++        start,
++    }
++}
++
++fn unreviewed_of(iid: u32, repo: &str) -> Invocation {
++    Invocation::Unreviewed {
++        iid: MergeRequestIid(iid),
++        repo: PathBuf::from(repo),
++    }
++}
++
++#[test]
++fn a_merge_request_number_opens_its_changes_window() {
++    assert_eq!(
++        parsed(&["--diff=!12"]),
++        Ok(merge_request(12, ".", Ai::Off, StartScreen::Files))
++    );
++    assert_eq!(
++        parsed(&["--repo", "p", "--diff=!7", "--mr", "--ai"]),
++        Ok(merge_request(7, "p", Ai::On, StartScreen::MergeRequests))
++    );
++    assert_eq!(
++        parsed_with_variable(&["--diff=!12"], Some("1")),
++        Ok(merge_request(12, ".", Ai::On, StartScreen::Files))
++    );
++    assert_eq!(
++        parsed(&["--diff=!4294967295"]),
++        Ok(merge_request(u32::MAX, ".", Ai::Off, StartScreen::Files))
++    );
++}
++
++#[test]
++fn unreviewed_with_a_merge_request_number_prints_its_paths() {
++    assert_eq!(
++        parsed(&["--diff=!12", "--unreviewed"]),
++        Ok(unreviewed_of(12, "."))
++    );
++    assert_eq!(
++        parsed(&["--unreviewed", "--repo", "p", "--diff=!12"]),
++        Ok(unreviewed_of(12, "p"))
++    );
++    assert_eq!(
++        parsed_with_variable(&["--diff=!12", "--unreviewed"], Some("1")),
++        Ok(unreviewed_of(12, "."))
++    );
++    assert_eq!(
++        parsed(&["--diff=!12", "--unreviewed", "--help"]),
++        Ok(Invocation::Help)
++    );
++}
++
++#[test]
++fn a_malformed_merge_request_number_is_refused() {
++    for rest in ["", "0", "x", "-1", "12x", "4294967296"] {
++        let flag = format!("--diff=!{rest}");
++        let refused = Err(format!(
++            "--diff=!{rest}: give a merge request number, such as --diff=!12"
++        ));
++        assert_eq!(parsed(&[&flag]), refused, "{flag}");
++        assert_eq!(parsed(&[&flag, "--unreviewed"]), refused, "{flag}");
++    }
++}
++
++#[test]
++fn a_range_starting_with_a_bang_stays_a_range() {
++    assert_eq!(parsed(&["--diff=!a..b"]), Ok(range("!a..b", ".")));
++    assert_eq!(parsed(&["--diff=!a...b"]), Ok(range("!a...b", ".")));
++}
++
++#[test]
++fn unreviewed_without_a_merge_request_is_refused() {
++    let refused = Err("--unreviewed goes with --diff=!<iid> or --mr=<iid>".to_owned());
++    let alone: [&[&str]; 5] = [
++        &["--unreviewed"],
++        &["--unreviewed", "--repo", "p"],
++        &["--diff", "--unreviewed"],
++        &["--unreviewed", "--diff=a..b"],
++        &["--mr", "--unreviewed"],
++    ];
++    for args in alone {
++        assert_eq!(parsed(args), refused, "{args:?}");
++    }
++}
++
++#[test]
++fn unreviewed_refuses_mr_and_ai_by_name() {
++    assert_eq!(
++        parsed(&["--diff=!12", "--unreviewed", "--mr"]),
++        Err("--unreviewed opens no window and takes no --mr".to_owned())
++    );
++    assert_eq!(
++        parsed(&["--ai", "--diff=!12", "--unreviewed"]),
++        Err("--unreviewed opens no window and takes no --ai".to_owned())
++    );
++    assert_eq!(
++        parsed(&["--mr=12", "--unreviewed", "--mr"]),
++        Err("--unreviewed opens no window and takes no --mr".to_owned())
++    );
++}
++
++#[test]
++fn a_merge_request_number_takes_no_review_of_or_names() {
++    let refused = Err(MERGE_REQUEST_NAMES_ITSELF.to_owned());
++    let named: [&[&str]; 6] = [
++        &["--review-of=g/p!12"],
++        &["--review-of=g/p"],
++        &["--mr-title=x"],
++        &["--mr-source=s"],
++        &["--mr-target=t"],
++        &["--mr-title=x", "--mr-source=s", "--mr-target=t"],
++    ];
++    for flags in named {
++        for mode in [&["--diff=!12"][..], &["--mr=12", "--unreviewed"]] {
++            let mut args = mode.to_vec();
++            args.extend_from_slice(flags);
++            assert_eq!(parsed(&args), refused, "{args:?}");
++        }
++    }
++    assert_eq!(
++        MERGE_REQUEST_NAMES_ITSELF,
++        "--diff=!<iid> and --mr=<iid> find their merge request's marks and name themselves: they take no \
++         --review-of, --mr-title, --mr-source or --mr-target"
++    );
++}
++
++#[test]
++fn usage_names_the_merge_request_modes_quoted() {
++    let lines = [
++        "       yamt --diff=<a>...<b> [--repo <path>] [--mr]\n",
++        "       yamt '--diff=!<iid>' [--repo <path>] [--mr]\n",
++        "       yamt '--diff=!<iid>' --unreviewed [--repo <path>]\n",
++        "       yamt --mr=<iid> [--unreviewed] [--repo <path>]\n",
++    ]
++    .concat();
++    assert!(USAGE.contains(&lines), "{USAGE}");
++    let paragraph = [
++        "name git knows (branch, tag, commit id, HEAD~3); an empty side is HEAD.\n",
++        "With --diff=!<iid>, opens merge request !<iid>'s changes as its merge-request page does: <iid> is its number in the\n",
++        "GitLab project of the repository's remote. Quote it: an interactive shell reads !<number> as a history line.\n",
++        "--mr=<iid> is the same without quotes.\n",
++    ]
++    .concat();
++    assert!(USAGE.contains(&paragraph), "{USAGE}");
++    let flags = [
++        "  --diff=!<iid>     a merge request's changes window\n",
++        "  --mr=<iid>        the same as --diff=!<iid>\n",
++        "  --unreviewed      with --diff=!<iid>: print the paths of its files not marked Reviewed, one per line, in the\n",
++        "                    list's order, and open no window\n",
++    ]
++    .concat();
++    assert!(USAGE.contains(&flags), "{USAGE}");
++}
++
++#[test]
++fn mr_with_a_number_is_the_merge_request_number_without_quotes() {
++    let same: [(&[&str], &[&str]); 6] = [
++        (&["--mr=12"], &["--diff=!12"]),
++        (
++            &["--mr=12", "--unreviewed"],
++            &["--diff=!12", "--unreviewed"],
++        ),
++        (&["--mr=12", "--repo", "p"], &["--diff=!12", "--repo", "p"]),
++        (
++            &["--repo", "p", "--mr=12", "--unreviewed"],
++            &["--repo", "p", "--diff=!12", "--unreviewed"],
++        ),
++        (&["--mr=12", "--mr"], &["--diff=!12", "--mr"]),
++        (
++            &["--mr", "--mr=12", "--ai"],
++            &["--mr", "--diff=!12", "--ai"],
++        ),
++    ];
++    for (mr, diff) in same {
++        assert_eq!(parsed(mr), parsed(diff), "{mr:?}");
++        assert!(parsed(mr).is_ok(), "{mr:?}");
++    }
++    assert_eq!(
++        parsed(&["--mr=12", "--mr"]),
++        Ok(merge_request(12, ".", Ai::Off, StartScreen::MergeRequests))
++    );
++}
++
++#[test]
++fn a_malformed_mr_number_is_refused() {
++    for rest in ["", "0", "x", "!12", "-1", "4294967296"] {
++        let flag = format!("--mr={rest}");
++        let refused = Err(format!(
++            "--mr={rest}: give a merge request number, such as --mr=12"
++        ));
++        assert_eq!(parsed(&[&flag]), refused, "{flag}");
++    }
++}
++
++#[test]
++fn one_merge_request_or_range_only() {
++    let refused = Err(DIFF_TWICE.to_owned());
++    let twice: [&[&str]; 8] = [
++        &["--mr=12", "--mr=13"],
++        &["--mr=12", "--diff=!12"],
++        &["--diff=!12", "--mr=12"],
++        &["--mr=12", "--diff=a..b"],
++        &["--diff=a..b", "--mr=12"],
++        &["--mr=12", "--diff"],
++        &["--diff", "--mr=12"],
++        &["--diff=!12", "--diff=!13"],
++    ];
++    for args in twice {
++        assert_eq!(parsed(args), refused, "{args:?}");
++    }
++    assert_eq!(parsed(&["--diff=!12", "--diff"]), refused);
++    assert_eq!(parsed(&["--diff", "--diff=!12"]), refused);
++    assert_eq!(parsed(&["--diff=a..b", "--diff=!12"]), refused);
++}
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 8fd3820..530246c 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -17,6 +17,7 @@ mod frontend_log;
+ mod graphics;
+ mod ipc_error;
+ mod merge;
++mod merge_request_lookup;
+ mod merge_requests;
+ #[cfg(test)]
+ mod mock_window;
+@@ -28,6 +29,7 @@ mod second_window;
+ mod servers;
+ mod settings;
+ mod start_script;
++mod unreviewed;
+ mod window;
+ 
+ use std::path::{Path, PathBuf};
+@@ -47,12 +49,17 @@ const AI_VAR: &str = "YAMT_AI";
+ pub fn run() -> ExitCode {
+     #[cfg(target_os = "linux")]
+     graphics::disable_dmabuf_on_nvidia();
+-    init_tracing();
+     let ai_variable = std::env::var_os(AI_VAR);
+-    match args::parse(
++    let invocation = args::parse(
+         std::env::args_os().skip(1).collect(),
+         ai_variable.as_deref(),
+-    ) {
++    );
++    init_tracing(log_default(&invocation));
++    run_invocation(invocation)
++}
++
++fn run_invocation(invocation: Result<Invocation, String>) -> ExitCode {
++    match invocation {
+         Ok(Invocation::Help) => {
+             print!("{USAGE}");
+             ExitCode::SUCCESS
+@@ -72,10 +79,35 @@ pub fn run() -> ExitCode {
+             start,
+             range_of,
+         }) => range::run_range(&from_start_dir(repo), &spec, ai, start, range_of).report(),
++        Ok(Invocation::MergeRequest {
++            iid,
++            repo,
++            ai,
++            start,
++        }) => range::run_merge_request(&from_start_dir(repo), iid, ai, start).report(),
++        Ok(Invocation::Unreviewed { iid, repo }) => {
++            unreviewed::print_unreviewed(&from_start_dir(repo), iid)
++        }
+         Err(problem) => Ending::failure(format!("{problem}\n{USAGE}")).report(),
+     }
+ }
+ 
++/// `--unreviewed` prints its paths or its one refusal on stderr and nothing else unless `YAMT_LOG` asks for logs.
++fn log_default(invocation: &Result<Invocation, String>) -> LevelFilter {
++    match invocation {
++        Ok(Invocation::Unreviewed { .. }) => LevelFilter::OFF,
++        Ok(
++            Invocation::Merge { .. }
++            | Invocation::Compare { .. }
++            | Invocation::Range { .. }
++            | Invocation::MergeRequest { .. }
++            | Invocation::Help
++            | Invocation::Version,
++        )
++        | Err(_) => LevelFilter::INFO,
++    }
++}
++
+ /// A window's folder as given, read from where yamt was started: an `AppImage` runs inside its own mount.
+ fn from_start_dir(folder: PathBuf) -> PathBuf {
+     #[cfg(target_os = "linux")]
+@@ -98,9 +130,9 @@ fn merge(repo: &Path) -> Ending {
+     }
+ }
+ 
+-fn init_tracing() {
++fn init_tracing(default: LevelFilter) {
+     let filter = EnvFilter::builder()
+-        .with_default_directive(LevelFilter::INFO.into())
++        .with_default_directive(default.into())
+         .with_env_var(LOG_FILTER_VAR)
+         .from_env_lossy();
+     tracing_subscriber::fmt()
+@@ -121,4 +153,15 @@ mod tests {
+         );
+         assert_eq!(from_start_dir(PathBuf::from("sub")), PathBuf::from("sub"));
+     }
++
++    #[test]
++    fn only_unreviewed_logs_nothing_by_default() {
++        let unreviewed = Ok(Invocation::Unreviewed {
++            iid: yamt_merge_requests::MergeRequestIid(12),
++            repo: PathBuf::from(START_FOLDER),
++        });
++        assert_eq!(log_default(&unreviewed), LevelFilter::OFF);
++        assert_eq!(log_default(&Ok(Invocation::Help)), LevelFilter::INFO);
++        assert_eq!(log_default(&Err("no".to_owned())), LevelFilter::INFO);
++    }
+ }
+diff --git a/src-tauri/src/merge_request_lookup.rs b/src-tauri/src/merge_request_lookup.rs
+new file mode 100644
+index 0000000..e47089f
+--- /dev/null
++++ b/src-tauri/src/merge_request_lookup.rs
+@@ -0,0 +1,47 @@
++use std::path::Path;
++
++use yamt_merge_requests::{GitLabRepository, MergeRequestIid, OpenReply, gitlab_repository};
++
++use crate::range::without_controls;
++
++/// The GitLab repository holding `folder`, for the terminal's `--diff=!<iid>`.
++pub(crate) fn gitlab_repository_in(folder: &Path) -> Result<GitLabRepository, String> {
++    gitlab_repository(folder).ok_or_else(|| {
++        format!(
++            "{} is not in a git repository with a remote on a GitLab server",
++            folder.display()
++        )
++    })
++}
++
++/// The terminal's one line for `reply` about merge request `iid`: the window's words stay in the page.
++pub(crate) fn refusal_line(reply: &OpenReply, iid: MergeRequestIid) -> String {
++    let iid = iid.0;
++    let line = match reply {
++        OpenReply::AlreadyOpen => format!("!{iid} is already open in another yamt window."),
++        OpenReply::Preparing => {
++            format!("GitLab is still preparing the changes of !{iid}; try again in a moment.")
++        }
++        OpenReply::NotOpen => {
++            format!("!{iid} is not an open merge request of this repository's GitLab project.")
++        }
++        OpenReply::NoRemote { project } => format!(
++            "No remote of this repository points to {project}, so !{iid} cannot be fetched."
++        ),
++        OpenReply::FetchFailed { message } => format!("Could not fetch !{iid}: {message}"),
++        OpenReply::MissingCommit { short_id } => {
++            format!("Commit {short_id} of !{iid} is not in the repository, even after fetching.")
++        }
++        OpenReply::StartFailed { message } => {
++            format!("Could not start a window for !{iid}: {message}")
++        }
++        OpenReply::Opened => format!("!{iid} opened in a new window."),
++        OpenReply::GlabMissing => "glab is not installed (not found on PATH)".to_owned(),
++        OpenReply::NotLoggedIn { detail } => format!("glab is not logged in: {detail}"),
++        OpenReply::Failed { message } => format!("glab failed: {message}"),
++    };
++    without_controls(&line)
++}
++
++#[cfg(test)]
++pub(crate) mod tests;
+diff --git a/src-tauri/src/merge_request_lookup/tests.rs b/src-tauri/src/merge_request_lookup/tests.rs
+new file mode 100644
+index 0000000..c8bf7c5
+--- /dev/null
++++ b/src-tauri/src/merge_request_lookup/tests.rs
+@@ -0,0 +1,161 @@
++use std::path::PathBuf;
++
++use yamt_conflict_repo::{TempDir, git_ok};
++
++use super::*;
++
++const IID: MergeRequestIid = MergeRequestIid(12);
++
++fn message() -> String {
++    "exit status 128".to_owned()
++}
++
++/// The replies about the merge request itself, each with its line.
++fn merge_request_lines() -> Vec<(OpenReply, &'static str)> {
++    vec![
++        (
++            OpenReply::AlreadyOpen,
++            "!12 is already open in another yamt window.",
++        ),
++        (
++            OpenReply::Preparing,
++            "GitLab is still preparing the changes of !12; try again in a moment.",
++        ),
++        (
++            OpenReply::NotOpen,
++            "!12 is not an open merge request of this repository's GitLab project.",
++        ),
++        (
++            OpenReply::NoRemote {
++                project: "taskboard/taskboard".to_owned(),
++            },
++            "No remote of this repository points to taskboard/taskboard, so !12 cannot be fetched.",
++        ),
++        (
++            OpenReply::MissingCommit {
++                short_id: "deadbee".to_owned(),
++            },
++            "Commit deadbee of !12 is not in the repository, even after fetching.",
++        ),
++        (OpenReply::Opened, "!12 opened in a new window."),
++    ]
++}
++
++/// The replies about git, glab and the window's start, each with its line.
++fn tool_lines() -> Vec<(OpenReply, &'static str)> {
++    vec![
++        (
++            OpenReply::FetchFailed { message: message() },
++            "Could not fetch !12: exit status 128",
++        ),
++        (
++            OpenReply::StartFailed { message: message() },
++            "Could not start a window for !12: exit status 128",
++        ),
++        (
++            OpenReply::GlabMissing,
++            "glab is not installed (not found on PATH)",
++        ),
++        (
++            OpenReply::NotLoggedIn {
++                detail: "gitlab.example has not been authenticated".to_owned(),
++            },
++            "glab is not logged in: gitlab.example has not been authenticated",
++        ),
++        (
++            OpenReply::Failed { message: message() },
++            "glab failed: exit status 128",
++        ),
++    ]
++}
++
++#[test]
++fn every_open_reply_has_its_terminal_line() {
++    let lines = merge_request_lines().into_iter().chain(tool_lines());
++    for (reply, line) in lines {
++        assert_eq!(refusal_line(&reply, IID), line, "{reply:?}");
++    }
++}
++
++#[test]
++fn a_line_holds_no_newline() {
++    let reply = OpenReply::Failed {
++        message: "first\nsecond\r".to_owned(),
++    };
++
++    assert_eq!(refusal_line(&reply, IID), "glab failed: first second ");
++}
++
++#[test]
++fn a_folder_without_a_gitlab_remote_is_named() {
++    let plain = TempDir::new().unwrap();
++    let without_remote = TempDir::new().unwrap();
++    git_ok(without_remote.path(), &["init", "-q"]).unwrap();
++    let github = TempDir::new().unwrap();
++    git_ok(github.path(), &["init", "-q"]).unwrap();
++    let remote = [
++        "remote",
++        "add",
++        "origin",
++        "https://github.com/sam/taskboard.git",
++    ];
++    git_ok(github.path(), &remote).unwrap();
++
++    for folder in [&plain, &without_remote, &github] {
++        let refused = gitlab_repository_in(folder.path()).err();
++
++        let line = format!(
++            "{} is not in a git repository with a remote on a GitLab server",
++            folder.path().display()
++        );
++        assert_eq!(refused, Some(line));
++    }
++}
++
++pub(crate) fn in_this_repository(relative: &str) -> PathBuf {
++    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
++        .join("..")
++        .join(relative)
++}
++
++/// `scripts/range-repo.sh`'s repository, whose `origin` is the project `taskboard/taskboard`, and the fake glab on the
++/// scenario `tests/glab/merge-requests`: a symlink beside its `glab.env`, never a file written here (ETXTBSY,
++/// `tests/glab/README.md`).
++#[cfg(unix)]
++pub(crate) struct FakeGitLab {
++    repo: TempDir,
++    _fake: TempDir,
++    pub(crate) glab: yamt_merge_requests::Glab,
++}
++
++#[cfg(unix)]
++impl FakeGitLab {
++    pub(crate) fn new() -> FakeGitLab {
++        let repo = TempDir::new().unwrap();
++        let built = std::process::Command::new(in_this_repository("scripts/range-repo.sh"))
++            .arg(repo.path().join("rr"))
++            .output()
++            .unwrap();
++        assert!(built.status.success(), "{built:?}");
++        let fake = TempDir::new().unwrap();
++        let settings = format!(
++            "YAMT_FAKE_GLAB={}\nYAMT_FAKE_GLAB_LOG={}\nYAMT_FAKE_GLAB_STATE={}\n",
++            in_this_repository("tests/glab/merge-requests").display(),
++            fake.path().join("log").display(),
++            fake.path().join("state").display(),
++        );
++        std::fs::write(fake.path().join("glab.env"), settings).unwrap();
++        let link = fake.path().join("glab");
++        std::os::unix::fs::symlink(in_this_repository("scripts/fake-glab/glab"), &link).unwrap();
++        FakeGitLab {
++            repo,
++            _fake: fake,
++            glab: yamt_merge_requests::Glab::at(link),
++        }
++    }
++
++    /// The repository's work tree.
++    pub(crate) fn root(&self) -> PathBuf {
++        self.repo.path().join("rr")
++    }
++}
+diff --git a/src-tauri/src/range.rs b/src-tauri/src/range.rs
+index f50373f..b35dcef 100644
+--- a/src-tauri/src/range.rs
++++ b/src-tauri/src/range.rs
+@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
+ use std::sync::Mutex;
+ 
+ use tauri::{App, AppHandle, Manager, Runtime, State, WebviewWindow};
++use yamt_merge_requests::{Glab, MergeRequestIid, RangeToOpen, prepare_open};
+ use yamt_range::{
+     PairLock, Range, RangeFile, RangeFileId, RangeHeading, RangeSpec, RangeStart, Resolved,
+     SearchTexts,
+@@ -12,9 +13,10 @@ use yamt_reviewed::{ReviewOf, ReviewedStore};
+ use crate::ai;
+ use crate::args::{Ai, RangeOf, StartScreen};
+ use crate::ipc_error::{IpcError, blocking_reply};
++use crate::merge_request_lookup::{gitlab_repository_in, refusal_line};
+ use crate::merge_requests;
+ use crate::outcome::Ending;
+-use crate::window::{WindowKind, open_with_data_folder, window_title};
++use crate::window::{WindowKind, open_with_data_folder, window_title, yamt_folder};
+ 
+ const RANGE_FOLDER: &str = "range";
+ const REVIEWED_FOLDER: &str = "reviewed";
+@@ -32,6 +34,59 @@ pub(crate) struct RangeState {
+     _lock: PairLock,
+ }
+ 
++/// The range window a merge request's changes open in: what the page's second yamt parses from `range_arguments`.
++#[derive(Debug, PartialEq, Eq)]
++pub(crate) struct MergeRequestWindow {
++    pub(crate) root: PathBuf,
++    pub(crate) spec: RangeSpec,
++    pub(crate) range_of: RangeOf,
++}
++
++impl MergeRequestWindow {
++    pub(crate) fn of(range: RangeToOpen) -> Result<MergeRequestWindow, String> {
++        let spec = RangeSpec::parse(&range.spec).map_err(|error| error.to_string())?;
++        Ok(MergeRequestWindow {
++            root: range.root,
++            spec,
++            range_of: RangeOf::MergeRequest {
++                project: range.project,
++                iid: range.iid.0,
++                names: Some(range.names),
++            },
++        })
++    }
++}
++
++/// `yamt --diff=!<iid>`: `prepare_open` as the page's `opened()` (glab on PATH, `<yamt_folder>/range`), before any
++/// window or toolkit; then `run_range(root, spec, ai, start, range_of)`. A refusal is one line, exit 2.
++pub(crate) fn run_merge_request(
++    folder: &Path,
++    iid: MergeRequestIid,
++    ai: Ai,
++    start: StartScreen,
++) -> Ending {
++    let window = yamt_folder().and_then(|yamt_folder| {
++        let range_dir = range_folder(&yamt_folder);
++        merge_request_window(folder, Glab::find().as_ref(), iid, &range_dir)
++    });
++    match window {
++        Ok(window) => run_range(&window.root, &window.spec, ai, start, window.range_of),
++        Err(line) => Ending::failure(line),
++    }
++}
++
++fn merge_request_window(
++    folder: &Path,
++    glab: Option<&Glab>,
++    iid: MergeRequestIid,
++    range_dir: &Path,
++) -> Result<MergeRequestWindow, String> {
++    let repository = gitlab_repository_in(folder)?;
++    let range = prepare_open(&repository, glab, iid, range_dir)
++        .map_err(|reply| refusal_line(&reply, iid))?;
++    MergeRequestWindow::of(range)
++}
++
+ /// `yamt --diff=<range>`: every refusal before the window is one line and exit 2; a closed window is
+ /// exit 0, after the AI's workspace ended (plan §2 #111).
+ pub(crate) fn run_range(
+@@ -70,7 +125,7 @@ fn manage_range_in<R: Runtime>(
+     let range = resolved.list().map_err(|error| error.to_string())?;
+     let threads = ThreadStore::open(lock.folder()).map_err(|error| error.to_string())?;
+     let reviewed = review_of(&range, range_of)
+-        .and_then(|review| ReviewedStore::open(&app_folder.join(REVIEWED_FOLDER), review, &range))
++        .and_then(|review| ReviewedStore::open(&reviewed_folder(app_folder), review, &range))
+         .map_err(|error| error.to_string())?;
+     let unlisted = threads.unlisted_paths(&range);
+     if !unlisted.is_empty() {
+@@ -118,6 +173,11 @@ pub(crate) fn range_folder(app_folder: &Path) -> PathBuf {
+     app_folder.join(RANGE_FOLDER)
+ }
+ 
++/// Where the Reviewed marks of every review live: `<app_folder>/reviewed/`.
++pub(crate) fn reviewed_folder(app_folder: &Path) -> PathBuf {
++    app_folder.join(REVIEWED_FOLDER)
++}
++
+ /// The title bar's text: what the window shows, then its totals (plan §2 #199; parts two spaces apart, rule VU18).
+ fn range_title(start: &RangeStart, root: &Path) -> String {
+     let shown = match &start.heading {
+@@ -143,7 +203,7 @@ fn range_title(start: &RangeStart, root: &Path) -> String {
+ }
+ 
+ /// `text` with each control character, a newline among them, written as a space: a title bar holds one line.
+-fn without_controls(text: &str) -> String {
++pub(crate) fn without_controls(text: &str) -> String {
+     text.chars()
+         .map(|character| {
+             if character.is_control() {
+diff --git a/src-tauri/src/range/tests.rs b/src-tauri/src/range/tests.rs
+index 89e3638..5e457e1 100644
+--- a/src-tauri/src/range/tests.rs
++++ b/src-tauri/src/range/tests.rs
+@@ -431,3 +431,79 @@ fn open_range_answers_the_heading_and_totals() {
+     assert_eq!(start["heading"], heading);
+     assert_eq!(start["totals"], json!({ "added": 1, "removed": 1 }));
+ }
++
++#[cfg(unix)]
++mod merge_request_window {
++    use yamt_merge_requests::MergeRequestIid;
++
++    use super::*;
++    use crate::merge_request_lookup::tests::FakeGitLab;
++
++    /// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
++    const MERGE_REQUEST_12: &str =
++        "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
++    const IID: MergeRequestIid = MergeRequestIid(12);
++
++    #[test]
++    fn a_merge_request_s_window_is_its_range_marks_and_names() {
++        let gitlab = FakeGitLab::new();
++        let range_dir = TempDir::new().unwrap();
++
++        let window =
++            merge_request_window(&gitlab.root(), Some(&gitlab.glab), IID, range_dir.path());
++
++        let names = MergeRequestNames {
++            title: "Reminders before a card is due".to_owned(),
++            source: "feature".to_owned(),
++            target: "main".to_owned(),
++        };
++        let wanted = MergeRequestWindow {
++            root: std::fs::canonicalize(gitlab.root()).unwrap(),
++            spec: RangeSpec::parse(MERGE_REQUEST_12).unwrap(),
++            range_of: RangeOf::MergeRequest {
++                project: "taskboard/taskboard".to_owned(),
++                iid: 12,
++                names: Some(names),
++            },
++        };
++        assert_eq!(window, Ok(wanted));
++    }
++
++    #[test]
++    fn a_merge_request_another_window_shows_is_refused_as_the_page_refuses_it() {
++        let gitlab = FakeGitLab::new();
++        let range_dir = TempDir::new().unwrap();
++        let shown = resolved_on(&gitlab.root(), MERGE_REQUEST_12);
++        let _lock = PairLock::take(range_dir.path(), &shown).unwrap();
++
++        let window =
++            merge_request_window(&gitlab.root(), Some(&gitlab.glab), IID, range_dir.path());
++
++        let line = "!12 is already open in another yamt window.".to_owned();
++        assert_eq!(window, Err(line));
++    }
++
++    #[test]
++    fn a_folder_without_gitlab_opens_no_window() {
++        let folder = TempDir::new().unwrap();
++
++        let window = merge_request_window(folder.path(), None, IID, folder.path());
++
++        let line = format!(
++            "{} is not in a git repository with a remote on a GitLab server",
++            folder.path().display()
++        );
++        assert_eq!(window, Err(line));
++    }
++
++    #[test]
++    fn without_glab_the_window_s_refusal_names_glab() {
++        let gitlab = FakeGitLab::new();
++        let range_dir = TempDir::new().unwrap();
++
++        let window = merge_request_window(&gitlab.root(), None, IID, range_dir.path());
++
++        let line = "glab is not installed (not found on PATH)".to_owned();
++        assert_eq!(window, Err(line));
++    }
++}
+diff --git a/src-tauri/src/second_window.rs b/src-tauri/src/second_window.rs
+index b85ff72..9fb05b4 100644
+--- a/src-tauri/src/second_window.rs
++++ b/src-tauri/src/second_window.rs
+@@ -113,6 +113,7 @@ mod tests {
+ 
+     use super::*;
+     use crate::args::{Invocation, RangeOf, StartScreen};
++    use crate::range::MergeRequestWindow;
+ 
+     const EXE: &str = "/tmp/.mount_yamtAbC/usr/bin/yamt";
+     const APPIMAGE: &str = "/home/sam/yamt.AppImage";
+@@ -159,6 +160,35 @@ mod tests {
+         }
+     }
+ 
++    #[test]
++    fn the_terminal_s_merge_request_window_is_the_one_the_page_starts() {
++        let range = RangeToOpen {
++            root: ROOT.into(),
++            spec: SPEC.to_owned(),
++            project: PROJECT.to_owned(),
++            iid: MergeRequestIid(IID),
++            names: names(),
++        };
++        for ai in [Ai::Off, Ai::On] {
++            let Ok(Invocation::Range {
++                spec,
++                repo,
++                range_of,
++                ..
++            }) = crate::args::parse(range_arguments(&range, ai), None)
++            else {
++                panic!("not a range window");
++            };
++
++            let page_s = MergeRequestWindow {
++                root: repo,
++                spec,
++                range_of,
++            };
++            assert_eq!(MergeRequestWindow::of(range.clone()), Ok(page_s), "{ai:?}");
++        }
++    }
++
+     #[test]
+     fn the_second_yamt_is_asked_for_the_merge_in_its_repository() {
+         let arguments = merge_arguments(Path::new(ROOT));
+diff --git a/src-tauri/src/unreviewed.rs b/src-tauri/src/unreviewed.rs
+new file mode 100644
+index 0000000..973b7fa
+--- /dev/null
++++ b/src-tauri/src/unreviewed.rs
+@@ -0,0 +1,71 @@
++use std::io::{self, Write};
++use std::path::Path;
++use std::process::ExitCode;
++
++use yamt_merge_requests::{Glab, MergeRequestIid, merge_request_changes};
++use yamt_reviewed::{ReviewOf, unreviewed_paths};
++
++use crate::merge_request_lookup::{gitlab_repository_in, refusal_line};
++use crate::outcome::{Ending, Exit};
++use crate::range::reviewed_folder;
++use crate::window::yamt_folder;
++
++/// `yamt --diff=!<iid> --unreviewed`: the whole list first, then each path and '\n' on stdout (nothing when none),
++/// exit 0; a refusal `yamt: <line>` on stderr, exit 2, stdout empty; a reader gone (`BrokenPipe`) exits 0 quietly,
++/// another write error is one line, exit 2.
++pub(crate) fn print_unreviewed(folder: &Path, iid: MergeRequestIid) -> ExitCode {
++    let listed = yamt_folder().and_then(|yamt_folder| {
++        let reviewed_dir = reviewed_folder(&yamt_folder);
++        unreviewed(folder, Glab::find().as_ref(), iid, &reviewed_dir)
++    });
++    let ending = match listed {
++        Ok(paths) => ending_after_writing(write_paths(&mut io::stdout().lock(), &paths)),
++        Err(line) => Ending::failure(line),
++    };
++    ending.report()
++}
++
++/// The paths of merge request `iid`'s files whose mark in `reviewed_dir` is not Reviewed, in its list's order; the
++/// marks are read without the window's lock, so a window showing it does not stop this.
++fn unreviewed(
++    folder: &Path,
++    glab: Option<&Glab>,
++    iid: MergeRequestIid,
++    reviewed_dir: &Path,
++) -> Result<Vec<String>, String> {
++    let repository = gitlab_repository_in(folder)?;
++    let changes =
++        merge_request_changes(&repository, glab, iid).map_err(|reply| refusal_line(&reply, iid))?;
++    let range = changes.resolved.list().map_err(|error| error.to_string())?;
++    let review = ReviewOf::MergeRequest {
++        project: changes.to_open.project,
++        iid: iid.0,
++    };
++    unreviewed_paths(reviewed_dir, &review, &range).map_err(|error| error.to_string())
++}
++
++fn write_paths(out: &mut impl Write, paths: &[String]) -> io::Result<()> {
++    for path in paths {
++        out.write_all(path.as_bytes())?;
++        out.write_all(b"\n")?;
++    }
++    out.flush()
++}
++
++/// A reader that stopped reading (`yamt … | head -1`) got what it wanted: exit 0 without a word.
++fn ending_after_writing(written: io::Result<()>) -> Ending {
++    match written {
++        Ok(()) => Ending {
++            exit: Exit::Success,
++            message: None,
++        },
++        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ending {
++            exit: Exit::Success,
++            message: None,
++        },
++        Err(error) => Ending::failure(format!("cannot write the paths: {error}")),
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/src-tauri/src/unreviewed/tests.rs b/src-tauri/src/unreviewed/tests.rs
+new file mode 100644
+index 0000000..0133d37
+--- /dev/null
++++ b/src-tauri/src/unreviewed/tests.rs
+@@ -0,0 +1,300 @@
++use std::collections::BTreeMap;
++use std::path::PathBuf;
++
++use yamt_conflict_repo::TempDir;
++use yamt_range::{PairLock, Range, RangeSpec, Resolved};
++use yamt_reviewed::ReviewedStore;
++
++use super::*;
++use crate::merge_request_lookup::tests::FakeGitLab;
++use crate::range::range_folder;
++use crate::window::app_folder;
++
++/// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
++const MERGE_REQUEST_12: &str =
++    "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
++/// !12 before its last push: `feature`'s first commit.
++const BEFORE_THE_PUSH: &str = "531ea52dfb892e20206010fb6cd6161d9c88964a..feature~1";
++const PROJECT: &str = "taskboard/taskboard";
++const IID: MergeRequestIid = MergeRequestIid(12);
++
++/// The fake GitLab and a data folder of its own.
++struct Setup {
++    gitlab: FakeGitLab,
++    data: TempDir,
++}
++
++impl Setup {
++    fn new() -> Setup {
++        Setup {
++            gitlab: FakeGitLab::new(),
++            data: TempDir::new().unwrap(),
++        }
++    }
++
++    fn reviewed_dir(&self) -> PathBuf {
++        reviewed_folder(&app_folder(self.data.path()))
++    }
++
++    fn resolved(&self, spec: &str) -> Resolved {
++        Resolved::resolve(&self.gitlab.root(), &RangeSpec::parse(spec).unwrap()).unwrap()
++    }
++
++    fn range(&self, spec: &str) -> Range {
++        self.resolved(spec).list().unwrap()
++    }
++
++    /// Marks Reviewed, with !12's review, each file of the range `spec` whose path `is_marked` keeps.
++    fn mark(&self, spec: &str, is_marked: impl Fn(&str) -> bool) {
++        let range = self.range(spec);
++        let review = ReviewOf::MergeRequest {
++            project: PROJECT.to_owned(),
++            iid: IID.0,
++        };
++        let mut store = ReviewedStore::open(&self.reviewed_dir(), review, &range).unwrap();
++        for entry in range.entries() {
++            if is_marked(&entry.path) {
++                store.mark(&range, entry.id).unwrap();
++            }
++        }
++    }
++
++    fn listed(&self, iid: MergeRequestIid) -> Result<Vec<String>, String> {
++        unreviewed(
++            &self.gitlab.root(),
++            Some(&self.gitlab.glab),
++            iid,
++            &self.reviewed_dir(),
++        )
++    }
++
++    fn all_paths(&self) -> Vec<String> {
++        let range = self.range(MERGE_REQUEST_12);
++        range
++            .entries()
++            .iter()
++            .map(|entry| entry.path.clone())
++            .collect()
++    }
++}
++
++/// Every file under `folder` with its bytes, by path.
++fn files_under(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
++    let mut files = BTreeMap::new();
++    let Ok(entries) = std::fs::read_dir(folder) else {
++        return files;
++    };
++    for entry in entries {
++        let path = entry.unwrap().path();
++        if path.is_dir() {
++            files.extend(files_under(&path));
++        } else {
++            let bytes = std::fs::read(&path).unwrap();
++            files.insert(path, bytes);
++        }
++    }
++    files
++}
++
++#[cfg(unix)]
++#[test]
++fn the_merge_request_s_files_not_marked_reviewed_are_listed_in_list_order() {
++    let setup = Setup::new();
++    let all = setup.all_paths();
++    let marked = [all[1].clone(), all[3].clone()];
++    setup.mark(MERGE_REQUEST_12, |path| {
++        marked.iter().any(|kept| kept == path)
++    });
++
++    let listed = setup.listed(IID);
++
++    let others: Vec<String> = all
++        .into_iter()
++        .filter(|path| !marked.contains(path))
++        .collect();
++    assert_eq!(listed, Ok(others));
++}
++
++#[cfg(unix)]
++#[test]
++fn a_file_changed_since_its_mark_is_listed_again() {
++    let setup = Setup::new();
++    setup.mark(BEFORE_THE_PUSH, |_| true);
++
++    let listed = setup.listed(IID);
++
++    let changed_by_the_push = [
++        "config",
++        "data/big.txt",
++        "docs/current.md",
++        "docs/legacy.txt",
++        "public/logo.png",
++        "tools/build.sh",
++        "tools/deploy.sh",
++        "tools/setup.cmd",
++        "vendor/ui",
++    ];
++    assert_eq!(listed, Ok(changed_by_the_push.map(str::to_owned).to_vec()));
++}
++
++#[cfg(unix)]
++#[test]
++fn every_file_reviewed_lists_nothing() {
++    let setup = Setup::new();
++    setup.mark(MERGE_REQUEST_12, |_| true);
++
++    assert_eq!(setup.listed(IID), Ok(Vec::new()));
++}
++
++#[cfg(unix)]
++#[test]
++fn a_window_showing_the_merge_request_does_not_stop_it() {
++    let setup = Setup::new();
++    setup.mark(MERGE_REQUEST_12, |path| path.starts_with("src/"));
++    let before = setup.listed(IID);
++
++    let range_dir = range_folder(&app_folder(setup.data.path()));
++    let _window = PairLock::take(&range_dir, &setup.resolved(MERGE_REQUEST_12)).unwrap();
++
++    assert_eq!(setup.listed(IID), before);
++    assert_ne!(before, Ok(setup.all_paths()));
++}
++
++#[cfg(unix)]
++#[test]
++fn the_marks_are_read_never_written() {
++    let setup = Setup::new();
++    setup.listed(IID).unwrap();
++    assert!(!setup.reviewed_dir().exists());
++
++    setup.mark(MERGE_REQUEST_12, |path| path.starts_with("docs/"));
++    let before = files_under(&setup.reviewed_dir());
++    setup.listed(IID).unwrap();
++
++    assert!(!before.is_empty());
++    assert_eq!(files_under(&setup.reviewed_dir()), before);
++}
++
++#[cfg(unix)]
++#[test]
++fn an_unknown_merge_request_is_refused_in_one_line() {
++    let setup = Setup::new();
++
++    let refused = setup.listed(MergeRequestIid(99));
++
++    let line = "!99 is not an open merge request of this repository's GitLab project.";
++    assert_eq!(refused, Err(line.to_owned()));
++}
++
++#[cfg(unix)]
++#[test]
++fn a_merged_merge_request_is_refused() {
++    let setup = Setup::new();
++
++    let refused = setup.listed(MergeRequestIid(15));
++
++    let line = "!15 is not an open merge request of this repository's GitLab project.";
++    assert_eq!(refused, Err(line.to_owned()));
++}
++
++#[cfg(unix)]
++#[test]
++fn a_broken_marks_file_is_refused_by_name() {
++    let setup = Setup::new();
++    setup.mark(MERGE_REQUEST_12, |_| true);
++    let marks = files_under(&setup.reviewed_dir())
++        .into_keys()
++        .find(|path| path.ends_with("reviewed.json"))
++        .unwrap();
++    std::fs::write(&marks, "{").unwrap();
++
++    let refused = setup.listed(IID).unwrap_err();
++
++    let named = format!("the reviewed marks {} cannot be read: ", marks.display());
++    assert!(refused.starts_with(&named), "{refused}");
++    assert!(!refused.contains('\n'), "{refused}");
++}
++
++#[cfg(unix)]
++#[test]
++fn without_glab_the_refusal_names_glab() {
++    let setup = Setup::new();
++
++    let refused = unreviewed(&setup.gitlab.root(), None, IID, &setup.reviewed_dir());
++
++    assert_eq!(
++        refused,
++        Err("glab is not installed (not found on PATH)".to_owned())
++    );
++}
++
++#[test]
++fn a_folder_without_gitlab_is_refused_by_name() {
++    let folder = TempDir::new().unwrap();
++
++    let refused = unreviewed(folder.path(), None, IID, folder.path());
++
++    let line = format!(
++        "{} is not in a git repository with a remote on a GitLab server",
++        folder.path().display()
++    );
++    assert_eq!(refused, Err(line));
++}
++
++/// A writer whose reader is gone, or that fails as `kind` says.
++struct Failing {
++    kind: io::ErrorKind,
++}
++
++impl Write for Failing {
++    fn write(&mut self, _bytes: &[u8]) -> io::Result<usize> {
++        Err(self.kind.into())
++    }
++
++    fn flush(&mut self) -> io::Result<()> {
++        Err(self.kind.into())
++    }
++}
++
++fn paths() -> Vec<String> {
++    vec!["src/board/board.ts".to_owned(), "docs/a b.md".to_owned()]
++}
++
++#[test]
++fn a_reader_gone_ends_quietly() {
++    let mut gone = Failing {
++        kind: io::ErrorKind::BrokenPipe,
++    };
++
++    let ending = ending_after_writing(write_paths(&mut gone, &paths()));
++
++    let quiet = Ending {
++        exit: Exit::Success,
++        message: None,
++    };
++    assert_eq!(ending, quiet);
++}
++
++#[test]
++fn another_write_error_is_one_line_and_exit_two() {
++    let mut full = Failing {
++        kind: io::ErrorKind::StorageFull,
++    };
++
++    let ending = ending_after_writing(write_paths(&mut full, &paths()));
++
++    assert_eq!(ending.exit, Exit::Failure);
++    let message = ending.message.unwrap();
++    assert!(message.starts_with("cannot write the paths: "), "{message}");
++}
++
++#[test]
++fn paths_end_each_with_a_newline() {
++    let mut out = Vec::new();
++    write_paths(&mut out, &paths()).unwrap();
++    assert_eq!(out, b"src/board/board.ts\ndocs/a b.md\n");
++
++    let mut none = Vec::new();
++    write_paths(&mut none, &[]).unwrap();
++    assert_eq!(none, b"");
++}
+diff --git a/src-tauri/src/window.rs b/src-tauri/src/window.rs
+index 5719524..3fa4458 100644
+--- a/src-tauri/src/window.rs
++++ b/src-tauri/src/window.rs
+@@ -101,7 +101,7 @@ fn open_compare(folder: &Path, ai: Ai, start: StartScreen) -> tauri::Result<Endi
+     open_with_data_folder(WindowKind::Compare { start }, manage, |_| {})
+ }
+ 
+-/// Builds a window whose state `manage` sets up in `<data_dir>/yamt` before the window opens, `manage` answering the
++/// Builds a window whose state `manage` sets up in `yamt_folder()` before the window opens, `manage` answering the
+ /// window's title; its refusal is the one line the run ends with, a closed window is exit 0 after `at_exit`.
+ pub(crate) fn open_with_data_folder(
+     kind: WindowKind,
+@@ -109,11 +109,7 @@ pub(crate) fn open_with_data_folder(
+     at_exit: impl FnOnce(&AppHandle),
+ ) -> tauri::Result<Ending> {
+     let app = with_commands(tauri::Builder::default()).build(context())?;
+-    let managed = app
+-        .path()
+-        .data_dir()
+-        .map_err(|error| format!("no data folder: {error}"))
+-        .and_then(|data_dir| manage(&app, &app_folder(&data_dir)));
++    let managed = yamt_folder().and_then(|yamt_folder| manage(&app, &yamt_folder));
+     let title = match managed {
+         Ok(title) => title,
+         Err(problem) => return Ok(Ending::failure(problem)),
+@@ -126,7 +122,14 @@ pub(crate) fn open_with_data_folder(
+     })
+ }
+ 
+-/// yamt's own folder in the user's data folder: the compare tabs and the range locks live under it.
++/// yamt's own folder in the user's data folder: `dirs::data_dir()` (the folder tauri's `data_dir()` names) joined
++/// "yamt".
++pub(crate) fn yamt_folder() -> Result<PathBuf, String> {
++    let data_dir = dirs::data_dir().ok_or("no data folder: the system names none")?;
++    Ok(app_folder(&data_dir))
++}
++
++/// yamt's own folder in the data folder `data_dir`: the compare tabs and the range locks live under it.
+ pub(crate) fn app_folder(data_dir: &Path) -> PathBuf {
+     data_dir.join(APP_FOLDER)
+ }
+@@ -364,4 +367,13 @@ mod tests {
+             CloseRequest::AskPage
+         );
+     }
++
++    #[test]
++    fn the_yamt_folder_is_in_the_data_folder_tauri_names() {
++        let app = tauri::test::mock_app();
++        let data_dir = app.path().data_dir().unwrap();
++
++        assert_eq!(Some(data_dir.clone()), dirs::data_dir());
++        assert_eq!(yamt_folder(), Ok(data_dir.join("yamt")));
++    }
+ }
+diff --git a/src-tauri/tests/cli.rs b/src-tauri/tests/cli.rs
+index ac5f663..cf078f9 100644
+--- a/src-tauri/tests/cli.rs
++++ b/src-tauri/tests/cli.rs
+@@ -75,3 +75,169 @@ fn plain_directory_exits_two_with_the_git_error() {
+     assert!(stderr.starts_with("yamt: "), "{stderr}");
+     assert!(stderr.contains("not a git repository"), "{stderr}");
+ }
++
++#[cfg(target_os = "linux")]
++mod unreviewed {
++    use std::path::{Path, PathBuf};
++    use std::process::{Command, Output};
++
++    use yamt_conflict_repo::TempDir;
++    use yamt_range::{RangeSpec, Resolved};
++    use yamt_reviewed::{ReviewOf, ReviewedStore};
++
++    /// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
++    const MERGE_REQUEST_12: &str =
++        "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
++    const MARKED: [&str; 2] = ["src/board/board.ts", "docs/keys.md"];
++
++    fn in_this_repository(relative: &str) -> PathBuf {
++        Path::new(env!("CARGO_MANIFEST_DIR"))
++            .join("..")
++            .join(relative)
++    }
++
++    /// `scripts/range-repo.sh`'s repository and a home of its own; glab on PATH is the fake on
++    /// `tests/glab/merge-requests`.
++    struct Setup {
++        repo: TempDir,
++        home: TempDir,
++    }
++
++    impl Setup {
++        fn new() -> Setup {
++            let repo = TempDir::new().unwrap();
++            let built = Command::new(in_this_repository("scripts/range-repo.sh"))
++                .arg(repo.path().join("rr"))
++                .output()
++                .unwrap();
++            assert!(built.status.success(), "{built:?}");
++            Setup {
++                repo,
++                home: TempDir::new().unwrap(),
++            }
++        }
++
++        fn root(&self) -> PathBuf {
++            self.repo.path().join("rr")
++        }
++
++        fn data_dir(&self) -> PathBuf {
++            self.home.path().join("data")
++        }
++
++        /// Marks `MARKED` Reviewed in !12's changes, as its window keeps them.
++        fn mark(&self) {
++            let spec = RangeSpec::parse(MERGE_REQUEST_12).unwrap();
++            let range = Resolved::resolve(&self.root(), &spec)
++                .unwrap()
++                .list()
++                .unwrap();
++            let review = ReviewOf::MergeRequest {
++                project: "taskboard/taskboard".to_owned(),
++                iid: 12,
++            };
++            let reviewed_dir = self.data_dir().join("yamt").join("reviewed");
++            let mut store = ReviewedStore::open(&reviewed_dir, review, &range).unwrap();
++            for entry in range.entries() {
++                if MARKED.contains(&entry.path.as_str()) {
++                    store.mark(&range, entry.id).unwrap();
++                }
++            }
++        }
++
++        fn yamt(&self, args: &[&str]) -> Output {
++            self.command(args).env_remove("YAMT_LOG").output().unwrap()
++        }
++
++        fn command(&self, args: &[&str]) -> Command {
++            let inherited = std::env::var_os("PATH").unwrap_or_default();
++            let mut folders = vec![in_this_repository("scripts/fake-glab")];
++            folders.extend(std::env::split_paths(&inherited));
++            let mut command = Command::new(env!("CARGO_BIN_EXE_yamt"));
++            command
++                .args(args)
++                .arg("--repo")
++                .arg(self.root())
++                .env("HOME", self.home.path())
++                .env("XDG_DATA_HOME", self.data_dir())
++                .env("PATH", std::env::join_paths(folders).unwrap())
++                .env(
++                    "YAMT_FAKE_GLAB",
++                    in_this_repository("tests/glab/merge-requests"),
++                )
++                .env_remove("YAMT_FAKE_GLAB_LOG")
++                .env_remove("YAMT_FAKE_GLAB_STATE");
++            command
++        }
++    }
++
++    #[test]
++    fn unreviewed_logs_when_yamt_log_asks() {
++        let setup = Setup::new();
++
++        let output = setup
++            .command(&["--mr=12", "--unreviewed"])
++            .env("YAMT_LOG", "info")
++            .output()
++            .unwrap();
++
++        assert_eq!(output.status.code(), Some(0), "{output:?}");
++        let stderr = String::from_utf8_lossy(&output.stderr);
++        assert!(stderr.contains(" INFO "), "{stderr}");
++    }
++
++    #[test]
++    fn unreviewed_prints_the_files_not_marked_reviewed_one_per_line() {
++        let setup = Setup::new();
++        setup.mark();
++
++        for args in [["--diff=!12", "--unreviewed"], ["--mr=12", "--unreviewed"]] {
++            let output = setup.yamt(&args);
++
++            assert_eq!(output.status.code(), Some(0), "{output:?}");
++            assert_eq!(String::from_utf8_lossy(&output.stderr), "");
++            let wanted = [
++                "config\n",
++                "data/big.txt\n",
++                "docs/current.md\n",
++                "docs/legacy.txt\n",
++                "public/logo.png\n",
++                "src/api/mockBoards.ts\n",
++                "src/board/reminders.ts\n",
++                "tools/build.sh\n",
++                "tools/deploy.sh\n",
++                "tools/setup.cmd\n",
++                "vendor/ui\n",
++            ]
++            .concat();
++            assert_eq!(String::from_utf8_lossy(&output.stdout), wanted, "{args:?}");
++        }
++    }
++
++    #[test]
++    fn unreviewed_of_an_unknown_merge_request_is_one_stderr_line_and_exit_two() {
++        let setup = Setup::new();
++
++        let output = setup.yamt(&["--diff=!99", "--unreviewed"]);
++
++        assert_eq!(output.status.code(), Some(2));
++        assert!(output.stdout.is_empty(), "{output:?}");
++        assert_eq!(
++            String::from_utf8_lossy(&output.stderr),
++            "yamt: !99 is not an open merge request of this repository's GitLab project.\n"
++        );
++    }
++
++    #[test]
++    fn unreviewed_without_a_merge_request_is_a_usage_error() {
++        let setup = Setup::new();
++
++        let output = setup.yamt(&["--diff=a..b", "--unreviewed"]);
++
++        assert_eq!(output.status.code(), Some(2));
++        assert!(output.stdout.is_empty(), "{output:?}");
++        let stderr = String::from_utf8_lossy(&output.stderr);
++        let refusal = "yamt: --unreviewed goes with --diff=!<iid> or --mr=<iid>\nusage: yamt";
++        assert!(stderr.starts_with(refusal), "{stderr}");
++    }
++}
+diff --git a/tests/glab/README.md b/tests/glab/README.md
+index 2340263..6add00a 100644
+--- a/tests/glab/README.md
++++ b/tests/glab/README.md
+@@ -142,7 +142,8 @@ answered: <address or endpoint>            (a picture or a job's log, after its
+   merged, !16 starts from `deadbee`, a commit no repository has, !17 is !13's diff into a branch named
+   `main:refs/heads/x`, which a fetch refspec would read as a ref to write; !18 ("Remind by e-mail") is !12's diff from
+   `feature` of a fork, project 12 in namespace `sam`, and !19 the same from a fork GitLab does not show
+-  (`sourceProject` null).
++  (`sourceProject` null); !99 is a number the project does not have (`mergeRequest` null, as GitLab answers it), so
++  `yamt --diff=!99` is refused (`src-tauri/src/unreviewed/tests.rs`, `src-tauri/tests/cli.rs`).
+   Over REST, as a window on one of those ranges checks it (#119): `merge-requests.json` lists !13 and !12,
+   `merge-request-12.json` and `merge-request-13.json` hold their diffs.
+ - `merge-requests-timeout/` — `merge-requests/`'s project and first page, which waits 25 s: a list past glab's
+diff --git a/tests/glab/merge-requests/graphql-merge-request-99.json b/tests/glab/merge-requests/graphql-merge-request-99.json
+new file mode 100644
+index 0000000..2fc072e
+--- /dev/null
++++ b/tests/glab/merge-requests/graphql-merge-request-99.json
+@@ -0,0 +1 @@
++{"data":{"project":{"mergeRequest":null}}}
+\ No newline at end of file

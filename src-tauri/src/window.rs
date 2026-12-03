@@ -101,7 +101,7 @@ fn open_compare(folder: &Path, ai: Ai, start: StartScreen) -> tauri::Result<Endi
     open_with_data_folder(WindowKind::Compare { start }, manage, |_| {})
 }
 
-/// Builds a window whose state `manage` sets up in `<data_dir>/yamt` before the window opens, `manage` answering the
+/// Builds a window whose state `manage` sets up in `yamt_folder()` before the window opens, `manage` answering the
 /// window's title; its refusal is the one line the run ends with, a closed window is exit 0 after `at_exit`.
 pub(crate) fn open_with_data_folder(
     kind: WindowKind,
@@ -109,11 +109,7 @@ pub(crate) fn open_with_data_folder(
     at_exit: impl FnOnce(&AppHandle),
 ) -> tauri::Result<Ending> {
     let app = with_commands(tauri::Builder::default()).build(context())?;
-    let managed = app
-        .path()
-        .data_dir()
-        .map_err(|error| format!("no data folder: {error}"))
-        .and_then(|data_dir| manage(&app, &app_folder(&data_dir)));
+    let managed = yamt_folder().and_then(|yamt_folder| manage(&app, &yamt_folder));
     let title = match managed {
         Ok(title) => title,
         Err(problem) => return Ok(Ending::failure(problem)),
@@ -126,7 +122,14 @@ pub(crate) fn open_with_data_folder(
     })
 }
 
-/// yamt's own folder in the user's data folder: the compare tabs and the range locks live under it.
+/// yamt's own folder in the user's data folder: `dirs::data_dir()` (the folder tauri's `data_dir()` names) joined
+/// "yamt".
+pub(crate) fn yamt_folder() -> Result<PathBuf, String> {
+    let data_dir = dirs::data_dir().ok_or("no data folder: the system names none")?;
+    Ok(app_folder(&data_dir))
+}
+
+/// yamt's own folder in the data folder `data_dir`: the compare tabs and the range locks live under it.
 pub(crate) fn app_folder(data_dir: &Path) -> PathBuf {
     data_dir.join(APP_FOLDER)
 }
@@ -363,5 +366,14 @@ mod tests {
             watch.record_close_request(asked + UNANSWERED_CLOSE_GRACE),
             CloseRequest::AskPage
         );
+    }
+
+    #[test]
+    fn the_yamt_folder_is_in_the_data_folder_tauri_names() {
+        let app = tauri::test::mock_app();
+        let data_dir = app.path().data_dir().unwrap();
+
+        assert_eq!(Some(data_dir.clone()), dirs::data_dir());
+        assert_eq!(yamt_folder(), Ok(data_dir.join("yamt")));
     }
 }

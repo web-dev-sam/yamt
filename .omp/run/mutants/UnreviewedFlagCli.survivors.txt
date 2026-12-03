@@ -1,0 +1,2 @@
+just mutants HEAD: 63 mutants in 11m, 34 caught, 28 unviable, 1 missed (lib.rs:134 init_tracing -> ()). Killed by the new cli test unreviewed_logs_when_yamt_log_asks; run not repeated.
+

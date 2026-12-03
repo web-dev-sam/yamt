@@ -142,7 +142,8 @@ answered: <address or endpoint>            (a picture or a job's log, after its 
   merged, !16 starts from `deadbee`, a commit no repository has, !17 is !13's diff into a branch named
   `main:refs/heads/x`, which a fetch refspec would read as a ref to write; !18 ("Remind by e-mail") is !12's diff from
   `feature` of a fork, project 12 in namespace `sam`, and !19 the same from a fork GitLab does not show
-  (`sourceProject` null).
+  (`sourceProject` null); !99 is a number the project does not have (`mergeRequest` null, as GitLab answers it), so
+  `yamt --diff=!99` is refused (`src-tauri/src/unreviewed/tests.rs`, `src-tauri/tests/cli.rs`).
   Over REST, as a window on one of those ranges checks it (#119): `merge-requests.json` lists !13 and !12,
   `merge-request-12.json` and `merge-request-13.json` hold their diffs.
 - `merge-requests-timeout/` — `merge-requests/`'s project and first page, which waits 25 s: a list past glab's

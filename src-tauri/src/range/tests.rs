@@ -431,3 +431,79 @@ fn open_range_answers_the_heading_and_totals() {
     assert_eq!(start["heading"], heading);
     assert_eq!(start["totals"], json!({ "added": 1, "removed": 1 }));
 }
+
+#[cfg(unix)]
+mod merge_request_window {
+    use yamt_merge_requests::MergeRequestIid;
+
+    use super::*;
+    use crate::merge_request_lookup::tests::FakeGitLab;
+
+    /// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
+    const MERGE_REQUEST_12: &str =
+        "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
+    const IID: MergeRequestIid = MergeRequestIid(12);
+
+    #[test]
+    fn a_merge_request_s_window_is_its_range_marks_and_names() {
+        let gitlab = FakeGitLab::new();
+        let range_dir = TempDir::new().unwrap();
+
+        let window =
+            merge_request_window(&gitlab.root(), Some(&gitlab.glab), IID, range_dir.path());
+
+        let names = MergeRequestNames {
+            title: "Reminders before a card is due".to_owned(),
+            source: "feature".to_owned(),
+            target: "main".to_owned(),
+        };
+        let wanted = MergeRequestWindow {
+            root: std::fs::canonicalize(gitlab.root()).unwrap(),
+            spec: RangeSpec::parse(MERGE_REQUEST_12).unwrap(),
+            range_of: RangeOf::MergeRequest {
+                project: "taskboard/taskboard".to_owned(),
+                iid: 12,
+                names: Some(names),
+            },
+        };
+        assert_eq!(window, Ok(wanted));
+    }
+
+    #[test]
+    fn a_merge_request_another_window_shows_is_refused_as_the_page_refuses_it() {
+        let gitlab = FakeGitLab::new();
+        let range_dir = TempDir::new().unwrap();
+        let shown = resolved_on(&gitlab.root(), MERGE_REQUEST_12);
+        let _lock = PairLock::take(range_dir.path(), &shown).unwrap();
+
+        let window =
+            merge_request_window(&gitlab.root(), Some(&gitlab.glab), IID, range_dir.path());
+
+        let line = "!12 is already open in another yamt window.".to_owned();
+        assert_eq!(window, Err(line));
+    }
+
+    #[test]
+    fn a_folder_without_gitlab_opens_no_window() {
+        let folder = TempDir::new().unwrap();
+
+        let window = merge_request_window(folder.path(), None, IID, folder.path());
+
+        let line = format!(
+            "{} is not in a git repository with a remote on a GitLab server",
+            folder.path().display()
+        );
+        assert_eq!(window, Err(line));
+    }
+
+    #[test]
+    fn without_glab_the_window_s_refusal_names_glab() {
+        let gitlab = FakeGitLab::new();
+        let range_dir = TempDir::new().unwrap();
+
+        let window = merge_request_window(&gitlab.root(), None, IID, range_dir.path());
+
+        let line = "glab is not installed (not found on PATH)".to_owned();
+        assert_eq!(window, Err(line));
+    }
+}

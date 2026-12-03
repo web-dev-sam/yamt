@@ -113,6 +113,7 @@ mod tests {
 
     use super::*;
     use crate::args::{Invocation, RangeOf, StartScreen};
+    use crate::range::MergeRequestWindow;
 
     const EXE: &str = "/tmp/.mount_yamtAbC/usr/bin/yamt";
     const APPIMAGE: &str = "/home/sam/yamt.AppImage";
@@ -156,6 +157,35 @@ mod tests {
                 },
             };
             assert_eq!(invocation, Ok(wanted), "{ai:?}");
+        }
+    }
+
+    #[test]
+    fn the_terminal_s_merge_request_window_is_the_one_the_page_starts() {
+        let range = RangeToOpen {
+            root: ROOT.into(),
+            spec: SPEC.to_owned(),
+            project: PROJECT.to_owned(),
+            iid: MergeRequestIid(IID),
+            names: names(),
+        };
+        for ai in [Ai::Off, Ai::On] {
+            let Ok(Invocation::Range {
+                spec,
+                repo,
+                range_of,
+                ..
+            }) = crate::args::parse(range_arguments(&range, ai), None)
+            else {
+                panic!("not a range window");
+            };
+
+            let page_s = MergeRequestWindow {
+                root: repo,
+                spec,
+                range_of,
+            };
+            assert_eq!(MergeRequestWindow::of(range.clone()), Ok(page_s), "{ai:?}");
         }
     }
 

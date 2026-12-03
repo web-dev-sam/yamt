@@ -4623,6 +4623,7 @@ dependencies = [
 name = "yamt-app"
 version = "0.7.5"
 dependencies = [
+ "dirs",
  "gtk",
  "serde",
  "serde_json",
