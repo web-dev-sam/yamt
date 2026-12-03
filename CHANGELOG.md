@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.6] - 2026-12-03
+
 ### Added
 
 - The diff window's Files heading has a ⋮ menu whose "Copy unreviewed paths" copies the paths of every file not yet
@@ -683,7 +685,8 @@ The 0.6 line as a release: everything in 0.6.0-beta.1 and 0.6.0-beta.2 below, wi
 - On Linux with an NVIDIA driver, the app switches off WebKitGTK's DMABUF renderer itself.
 - Releases for Linux (AppImage, `.deb`) and macOS (`.dmg`, unsigned).
 
-[Unreleased]: ../../compare/v0.7.5...HEAD
+[Unreleased]: ../../compare/v0.7.6...HEAD
+[0.7.6]: ../../compare/v0.7.5...v0.7.6
 [0.7.5]: ../../compare/v0.7.4...v0.7.5
 [0.7.4]: ../../compare/v0.7.3...v0.7.4
 [0.7.3]: ../../compare/v0.7.2...v0.7.3
