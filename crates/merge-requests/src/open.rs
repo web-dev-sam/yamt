@@ -7,7 +7,7 @@ use yamt_range::{MergeRequestNames, PairLock, RangeSpec, Resolved};
 use crate::page::{NO_PROJECT, graphql_data, is_from_fork};
 use crate::query::details_args;
 use crate::remote::remote_for;
-use crate::{GitLabRepository, MergeRequestIid, OpenReply, RangeToOpen};
+use crate::{GitLabRepository, MergeRequestChanges, MergeRequestIid, OpenReply, RangeToOpen};
 
 pub(crate) const OPENED: &str = "opened";
 const SHORT_ID_CHARS: usize = 7;
@@ -63,15 +63,14 @@ struct OpenDiff {
     head: Oid,
 }
 
-/// Merge request `iid`'s changes as the range `<base_sha>..<head_sha>` a new window opens, its commits fetched
-/// first when the repository lacks them; `Err` is the answer the window shows instead. The pair's lock is only
-/// tried, so a window already showing it answers `AlreadyOpen`.
-pub fn prepare_open(
+/// Merge request `iid`'s changes: the logged-in project, GitLab's current diff refs, the commits fetched when the
+/// repository lacks them, the range resolved. Takes no lock (no `range_dir`): a window showing the range does not
+/// stop it.
+pub fn merge_request_changes(
     repository: &GitLabRepository,
     glab: Option<&Glab>,
     iid: MergeRequestIid,
-    range_dir: &Path,
-) -> Result<RangeToOpen, OpenReply> {
+) -> Result<MergeRequestChanges, OpenReply> {
     let Some(glab) = glab else {
         return Err(OpenReply::GlabMissing);
     };
@@ -80,14 +79,30 @@ pub fn prepare_open(
     fetch_unless_local(repository, &full_path, iid, &diff)?;
     let spec = format!("{}..{}", diff.base.as_str(), diff.head.as_str());
     let resolved = resolved(repository.root(), &spec)?;
-    require_not_shown(range_dir, &resolved)?;
-    Ok(RangeToOpen {
-        root: resolved.root().to_owned(),
-        spec,
-        project: full_path,
-        iid,
-        names: diff.names,
+    Ok(MergeRequestChanges {
+        to_open: RangeToOpen {
+            root: resolved.root().to_owned(),
+            spec,
+            project: full_path,
+            iid,
+            names: diff.names,
+        },
+        resolved,
     })
+}
+
+/// Merge request `iid`'s changes as the range `<base_sha>..<head_sha>` a new window opens (`merge_request_changes`);
+/// `Err` is the answer the window shows instead. The pair's lock is only tried, so a window already showing it
+/// answers `AlreadyOpen`.
+pub fn prepare_open(
+    repository: &GitLabRepository,
+    glab: Option<&Glab>,
+    iid: MergeRequestIid,
+    range_dir: &Path,
+) -> Result<RangeToOpen, OpenReply> {
+    let changes = merge_request_changes(repository, glab, iid)?;
+    require_not_shown(range_dir, &changes.resolved)?;
+    Ok(changes.to_open)
 }
 
 /// The merge request's names and diff refs as GitLab has them now; the call's failure, GraphQL's errors and

@@ -10,7 +10,8 @@ use std::process::Command;
 
 use yamt_conflict_repo::{TempDir, git_ok};
 use yamt_merge_requests::{
-    GitLabRepository, MergeRequestIid, OpenReply, RangeToOpen, gitlab_repository, prepare_open,
+    GitLabRepository, MergeRequestChanges, MergeRequestIid, OpenReply, RangeToOpen,
+    gitlab_repository, merge_request_changes, prepare_open,
 };
 use yamt_range::{MergeRequestNames, PairLock, RangeSpec, Resolved};
 use yamt_review::{GitLabCheck, check_gitlab};
@@ -66,6 +67,14 @@ impl Setup {
             Some(&self.fake.glab),
             iid,
             self.range_dir.path(),
+        )
+    }
+
+    fn changes(&self, iid: u32) -> Result<MergeRequestChanges, OpenReply> {
+        merge_request_changes(
+            &self.repository(),
+            Some(&self.fake.glab),
+            MergeRequestIid(iid),
         )
     }
 
@@ -208,6 +217,54 @@ fn a_range_another_window_shows_is_already_open() {
 
     drop(lock);
     assert!(setup.open(12).is_ok());
+}
+
+#[test]
+fn the_changes_of_a_merge_request_another_window_shows_are_found_without_its_lock() {
+    let setup = Setup::new();
+    let spec = format!("{MERGE_BASE}..{FEATURE}");
+    let lock = PairLock::take(setup.range_dir.path(), &resolved(&setup.root(), &spec)).unwrap();
+
+    let changes = setup.changes(12).unwrap();
+
+    assert_eq!(changes.to_open.spec, spec);
+    assert_eq!(changes.to_open.project, "taskboard/taskboard");
+    assert_eq!(changes.to_open.iid, MergeRequestIid(12));
+    assert_eq!(
+        changes.to_open.names,
+        names("Reminders before a card is due", "feature", "main")
+    );
+    assert_eq!(setup.open(12), Err(OpenReply::AlreadyOpen));
+    drop(lock);
+    assert!(setup.open(12).is_ok());
+}
+
+#[test]
+fn the_changes_list_what_the_opened_window_lists() {
+    let setup = Setup::new();
+
+    let changes = setup.changes(12).unwrap();
+
+    let window = resolved(&changes.to_open.root, &changes.to_open.spec)
+        .list()
+        .unwrap();
+    let listed = changes.resolved.list().unwrap();
+    assert_ne!(listed.entries(), []);
+    assert_eq!(listed.entries(), window.entries());
+}
+
+#[test]
+fn the_changes_of_a_merge_request_whose_head_is_only_on_gitlab_are_fetched_without_a_ref() {
+    let setup = Setup::new();
+    let before = setup.untouched();
+    assert!(!setup.has_commit(MR13_HEAD));
+
+    let changes = setup.changes(13).unwrap();
+
+    assert_eq!(changes.to_open.spec, format!("{MERGE_BASE}..{MR13_HEAD}"));
+    assert!(setup.has_commit(MR13_HEAD));
+    assert_eq!(setup.untouched(), before);
+    assert!(!setup.root().join(".git/FETCH_HEAD").exists());
 }
 
 #[test]

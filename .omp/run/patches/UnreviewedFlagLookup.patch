@@ -1,0 +1,197 @@
+diff --git a/crates/merge-requests/AGENTS.md b/crates/merge-requests/AGENTS.md
+index f5690bb..5ae7584 100644
+--- a/crates/merge-requests/AGENTS.md
++++ b/crates/merge-requests/AGENTS.md
+@@ -17,3 +17,5 @@ The remembered login and project (plan §2 #187, RK75; request `docs/slices/requ
+ A merge request's Reviewed marks (plan §2 #195; design `docs/slices/briefs/range-reviewed-design.md` option A, "Merge requests"): `RangeToOpen` also carries `project` (the logged-in project's full path, `group/sub/project`) and `iid`, filled by `prepare_open`; the shell passes them as `--review-of=<project>!<iid>`, so the window's marks belong to the merge request, not to its commits (`tests/open.rs` `an_opened_merge_request_names_the_logged_in_project_and_its_iid`).
+ 
+ A merge request's heading (plan §2 #199; design `docs/slices/briefs/mr-heading-design.md` option A): `RangeToOpen.names` is the `yamt_range::MergeRequestNames` `prepare_open` reads from the details query it already asks — `title`, `target` = `targetBranch`, and `source` as GitLab's merge-request page names it (`open.rs` `shown_source`, `app/presenters/merge_request_presenter.rb:118-126`): `sourceBranch` when `is_from_fork` is false, `<sourceProject.namespace.fullPath>:<sourceBranch>` for a fork, `(fork) <sourceBranch>` (`HIDDEN_FORK`) for a fork whose `sourceProject` GitLab does not send, never the bare branch; `require_branch_name` stays on the target only (the source is shown, never fetched). The shell passes the names as `--mr-title=`, `--mr-source=`, `--mr-target=`, so the changes window shows them offline (`tests/open.rs` `an_opened_merge_request_carries_its_title_and_branches`, `a_fork_s_source_is_its_namespace_then_its_branch`, `a_fork_gitlab_does_not_show_is_marked_as_a_fork`).
++
++A merge request's changes found without its lock (request `docs/slices/request-unreviewed-flag.md`, design `docs/slices/briefs/unreviewed-flag-design.md` option A, §1.2): `open.rs` `merge_request_changes` is `prepare_open`'s steps up to `Resolved::resolve` — glab, `logged_in_project`, the details query, `fetch_unless_local`, the range resolved — and answers `MergeRequestChanges { to_open: RangeToOpen, resolved: yamt_range::Resolved }` (`lib.rs`); it takes no `range_dir`, so by its type it never tries the pair's lock and a window showing the range does not stop it. `prepare_open` is `merge_request_changes`, then `require_not_shown` on `changes.resolved` (`AlreadyOpen`), then `changes.to_open`. The terminal's `--diff=!<iid> --unreviewed` reads through it, listing `resolved` (`tests/open.rs` `the_changes_of_a_merge_request_another_window_shows_are_found_without_its_lock`, `the_changes_list_what_the_opened_window_lists`, `the_changes_of_a_merge_request_whose_head_is_only_on_gitlab_are_fetched_without_a_ref`).
+diff --git a/crates/merge-requests/src/lib.rs b/crates/merge-requests/src/lib.rs
+index a133146..b9e493d 100644
+--- a/crates/merge-requests/src/lib.rs
++++ b/crates/merge-requests/src/lib.rs
+@@ -62,7 +62,7 @@ pub use links::{
+ };
+ pub use list::{Listed, ListedPage, OfferedPicture, list_merge_requests};
+ pub use markdown_preview::{MarkdownPreviewReply, ReadPreview, preview_markdown};
+-pub use open::prepare_open;
++pub use open::{merge_request_changes, prepare_open};
+ pub use people::{Person, PersonPicture, ReviewState, Reviewer};
+ pub use people_change::{
+     ChangedPeople, MergeRequestPeople, PeopleAction, PeopleChange, PeopleChangeReply, PeopleGroup,
+@@ -214,6 +214,15 @@ pub struct RangeToOpen {
+     pub names: yamt_range::MergeRequestNames,
+ }
+ 
++/// A merge request's changes as GitLab has them now, their commits in the repository: what a new window is given,
++/// and the range resolved for listing.
++pub struct MergeRequestChanges {
++    /// What a new window showing the changes is given.
++    pub to_open: RangeToOpen,
++    /// The range `to_open.spec` names, resolved in `to_open.root`.
++    pub resolved: yamt_range::Resolved,
++}
++
+ /// The branches of merge request `iid` and the remote holding them, asked afresh (plan §2 #139).
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub struct ResolveTarget {
+diff --git a/crates/merge-requests/src/open.rs b/crates/merge-requests/src/open.rs
+index 1f89fe5..3d3e869 100644
+--- a/crates/merge-requests/src/open.rs
++++ b/crates/merge-requests/src/open.rs
+@@ -7,7 +7,7 @@ use yamt_range::{MergeRequestNames, PairLock, RangeSpec, Resolved};
+ use crate::page::{NO_PROJECT, graphql_data, is_from_fork};
+ use crate::query::details_args;
+ use crate::remote::remote_for;
+-use crate::{GitLabRepository, MergeRequestIid, OpenReply, RangeToOpen};
++use crate::{GitLabRepository, MergeRequestChanges, MergeRequestIid, OpenReply, RangeToOpen};
+ 
+ pub(crate) const OPENED: &str = "opened";
+ const SHORT_ID_CHARS: usize = 7;
+@@ -63,15 +63,14 @@ struct OpenDiff {
+     head: Oid,
+ }
+ 
+-/// Merge request `iid`'s changes as the range `<base_sha>..<head_sha>` a new window opens, its commits fetched
+-/// first when the repository lacks them; `Err` is the answer the window shows instead. The pair's lock is only
+-/// tried, so a window already showing it answers `AlreadyOpen`.
+-pub fn prepare_open(
++/// Merge request `iid`'s changes: the logged-in project, GitLab's current diff refs, the commits fetched when the
++/// repository lacks them, the range resolved. Takes no lock (no `range_dir`): a window showing the range does not
++/// stop it.
++pub fn merge_request_changes(
+     repository: &GitLabRepository,
+     glab: Option<&Glab>,
+     iid: MergeRequestIid,
+-    range_dir: &Path,
+-) -> Result<RangeToOpen, OpenReply> {
++) -> Result<MergeRequestChanges, OpenReply> {
+     let Some(glab) = glab else {
+         return Err(OpenReply::GlabMissing);
+     };
+@@ -80,16 +79,32 @@ pub fn prepare_open(
+     fetch_unless_local(repository, &full_path, iid, &diff)?;
+     let spec = format!("{}..{}", diff.base.as_str(), diff.head.as_str());
+     let resolved = resolved(repository.root(), &spec)?;
+-    require_not_shown(range_dir, &resolved)?;
+-    Ok(RangeToOpen {
+-        root: resolved.root().to_owned(),
+-        spec,
+-        project: full_path,
+-        iid,
+-        names: diff.names,
++    Ok(MergeRequestChanges {
++        to_open: RangeToOpen {
++            root: resolved.root().to_owned(),
++            spec,
++            project: full_path,
++            iid,
++            names: diff.names,
++        },
++        resolved,
+     })
+ }
+ 
++/// Merge request `iid`'s changes as the range `<base_sha>..<head_sha>` a new window opens (`merge_request_changes`);
++/// `Err` is the answer the window shows instead. The pair's lock is only tried, so a window already showing it
++/// answers `AlreadyOpen`.
++pub fn prepare_open(
++    repository: &GitLabRepository,
++    glab: Option<&Glab>,
++    iid: MergeRequestIid,
++    range_dir: &Path,
++) -> Result<RangeToOpen, OpenReply> {
++    let changes = merge_request_changes(repository, glab, iid)?;
++    require_not_shown(range_dir, &changes.resolved)?;
++    Ok(changes.to_open)
++}
++
+ /// The merge request's names and diff refs as GitLab has them now; the call's failure, GraphQL's errors and
+ /// `NO_PROJECT` through `refusal`.
+ fn open_diff(
+diff --git a/crates/merge-requests/tests/open.rs b/crates/merge-requests/tests/open.rs
+index 3f29fc5..8fd56bc 100644
+--- a/crates/merge-requests/tests/open.rs
++++ b/crates/merge-requests/tests/open.rs
+@@ -10,7 +10,8 @@ use std::process::Command;
+ 
+ use yamt_conflict_repo::{TempDir, git_ok};
+ use yamt_merge_requests::{
+-    GitLabRepository, MergeRequestIid, OpenReply, RangeToOpen, gitlab_repository, prepare_open,
++    GitLabRepository, MergeRequestChanges, MergeRequestIid, OpenReply, RangeToOpen,
++    gitlab_repository, merge_request_changes, prepare_open,
+ };
+ use yamt_range::{MergeRequestNames, PairLock, RangeSpec, Resolved};
+ use yamt_review::{GitLabCheck, check_gitlab};
+@@ -69,6 +70,14 @@ impl Setup {
+         )
+     }
+ 
++    fn changes(&self, iid: u32) -> Result<MergeRequestChanges, OpenReply> {
++        merge_request_changes(
++            &self.repository(),
++            Some(&self.fake.glab),
++            MergeRequestIid(iid),
++        )
++    }
++
+     fn has_commit(&self, id: &str) -> bool {
+         let object = format!("{id}^{{commit}}");
+         let found = yamt_conflict_repo::git(&self.root(), &["cat-file", "-e", &object]).unwrap();
+@@ -210,6 +219,54 @@ fn a_range_another_window_shows_is_already_open() {
+     assert!(setup.open(12).is_ok());
+ }
+ 
++#[test]
++fn the_changes_of_a_merge_request_another_window_shows_are_found_without_its_lock() {
++    let setup = Setup::new();
++    let spec = format!("{MERGE_BASE}..{FEATURE}");
++    let lock = PairLock::take(setup.range_dir.path(), &resolved(&setup.root(), &spec)).unwrap();
++
++    let changes = setup.changes(12).unwrap();
++
++    assert_eq!(changes.to_open.spec, spec);
++    assert_eq!(changes.to_open.project, "taskboard/taskboard");
++    assert_eq!(changes.to_open.iid, MergeRequestIid(12));
++    assert_eq!(
++        changes.to_open.names,
++        names("Reminders before a card is due", "feature", "main")
++    );
++    assert_eq!(setup.open(12), Err(OpenReply::AlreadyOpen));
++    drop(lock);
++    assert!(setup.open(12).is_ok());
++}
++
++#[test]
++fn the_changes_list_what_the_opened_window_lists() {
++    let setup = Setup::new();
++
++    let changes = setup.changes(12).unwrap();
++
++    let window = resolved(&changes.to_open.root, &changes.to_open.spec)
++        .list()
++        .unwrap();
++    let listed = changes.resolved.list().unwrap();
++    assert_ne!(listed.entries(), []);
++    assert_eq!(listed.entries(), window.entries());
++}
++
++#[test]
++fn the_changes_of_a_merge_request_whose_head_is_only_on_gitlab_are_fetched_without_a_ref() {
++    let setup = Setup::new();
++    let before = setup.untouched();
++    assert!(!setup.has_commit(MR13_HEAD));
++
++    let changes = setup.changes(13).unwrap();
++
++    assert_eq!(changes.to_open.spec, format!("{MERGE_BASE}..{MR13_HEAD}"));
++    assert!(setup.has_commit(MR13_HEAD));
++    assert_eq!(setup.untouched(), before);
++    assert!(!setup.root().join(".git/FETCH_HEAD").exists());
++}
++
+ #[test]
+ fn a_diff_gitlab_still_prepares_or_a_merge_request_no_longer_open_is_refused() {
+     let setup = Setup::new();

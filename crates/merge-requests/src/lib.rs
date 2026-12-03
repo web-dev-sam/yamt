@@ -62,7 +62,7 @@ pub use links::{
 };
 pub use list::{Listed, ListedPage, OfferedPicture, list_merge_requests};
 pub use markdown_preview::{MarkdownPreviewReply, ReadPreview, preview_markdown};
-pub use open::prepare_open;
+pub use open::{merge_request_changes, prepare_open};
 pub use people::{Person, PersonPicture, ReviewState, Reviewer};
 pub use people_change::{
     ChangedPeople, MergeRequestPeople, PeopleAction, PeopleChange, PeopleChangeReply, PeopleGroup,
@@ -212,6 +212,15 @@ pub struct RangeToOpen {
     pub iid: MergeRequestIid,
     /// The merge request's title and branches from the details query, as the window shows them (plan §2 #199).
     pub names: yamt_range::MergeRequestNames,
+}
+
+/// A merge request's changes as GitLab has them now, their commits in the repository: what a new window is given,
+/// and the range resolved for listing.
+pub struct MergeRequestChanges {
+    /// What a new window showing the changes is given.
+    pub to_open: RangeToOpen,
+    /// The range `to_open.spec` names, resolved in `to_open.root`.
+    pub resolved: yamt_range::Resolved,
 }
 
 /// The branches of merge request `iid` and the remote holding them, asked afresh (plan §2 #139).
