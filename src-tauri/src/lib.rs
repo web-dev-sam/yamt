@@ -11,6 +11,7 @@ mod clipboard;
 mod commands;
 mod compare;
 #[cfg(test)]
+#[cfg(unix)]
 mod fake_gitlab;
 #[cfg(target_os = "linux")]
 mod font_rendering;

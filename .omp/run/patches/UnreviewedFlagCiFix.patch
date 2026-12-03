@@ -1,0 +1,506 @@
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index e1a667d..4379f15 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -11,6 +11,7 @@ mod clipboard;
+ mod commands;
+ mod compare;
+ #[cfg(test)]
++#[cfg(unix)]
+ mod fake_gitlab;
+ #[cfg(target_os = "linux")]
+ mod font_rendering;
+diff --git a/src-tauri/src/unreviewed/tests.rs b/src-tauri/src/unreviewed/tests.rs
+index 5c9e89f..9906e7b 100644
+--- a/src-tauri/src/unreviewed/tests.rs
++++ b/src-tauri/src/unreviewed/tests.rs
+@@ -1,252 +1,250 @@
+-use std::collections::BTreeMap;
+-use std::path::PathBuf;
+-
+ use yamt_conflict_repo::TempDir;
+-use yamt_range::{PairLock, Range, RangeSpec, Resolved};
+-use yamt_reviewed::ReviewedStore;
+ 
+ use super::*;
+-use crate::fake_gitlab::{FakeGitLab, MERGE_REQUEST_12};
+-use crate::range::range_folder;
+-use crate::window::app_folder;
+ 
+-/// A range holding `config`, `docs/current.md`, `docs/legacy.txt`, `tools/*` and `vendor/ui` as `feature`'s first
+-/// commit left them, before !12's last commit (9c1ba3f) changes them.
+-const BEFORE_THE_LAST_COMMIT: &str = "5f9d381d2306ae5110df08ef1fa0d0cbd04edb3b..feature~1";
+-const PROJECT: &str = "taskboard/taskboard";
+ const IID: MergeRequestIid = MergeRequestIid(12);
+ 
+-/// The fake GitLab and a data folder of its own.
+-struct Setup {
+-    gitlab: FakeGitLab,
+-    data: TempDir,
+-}
++#[cfg(unix)]
++mod on_the_fake_gitlab {
++    use std::collections::BTreeMap;
++    use std::path::PathBuf;
+ 
+-impl Setup {
+-    fn new() -> Setup {
+-        Setup {
+-            gitlab: FakeGitLab::new(),
+-            data: TempDir::new().unwrap(),
+-        }
++    use yamt_range::{PairLock, Range, RangeSpec, Resolved};
++    use yamt_reviewed::ReviewedStore;
++
++    use super::*;
++    use crate::fake_gitlab::{FakeGitLab, MERGE_REQUEST_12};
++    use crate::range::range_folder;
++    use crate::window::app_folder;
++
++    /// A range holding `config`, `docs/current.md`, `docs/legacy.txt`, `tools/*` and `vendor/ui` as `feature`'s first
++    /// commit left them, before !12's last commit (9c1ba3f) changes them.
++    const BEFORE_THE_LAST_COMMIT: &str = "5f9d381d2306ae5110df08ef1fa0d0cbd04edb3b..feature~1";
++    const PROJECT: &str = "taskboard/taskboard";
++
++    /// The fake GitLab and a data folder of its own.
++    struct Setup {
++        gitlab: FakeGitLab,
++        data: TempDir,
+     }
+ 
+-    fn reviewed_dir(&self) -> PathBuf {
+-        reviewed_folder(&app_folder(self.data.path()))
+-    }
+-
+-    fn resolved(&self, spec: &str) -> Resolved {
+-        Resolved::resolve(&self.gitlab.root(), &RangeSpec::parse(spec).unwrap()).unwrap()
+-    }
+-
+-    fn range(&self, spec: &str) -> Range {
+-        self.resolved(spec).list().unwrap()
+-    }
+-
+-    /// Marks Reviewed, with !12's review, each file of the range `spec` whose path `is_marked` keeps.
+-    fn mark(&self, spec: &str, is_marked: impl Fn(&str) -> bool) {
+-        let range = self.range(spec);
+-        let review = ReviewOf::MergeRequest {
+-            project: PROJECT.to_owned(),
+-            iid: IID.0,
+-        };
+-        let mut store = ReviewedStore::open(&self.reviewed_dir(), review, &range).unwrap();
+-        for entry in range.entries() {
+-            if is_marked(&entry.path) {
+-                store.mark(&range, entry.id).unwrap();
++    impl Setup {
++        fn new() -> Setup {
++            Setup {
++                gitlab: FakeGitLab::new(),
++                data: TempDir::new().unwrap(),
+             }
+         }
+-    }
+ 
+-    fn listed(&self, iid: MergeRequestIid) -> Result<Vec<String>, String> {
+-        unreviewed(
+-            &self.gitlab.root(),
+-            Some(&self.gitlab.glab),
+-            iid,
+-            &self.reviewed_dir(),
+-        )
+-    }
++        fn reviewed_dir(&self) -> PathBuf {
++            reviewed_folder(&app_folder(self.data.path()))
++        }
+ 
+-    fn all_paths(&self) -> Vec<String> {
+-        let range = self.range(MERGE_REQUEST_12);
+-        range
+-            .entries()
+-            .iter()
+-            .map(|entry| entry.path.clone())
+-            .collect()
+-    }
+-}
++        fn resolved(&self, spec: &str) -> Resolved {
++            Resolved::resolve(&self.gitlab.root(), &RangeSpec::parse(spec).unwrap()).unwrap()
++        }
+ 
+-/// Every file under `folder` with its bytes, by path.
+-fn files_under(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+-    let mut files = BTreeMap::new();
+-    let Ok(entries) = std::fs::read_dir(folder) else {
+-        return files;
+-    };
+-    for entry in entries {
+-        let path = entry.unwrap().path();
+-        if path.is_dir() {
+-            files.extend(files_under(&path));
+-        } else {
+-            let bytes = std::fs::read(&path).unwrap();
+-            files.insert(path, bytes);
++        fn range(&self, spec: &str) -> Range {
++            self.resolved(spec).list().unwrap()
++        }
++
++        /// Marks Reviewed, with !12's review, each file of the range `spec` whose path `is_marked` keeps.
++        fn mark(&self, spec: &str, is_marked: impl Fn(&str) -> bool) {
++            let range = self.range(spec);
++            let review = ReviewOf::MergeRequest {
++                project: PROJECT.to_owned(),
++                iid: IID.0,
++            };
++            let mut store = ReviewedStore::open(&self.reviewed_dir(), review, &range).unwrap();
++            for entry in range.entries() {
++                if is_marked(&entry.path) {
++                    store.mark(&range, entry.id).unwrap();
++                }
++            }
++        }
++
++        fn listed(&self, iid: MergeRequestIid) -> Result<Vec<String>, String> {
++            unreviewed(
++                &self.gitlab.root(),
++                Some(&self.gitlab.glab),
++                iid,
++                &self.reviewed_dir(),
++            )
++        }
++
++        fn all_paths(&self) -> Vec<String> {
++            let range = self.range(MERGE_REQUEST_12);
++            range
++                .entries()
++                .iter()
++                .map(|entry| entry.path.clone())
++                .collect()
+         }
+     }
+-    files
+-}
+ 
+-#[cfg(unix)]
+-#[test]
+-fn the_merge_request_s_files_not_marked_reviewed_are_listed_in_list_order() {
+-    let setup = Setup::new();
+-    let all = setup.all_paths();
+-    let marked = [all[1].clone(), all[3].clone()];
+-    setup.mark(MERGE_REQUEST_12, |path| {
+-        marked.iter().any(|kept| kept == path)
+-    });
++    /// Every file under `folder` with its bytes, by path.
++    fn files_under(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
++        let mut files = BTreeMap::new();
++        let Ok(entries) = std::fs::read_dir(folder) else {
++            return files;
++        };
++        for entry in entries {
++            let path = entry.unwrap().path();
++            if path.is_dir() {
++                files.extend(files_under(&path));
++            } else {
++                let bytes = std::fs::read(&path).unwrap();
++                files.insert(path, bytes);
++            }
++        }
++        files
++    }
+ 
+-    let listed = setup.listed(IID);
++    #[test]
++    fn the_merge_request_s_files_not_marked_reviewed_are_listed_in_list_order() {
++        let setup = Setup::new();
++        let all = setup.all_paths();
++        let marked = [all[1].clone(), all[3].clone()];
++        setup.mark(MERGE_REQUEST_12, |path| {
++            marked.iter().any(|kept| kept == path)
++        });
+ 
+-    let others: Vec<String> = all
+-        .into_iter()
+-        .filter(|path| !marked.contains(path))
+-        .collect();
+-    assert_eq!(listed, Ok(others));
+-}
++        let listed = setup.listed(IID);
+ 
+-#[cfg(unix)]
+-#[test]
+-fn a_file_changed_since_its_mark_is_listed_again() {
+-    let setup = Setup::new();
+-    setup.mark(BEFORE_THE_LAST_COMMIT, |_| true);
++        let others: Vec<String> = all
++            .into_iter()
++            .filter(|path| !marked.contains(path))
++            .collect();
++        assert_eq!(listed, Ok(others));
++    }
+ 
+-    let listed = setup.listed(IID);
++    #[test]
++    fn a_file_changed_since_its_mark_is_listed_again() {
++        let setup = Setup::new();
++        setup.mark(BEFORE_THE_LAST_COMMIT, |_| true);
+ 
+-    let never_marked = ["data/big.txt", "public/logo.png"];
+-    let changed_since_marked = [
+-        "config",
+-        "docs/current.md",
+-        "docs/legacy.txt",
+-        "tools/build.sh",
+-        "tools/deploy.sh",
+-        "tools/setup.cmd",
+-        "vendor/ui",
+-    ];
+-    let wanted = [
+-        "config",
+-        "data/big.txt",
+-        "docs/current.md",
+-        "docs/legacy.txt",
+-        "public/logo.png",
+-        "tools/build.sh",
+-        "tools/deploy.sh",
+-        "tools/setup.cmd",
+-        "vendor/ui",
+-    ];
+-    assert_eq!(listed, Ok(wanted.map(str::to_owned).to_vec()));
+-    let marked = setup.range(BEFORE_THE_LAST_COMMIT);
+-    for path in changed_since_marked {
+-        assert!(
+-            marked.entries().iter().any(|entry| entry.path == path),
+-            "{path}"
++        let listed = setup.listed(IID);
++
++        let never_marked = ["data/big.txt", "public/logo.png"];
++        let changed_since_marked = [
++            "config",
++            "docs/current.md",
++            "docs/legacy.txt",
++            "tools/build.sh",
++            "tools/deploy.sh",
++            "tools/setup.cmd",
++            "vendor/ui",
++        ];
++        let wanted = [
++            "config",
++            "data/big.txt",
++            "docs/current.md",
++            "docs/legacy.txt",
++            "public/logo.png",
++            "tools/build.sh",
++            "tools/deploy.sh",
++            "tools/setup.cmd",
++            "vendor/ui",
++        ];
++        assert_eq!(listed, Ok(wanted.map(str::to_owned).to_vec()));
++        let marked = setup.range(BEFORE_THE_LAST_COMMIT);
++        for path in changed_since_marked {
++            assert!(
++                marked.entries().iter().any(|entry| entry.path == path),
++                "{path}"
++            );
++        }
++        for path in never_marked {
++            assert!(
++                marked.entries().iter().all(|entry| entry.path != path),
++                "{path}"
++            );
++        }
++    }
++
++    #[test]
++    fn every_file_reviewed_lists_nothing() {
++        let setup = Setup::new();
++        setup.mark(MERGE_REQUEST_12, |_| true);
++
++        assert_eq!(setup.listed(IID), Ok(Vec::new()));
++    }
++
++    #[test]
++    fn a_window_showing_the_merge_request_does_not_stop_it() {
++        let setup = Setup::new();
++        setup.mark(MERGE_REQUEST_12, |path| path.starts_with("src/"));
++        let before = setup.listed(IID);
++
++        let range_dir = range_folder(&app_folder(setup.data.path()));
++        let _window = PairLock::take(&range_dir, &setup.resolved(MERGE_REQUEST_12)).unwrap();
++
++        assert_eq!(setup.listed(IID), before);
++        assert_ne!(before, Ok(setup.all_paths()));
++    }
++
++    #[test]
++    fn the_marks_are_read_never_written() {
++        let setup = Setup::new();
++        setup.listed(IID).unwrap();
++        assert!(!setup.reviewed_dir().exists());
++
++        setup.mark(MERGE_REQUEST_12, |path| path.starts_with("docs/"));
++        let before = files_under(&setup.reviewed_dir());
++        setup.listed(IID).unwrap();
++
++        assert!(!before.is_empty());
++        assert_eq!(files_under(&setup.reviewed_dir()), before);
++    }
++
++    #[test]
++    fn an_unknown_merge_request_is_refused_in_one_line() {
++        let setup = Setup::new();
++
++        let refused = setup.listed(MergeRequestIid(99));
++
++        let line = "!99 is not an open merge request of this repository's GitLab project.";
++        assert_eq!(refused, Err(line.to_owned()));
++    }
++
++    #[test]
++    fn a_merged_merge_request_is_refused() {
++        let setup = Setup::new();
++
++        let refused = setup.listed(MergeRequestIid(15));
++
++        let line = "!15 is not an open merge request of this repository's GitLab project.";
++        assert_eq!(refused, Err(line.to_owned()));
++    }
++
++    #[test]
++    fn a_broken_marks_file_is_refused_by_name() {
++        let setup = Setup::new();
++        setup.mark(MERGE_REQUEST_12, |_| true);
++        let marks = files_under(&setup.reviewed_dir())
++            .into_keys()
++            .find(|path| path.ends_with("reviewed.json"))
++            .unwrap();
++        std::fs::write(&marks, "{").unwrap();
++
++        let refused = setup.listed(IID).unwrap_err();
++
++        let named = format!("the reviewed marks {} cannot be read: ", marks.display());
++        assert!(refused.starts_with(&named), "{refused}");
++        assert!(!refused.contains('\n'), "{refused}");
++    }
++
++    #[test]
++    fn without_glab_the_refusal_names_glab() {
++        let setup = Setup::new();
++
++        let refused = unreviewed(&setup.gitlab.root(), None, IID, &setup.reviewed_dir());
++
++        assert_eq!(
++            refused,
++            Err("glab is not installed (not found on PATH)".to_owned())
+         );
+     }
+-    for path in never_marked {
+-        assert!(
+-            marked.entries().iter().all(|entry| entry.path != path),
+-            "{path}"
+-        );
+-    }
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn every_file_reviewed_lists_nothing() {
+-    let setup = Setup::new();
+-    setup.mark(MERGE_REQUEST_12, |_| true);
+-
+-    assert_eq!(setup.listed(IID), Ok(Vec::new()));
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn a_window_showing_the_merge_request_does_not_stop_it() {
+-    let setup = Setup::new();
+-    setup.mark(MERGE_REQUEST_12, |path| path.starts_with("src/"));
+-    let before = setup.listed(IID);
+-
+-    let range_dir = range_folder(&app_folder(setup.data.path()));
+-    let _window = PairLock::take(&range_dir, &setup.resolved(MERGE_REQUEST_12)).unwrap();
+-
+-    assert_eq!(setup.listed(IID), before);
+-    assert_ne!(before, Ok(setup.all_paths()));
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn the_marks_are_read_never_written() {
+-    let setup = Setup::new();
+-    setup.listed(IID).unwrap();
+-    assert!(!setup.reviewed_dir().exists());
+-
+-    setup.mark(MERGE_REQUEST_12, |path| path.starts_with("docs/"));
+-    let before = files_under(&setup.reviewed_dir());
+-    setup.listed(IID).unwrap();
+-
+-    assert!(!before.is_empty());
+-    assert_eq!(files_under(&setup.reviewed_dir()), before);
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn an_unknown_merge_request_is_refused_in_one_line() {
+-    let setup = Setup::new();
+-
+-    let refused = setup.listed(MergeRequestIid(99));
+-
+-    let line = "!99 is not an open merge request of this repository's GitLab project.";
+-    assert_eq!(refused, Err(line.to_owned()));
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn a_merged_merge_request_is_refused() {
+-    let setup = Setup::new();
+-
+-    let refused = setup.listed(MergeRequestIid(15));
+-
+-    let line = "!15 is not an open merge request of this repository's GitLab project.";
+-    assert_eq!(refused, Err(line.to_owned()));
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn a_broken_marks_file_is_refused_by_name() {
+-    let setup = Setup::new();
+-    setup.mark(MERGE_REQUEST_12, |_| true);
+-    let marks = files_under(&setup.reviewed_dir())
+-        .into_keys()
+-        .find(|path| path.ends_with("reviewed.json"))
+-        .unwrap();
+-    std::fs::write(&marks, "{").unwrap();
+-
+-    let refused = setup.listed(IID).unwrap_err();
+-
+-    let named = format!("the reviewed marks {} cannot be read: ", marks.display());
+-    assert!(refused.starts_with(&named), "{refused}");
+-    assert!(!refused.contains('\n'), "{refused}");
+-}
+-
+-#[cfg(unix)]
+-#[test]
+-fn without_glab_the_refusal_names_glab() {
+-    let setup = Setup::new();
+-
+-    let refused = unreviewed(&setup.gitlab.root(), None, IID, &setup.reviewed_dir());
+-
+-    assert_eq!(
+-        refused,
+-        Err("glab is not installed (not found on PATH)".to_owned())
+-    );
+ }
+ 
+ #[test]
+diff --git a/src-tauri/tests/cli.rs b/src-tauri/tests/cli.rs
+index 51c58fa..9acfa88 100644
+--- a/src-tauri/tests/cli.rs
++++ b/src-tauri/tests/cli.rs
+@@ -181,7 +181,8 @@ mod unreviewed {
+                     in_this_repository("tests/glab/merge-requests"),
+                 )
+                 .env_remove("YAMT_FAKE_GLAB_LOG")
+-                .env_remove("YAMT_FAKE_GLAB_STATE");
++                .env_remove("YAMT_FAKE_GLAB_STATE")
++                .env("NO_COLOR", "1");
+             command
+         }
+     }

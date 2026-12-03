@@ -181,7 +181,8 @@ mod unreviewed {
                     in_this_repository("tests/glab/merge-requests"),
                 )
                 .env_remove("YAMT_FAKE_GLAB_LOG")
-                .env_remove("YAMT_FAKE_GLAB_STATE");
+                .env_remove("YAMT_FAKE_GLAB_STATE")
+                .env("NO_COLOR", "1");
             command
         }
     }
