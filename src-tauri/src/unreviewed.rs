@@ -55,15 +55,13 @@ fn write_paths(out: &mut impl Write, paths: &[String]) -> io::Result<()> {
 /// A reader that stopped reading (`yamt … | head -1`) got what it wanted: exit 0 without a word.
 fn ending_after_writing(written: io::Result<()>) -> Ending {
     match written {
-        Ok(()) => Ending {
+        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
+            Ending::failure(format!("cannot write the paths: {error}"))
+        }
+        Ok(()) | Err(_) => Ending {
             exit: Exit::Success,
             message: None,
         },
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ending {
-            exit: Exit::Success,
-            message: None,
-        },
-        Err(error) => Ending::failure(format!("cannot write the paths: {error}")),
     }
 }
 

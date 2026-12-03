@@ -82,13 +82,27 @@ mod unreviewed {
     use std::process::{Command, Output};
 
     use yamt_conflict_repo::TempDir;
-    use yamt_range::{RangeSpec, Resolved};
+    use yamt_range::{PairLock, RangeSpec, Resolved};
     use yamt_reviewed::{ReviewOf, ReviewedStore};
 
     /// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
     const MERGE_REQUEST_12: &str =
         "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
     const MARKED: [&str; 2] = ["src/board/board.ts", "docs/keys.md"];
+    /// What `--unreviewed` prints for !12 with `MARKED` marked.
+    const UNMARKED_LINES: &str = concat!(
+        "config\n",
+        "data/big.txt\n",
+        "docs/current.md\n",
+        "docs/legacy.txt\n",
+        "public/logo.png\n",
+        "src/api/mockBoards.ts\n",
+        "src/board/reminders.ts\n",
+        "tools/build.sh\n",
+        "tools/deploy.sh\n",
+        "tools/setup.cmd\n",
+        "vendor/ui\n",
+    );
 
     fn in_this_repository(relative: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -125,13 +139,14 @@ mod unreviewed {
             self.home.path().join("data")
         }
 
+        fn resolved(&self) -> Resolved {
+            let spec = RangeSpec::parse(MERGE_REQUEST_12).unwrap();
+            Resolved::resolve(&self.root(), &spec).unwrap()
+        }
+
         /// Marks `MARKED` Reviewed in !12's changes, as its window keeps them.
         fn mark(&self) {
-            let spec = RangeSpec::parse(MERGE_REQUEST_12).unwrap();
-            let range = Resolved::resolve(&self.root(), &spec)
-                .unwrap()
-                .list()
-                .unwrap();
+            let range = self.resolved().list().unwrap();
             let review = ReviewOf::MergeRequest {
                 project: "taskboard/taskboard".to_owned(),
                 iid: 12,
@@ -196,22 +211,25 @@ mod unreviewed {
 
             assert_eq!(output.status.code(), Some(0), "{output:?}");
             assert_eq!(String::from_utf8_lossy(&output.stderr), "");
-            let wanted = [
-                "config\n",
-                "data/big.txt\n",
-                "docs/current.md\n",
-                "docs/legacy.txt\n",
-                "public/logo.png\n",
-                "src/api/mockBoards.ts\n",
-                "src/board/reminders.ts\n",
-                "tools/build.sh\n",
-                "tools/deploy.sh\n",
-                "tools/setup.cmd\n",
-                "vendor/ui\n",
-            ]
-            .concat();
-            assert_eq!(String::from_utf8_lossy(&output.stdout), wanted, "{args:?}");
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                UNMARKED_LINES,
+                "{args:?}"
+            );
         }
+    }
+
+    #[test]
+    fn unreviewed_prints_the_same_while_a_window_shows_the_merge_request() {
+        let setup = Setup::new();
+        setup.mark();
+        let range_dir = setup.data_dir().join("yamt").join("range");
+        let _window = PairLock::take(&range_dir, &setup.resolved()).unwrap();
+
+        let output = setup.yamt(&["--mr=12", "--unreviewed"]);
+
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout), UNMARKED_LINES);
     }
 
     #[test]

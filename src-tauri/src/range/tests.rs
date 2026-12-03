@@ -28,8 +28,8 @@ impl RangeWindow {
     pub(crate) fn with_marks_copied(self) -> (TempDir, TempDir) {
         let data = TempDir::new().unwrap();
         copy_tree(
-            &app_folder(self.data.path()).join(REVIEWED_FOLDER),
-            &app_folder(data.path()).join(REVIEWED_FOLDER),
+            &reviewed_folder(&app_folder(self.data.path())),
+            &reviewed_folder(&app_folder(data.path())),
         );
         (self.repo, data)
     }
@@ -159,7 +159,7 @@ fn a_broken_threads_file_is_refused_before_the_range_state_and_left_unchanged() 
 
 /// The one review's `reviewed.json` under `<data>/yamt/reviewed/<repo key>/`.
 fn reviewed_file(data: &Path) -> PathBuf {
-    let reviewed_dir = app_folder(data).join(REVIEWED_FOLDER);
+    let reviewed_dir = reviewed_folder(&app_folder(data));
     only_entry(&only_entry(&reviewed_dir)).join(REVIEWED_FILE)
 }
 
@@ -437,11 +437,8 @@ mod merge_request_window {
     use yamt_merge_requests::MergeRequestIid;
 
     use super::*;
-    use crate::merge_request_lookup::tests::FakeGitLab;
+    use crate::fake_gitlab::{FakeGitLab, MERGE_REQUEST_12};
 
-    /// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
-    const MERGE_REQUEST_12: &str =
-        "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
     const IID: MergeRequestIid = MergeRequestIid(12);
 
     #[test]

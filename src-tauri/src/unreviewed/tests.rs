@@ -6,15 +6,13 @@ use yamt_range::{PairLock, Range, RangeSpec, Resolved};
 use yamt_reviewed::ReviewedStore;
 
 use super::*;
-use crate::merge_request_lookup::tests::FakeGitLab;
+use crate::fake_gitlab::{FakeGitLab, MERGE_REQUEST_12};
 use crate::range::range_folder;
 use crate::window::app_folder;
 
-/// !12's changes in `scripts/range-repo.sh`'s repository: the merge base to `feature`.
-const MERGE_REQUEST_12: &str =
-    "531ea52dfb892e20206010fb6cd6161d9c88964a..9c1ba3fc606a3776061d23006b83e2af2a357112";
-/// !12 before its last push: `feature`'s first commit.
-const BEFORE_THE_PUSH: &str = "531ea52dfb892e20206010fb6cd6161d9c88964a..feature~1";
+/// A range holding `config`, `docs/current.md`, `docs/legacy.txt`, `tools/*` and `vendor/ui` as `feature`'s first
+/// commit left them, before !12's last commit (9c1ba3f) changes them.
+const BEFORE_THE_LAST_COMMIT: &str = "5f9d381d2306ae5110df08ef1fa0d0cbd04edb3b..feature~1";
 const PROJECT: &str = "taskboard/taskboard";
 const IID: MergeRequestIid = MergeRequestIid(12);
 
@@ -119,11 +117,21 @@ fn the_merge_request_s_files_not_marked_reviewed_are_listed_in_list_order() {
 #[test]
 fn a_file_changed_since_its_mark_is_listed_again() {
     let setup = Setup::new();
-    setup.mark(BEFORE_THE_PUSH, |_| true);
+    setup.mark(BEFORE_THE_LAST_COMMIT, |_| true);
 
     let listed = setup.listed(IID);
 
-    let changed_by_the_push = [
+    let never_marked = ["data/big.txt", "public/logo.png"];
+    let changed_since_marked = [
+        "config",
+        "docs/current.md",
+        "docs/legacy.txt",
+        "tools/build.sh",
+        "tools/deploy.sh",
+        "tools/setup.cmd",
+        "vendor/ui",
+    ];
+    let wanted = [
         "config",
         "data/big.txt",
         "docs/current.md",
@@ -134,7 +142,20 @@ fn a_file_changed_since_its_mark_is_listed_again() {
         "tools/setup.cmd",
         "vendor/ui",
     ];
-    assert_eq!(listed, Ok(changed_by_the_push.map(str::to_owned).to_vec()));
+    assert_eq!(listed, Ok(wanted.map(str::to_owned).to_vec()));
+    let marked = setup.range(BEFORE_THE_LAST_COMMIT);
+    for path in changed_since_marked {
+        assert!(
+            marked.entries().iter().any(|entry| entry.path == path),
+            "{path}"
+        );
+    }
+    for path in never_marked {
+        assert!(
+            marked.entries().iter().all(|entry| entry.path != path),
+            "{path}"
+        );
+    }
 }
 
 #[cfg(unix)]

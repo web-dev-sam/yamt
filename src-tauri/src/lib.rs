@@ -10,6 +10,8 @@ mod args;
 mod clipboard;
 mod commands;
 mod compare;
+#[cfg(test)]
+mod fake_gitlab;
 #[cfg(target_os = "linux")]
 mod font_rendering;
 mod frontend_log;
