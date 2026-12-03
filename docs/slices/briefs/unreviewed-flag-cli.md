@@ -85,6 +85,21 @@ pub(crate) enum Invocation {
 //     --diff=!<iid>     a merge request's changes window
 //     --unreviewed      with --diff=!<iid>: print the paths of its files not marked Reviewed, one per line, in the
 //                       list's order, and open no window
+//
+// Owner's answer 2 (request): `--mr=<iid>` is the quote-free spelling of `--diff=!<iid>`, the same in every rule above.
+// - `--mr=<text>` (with '=') sets the window exactly as `--diff=!<text>` does; the bare `--mr` (StartScreen) is
+//   untouched, and `--mr=<iid> --mr` is `--diff=!<iid> --mr`.
+// - malformed: format!("--mr={rest}: give a merge request number, such as --mr=12") (same number rule as `!`;
+//   `--mr=` empty is malformed too).
+// - `--mr=<iid>` with `--diff`, any `--diff=` or a second `--mr=`: the existing DIFF_TWICE refusal, its text extended
+//   to "give --diff, one --diff=<range> or one merge request (--diff=!<iid> or --mr=<iid>), not more".
+// - the refusals naming `--diff=!<iid>` name both: "--unreviewed goes with --diff=!<iid> or --mr=<iid>",
+//   "--diff=!<iid> and --mr=<iid> find their merge request's marks and name themselves: they take no --review-of,
+//   --mr-title, --mr-source or --mr-target". `--unreviewed` with the bare `--mr` keeps "takes no --mr".
+// - USAGE: after the two quoted lines add
+//        yamt --mr=<iid> [--unreviewed] [--repo <path>]
+//   the paragraph adds "--mr=<iid> is the same without quotes."; the flags list adds
+//     --mr=<iid>        the same as --diff=!<iid>
 
 // src-tauri/src/merge_request_lookup.rs (new): the terminal's `!<iid>` lookup, shared by both modes
 /// The GitLab repository holding `folder`; Err: format!("{} is not in a git repository with a remote on a GitLab server", folder.display())
@@ -163,6 +178,13 @@ reads it at open.rs:106-109]`); README's `merge-requests/` entry names it.
   `a_range_starting_with_a_bang_stays_a_range` (`--diff=!a..b`); `unreviewed_without_a_merge_request_is_refused`
   (alone, with `--diff`, `--diff=a..b`); `unreviewed_refuses_mr_and_ai_by_name`;
   `a_merge_request_number_takes_no_review_of_or_names` (both modes); `usage_names_the_merge_request_modes_quoted`.
+- **Args, `--mr=<iid>`** (`args/tests.rs`): `mr_with_a_number_is_the_merge_request_number_without_quotes` (`--mr=12`
+  and `--mr=12 --unreviewed` parse to the same `Invocation` as `--diff=!12` and `--diff=!12 --unreviewed`, with and
+  without `--repo`; `--mr=12 --mr` = `--diff=!12 --mr`); `a_malformed_mr_number_is_refused` (`--mr=`, `--mr=0`,
+  `--mr=x`, `--mr=!12`); `one_merge_request_or_range_only` (`--mr=12 --mr=13`, `--mr=12 --diff=!12`,
+  `--mr=12 --diff=a..b`, `--mr=12 --diff` → the extended DIFF_TWICE text; existing tests asserting the old text move
+  to the new one). `usage_names_the_merge_request_modes_quoted` also checks the `--mr=<iid>` line. The binary test
+  `unreviewed_prints_the_files_not_marked_reviewed_one_per_line` also runs `--mr=12 --unreviewed`: same stdout.
 - **Lookup** (`merge_request_lookup.rs` tests): `every_open_reply_has_its_terminal_line` (each variant's exact text);
   `a_line_holds_no_newline` (a `failed` message with `\n`); `a_folder_without_a_gitlab_remote_is_named`.
 - **Unreviewed** (`unreviewed/tests.rs`, fake glab on `merge-requests`, `range-repo.sh`, a temp reviewed dir):

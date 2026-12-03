@@ -30,6 +30,13 @@ Follows plan §2 #204 (the ⋮ menu's "Copy unreviewed paths") for the terminal;
 1. `yamt --diff=!<iid>` without `--unreviewed` opens that merge request's changes window, as clicking it on the
    merge-request page does (same lookup, same fetch, same `--review-of` marks and heading; a window already showing it
    answers as the page does). `--ai` and `--mr` keep their meaning there. (Owner: "yes".)
+2. Bash and zsh rewrite an unquoted `!12` (history expansion), so `--diff=!12` needs quotes. yamt also accepts
+   `--mr=<iid>`, which needs none, as the same thing: `yamt --mr=12` ≡ `yamt '--diff=!12'`, and
+   `yamt --mr=12 --unreviewed` ≡ `yamt '--diff=!12' --unreviewed`. A bare `--mr` keeps its meaning (start on the
+   merge-request page). (Owner chose "also `--mr=12`".)
+
+Shown to the owner, no objection: a merged or closed merge request is refused with a reason, as the page refuses it;
+`yamt --diff=!12` keeps the terminal until the window closes, as `yamt --diff=a..b` does.
 
 ## Acceptance
 
