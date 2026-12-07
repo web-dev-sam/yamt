@@ -1,0 +1,185 @@
+diff --git a/crates/merge-core/src/count.rs b/crates/merge-core/src/count.rs
+index e8c9def..bcf5639 100644
+--- a/crates/merge-core/src/count.rs
++++ b/crates/merge-core/src/count.rs
+@@ -15,6 +15,18 @@ pub struct LineCounts {
+     pub conflicting: u32,
+ }
+ 
++impl LineCounts {
++    /// Both counts summed field by field, each sum saturating at `u32::MAX`.
++    #[must_use]
++    pub fn saturating_add(self, other: LineCounts) -> LineCounts {
++        LineCounts {
++            added: self.added.saturating_add(other.added),
++            deleted: self.deleted.saturating_add(other.deleted),
++            conflicting: self.conflicting.saturating_add(other.conflicting),
++        }
++    }
++}
++
+ /// The design's §2.1 table over `chunks`; every sum saturates at `u32::MAX`.
+ #[must_use]
+ pub fn line_counts(chunks: &[Chunk]) -> LineCounts {
+@@ -25,9 +37,11 @@ pub fn line_counts(chunks: &[Chunk]) -> LineCounts {
+             ChunkKind::RemoteOnly => (chunk.remote.len, chunk.base.len, 0),
+             ChunkKind::Conflict => (0, 0, chunk.local.len.saturating_add(chunk.remote.len)),
+         };
+-        counts.added = counts.added.saturating_add(added);
+-        counts.deleted = counts.deleted.saturating_add(deleted);
+-        counts.conflicting = counts.conflicting.saturating_add(conflicting);
++        counts = counts.saturating_add(LineCounts {
++            added,
++            deleted,
++            conflicting,
++        });
+     }
+     counts
+ }
+diff --git a/crates/merge-requests/src/conflict_count.rs b/crates/merge-requests/src/conflict_count.rs
+index 3fbfd28..8eaa136 100644
+--- a/crates/merge-requests/src/conflict_count.rs
++++ b/crates/merge-requests/src/conflict_count.rs
+@@ -135,7 +135,7 @@ fn lines_read(
+         match decode_texts(sides) {
+             Ok([base, local, remote]) => {
+                 let chunks = compute_chunks(&base, &local, &remote, &Options::default());
+-                add(&mut counted.lines, line_counts(&chunks));
++                counted.lines = counted.lines.saturating_add(line_counts(&chunks));
+             }
+             Err(_) => counted.not_text = counted.not_text.saturating_add(1),
+         }
+@@ -172,11 +172,5 @@ fn read_failed(error: &yamt_gitio::Error) -> NotCountedReason {
+     NotCountedReason::GitFailed
+ }
+ 
+-fn add(total: &mut LineCounts, file: LineCounts) {
+-    total.added = total.added.saturating_add(file.added);
+-    total.deleted = total.deleted.saturating_add(file.deleted);
+-    total.conflicting = total.conflicting.saturating_add(file.conflicting);
+-}
+-
+ #[cfg(test)]
+ mod tests;
+diff --git a/crates/merge-requests/src/row.rs b/crates/merge-requests/src/row.rs
+index ca5456c..72d1774 100644
+--- a/crates/merge-requests/src/row.rs
++++ b/crates/merge-requests/src/row.rs
+@@ -137,13 +137,13 @@ pub enum NotCountedReason {
+     TooSlow,
+ }
+ 
+-/// A row's readiness once yamt merged GitLab's two commits itself; sent only when it differs from GitLab's answer.
++/// A row the local check changed, or a GitLab conflict it could not count, with why.
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+ #[serde(rename_all = "camelCase")]
+ pub struct CheckedRow {
+     /// The row's merge request.
+     pub iid: MergeRequestIid,
+-    /// Its readiness after the local merge.
++    /// Its readiness by the local merge, or GitLab's conflict with why it has no count.
+     pub readiness: Readiness,
+ }
+ 
+diff --git a/crates/merge-requests/tests/local_conflicts.rs b/crates/merge-requests/tests/local_conflicts.rs
+index 1ff862d..f3821cb 100644
+--- a/crates/merge-requests/tests/local_conflicts.rs
++++ b/crates/merge-requests/tests/local_conflicts.rs
+@@ -260,6 +260,20 @@ fn the_check_leaves_refs_status_head_and_fetch_head_byte_identical() {
+     assert!(!before.3, "FETCH_HEAD before the first load");
+ }
+ 
++/// Each GitLab conflict the check sends as `why` when it stops before merging, !49's `CommitsUnknown` kept.
++fn stopped_rows(why: NotCountedReason) -> [CheckedRow; 4] {
++    let stopped = conflicts(&[], not_counted(why));
++    [
++        checked(40, stopped.clone()),
++        checked(41, stopped.clone()),
++        checked(44, stopped),
++        checked(
++            49,
++            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
++        ),
++    ]
++}
++
+ #[test]
+ fn an_unreachable_remote_keeps_every_gitlab_answer_and_sends_each_gitlab_conflict_with_why() {
+     let setup = Setup::new();
+@@ -268,17 +282,7 @@ fn an_unreachable_remote_keeps_every_gitlab_answer_and_sends_each_gitlab_conflic
+ 
+     let (rows, summary) = setup.load_with(&mut MergedPairs::default(), move_bare_away);
+ 
+-    let unreachable = conflicts(&[], not_counted(NotCountedReason::RemoteUnreachable));
+-    let expected = [
+-        checked(40, unreachable.clone()),
+-        checked(41, unreachable.clone()),
+-        checked(44, unreachable),
+-        checked(
+-            49,
+-            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
+-        ),
+-    ];
+-    assert_eq!(rows, expected);
++    assert_eq!(rows, stopped_rows(NotCountedReason::RemoteUnreachable));
+     assert_eq!((summary.merges, summary.kept), (0, 10));
+     let problem = summary.problem.unwrap();
+     let ls_remote_line = format!(
+@@ -306,6 +310,45 @@ fn a_failed_fetch_keeps_only_the_rows_that_needed_it() {
+     assert!(problem.starts_with("fetch: "), "{problem}");
+ }
+ 
++#[test]
++fn a_checkout_without_the_projects_remote_sends_each_gitlab_conflict_as_no_remote() {
++    let setup = Setup::new();
++    let other_project = "https://gitlab.example/taskboard/other.git";
++    git_ok(
++        &setup.root(),
++        &["remote", "set-url", "origin", other_project],
++    )
++    .unwrap();
++
++    let (rows, summary) = setup.load(&mut MergedPairs::default());
++
++    assert_eq!(rows, stopped_rows(NotCountedReason::NoRemote));
++    assert_eq!((summary.merges, summary.kept), (0, 10));
++    let problem = "no remote of the repository names the project taskboard/taskboard";
++    assert_eq!(summary.problem.as_deref(), Some(problem));
++}
++
++#[test]
++fn git_failing_to_tell_which_commits_are_local_sends_each_paired_gitlab_conflict_as_git_failed() {
++    let setup = Setup::new();
++    // `cat-file` reads git's core config and dies on a bad `core.compression`; `ls-remote` does not read it
++    // (git-config(1) "core.compression", git 2.56).
++    let break_cat_file = || {
++        let config = ["config", "core.compression", "not-a-level"];
++        git_ok(&setup.root(), &config).unwrap();
++    };
++
++    let (rows, summary) = setup.load_with(&mut MergedPairs::default(), break_cat_file);
++
++    let head_moved = conflicts(&[], not_counted(NotCountedReason::HeadMoved));
++    let stopped = stopped_rows(NotCountedReason::GitFailed);
++    assert_eq!(rows, with_row(stopped.to_vec(), 44, &head_moved));
++    let counts = (summary.merges, summary.fetched_refs, summary.moving);
++    assert_eq!(counts, (0, 0, 1));
++    let problem = summary.problem.unwrap();
++    assert!(problem.contains("cat-file"), "{problem}");
++}
++
+ /// What the merge window Resolve opens shows for merge request `iid`, `branch` into `target`, in a fresh copy of the
+ /// scenario: its lines summed over each text file's chunks, its paths, and its files that are not text.
+ fn window_count(iid: u32, branch: &str, target: &str) -> (LineCounts, Vec<String>, u32) {
+@@ -333,10 +376,7 @@ fn window_lines(root: &Path) -> (LineCounts, Vec<String>, u32) {
+         }
+         let loaded = session.load(&file.path).unwrap();
+         let chunks: Vec<_> = loaded.chunks.into_iter().map(|merge| merge.chunk).collect();
+-        let file_lines = line_counts(&chunks);
+-        lines.added += file_lines.added;
+-        lines.deleted += file_lines.deleted;
+-        lines.conflicting += file_lines.conflicting;
++        lines = lines.saturating_add(line_counts(&chunks));
+     }
+     let paths = files.into_iter().map(|file| file.path).collect();
+     (lines, paths, not_text)

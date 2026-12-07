@@ -210,11 +210,11 @@ export type ChangeSize = {
 	files: number,
 };
 
-/**  A row's readiness once yamt merged GitLab's two commits itself; sent only when it differs from GitLab's answer. */
+/**  A row the local check changed, or a GitLab conflict it could not count, with why. */
 export type CheckedRow = {
 	/**  The row's merge request. */
 	iid: MergeRequestIid,
-	/**  Its readiness after the local merge. */
+	/**  Its readiness by the local merge, or GitLab's conflict with why it has no count. */
 	readiness: Readiness,
 };
 

@@ -137,13 +137,13 @@ pub enum NotCountedReason {
     TooSlow,
 }
 
-/// A row's readiness once yamt merged GitLab's two commits itself; sent only when it differs from GitLab's answer.
+/// A row the local check changed, or a GitLab conflict it could not count, with why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CheckedRow {
     /// The row's merge request.
     pub iid: MergeRequestIid,
-    /// Its readiness after the local merge.
+    /// Its readiness by the local merge, or GitLab's conflict with why it has no count.
     pub readiness: Readiness,
 }
 

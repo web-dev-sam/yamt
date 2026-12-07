@@ -15,6 +15,18 @@ pub struct LineCounts {
     pub conflicting: u32,
 }
 
+impl LineCounts {
+    /// Both counts summed field by field, each sum saturating at `u32::MAX`.
+    #[must_use]
+    pub fn saturating_add(self, other: LineCounts) -> LineCounts {
+        LineCounts {
+            added: self.added.saturating_add(other.added),
+            deleted: self.deleted.saturating_add(other.deleted),
+            conflicting: self.conflicting.saturating_add(other.conflicting),
+        }
+    }
+}
+
 /// The design's §2.1 table over `chunks`; every sum saturates at `u32::MAX`.
 #[must_use]
 pub fn line_counts(chunks: &[Chunk]) -> LineCounts {
@@ -25,9 +37,11 @@ pub fn line_counts(chunks: &[Chunk]) -> LineCounts {
             ChunkKind::RemoteOnly => (chunk.remote.len, chunk.base.len, 0),
             ChunkKind::Conflict => (0, 0, chunk.local.len.saturating_add(chunk.remote.len)),
         };
-        counts.added = counts.added.saturating_add(added);
-        counts.deleted = counts.deleted.saturating_add(deleted);
-        counts.conflicting = counts.conflicting.saturating_add(conflicting);
+        counts = counts.saturating_add(LineCounts {
+            added,
+            deleted,
+            conflicting,
+        });
     }
     counts
 }

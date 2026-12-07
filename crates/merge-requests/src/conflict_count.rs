@@ -135,7 +135,7 @@ fn lines_read(
         match decode_texts(sides) {
             Ok([base, local, remote]) => {
                 let chunks = compute_chunks(&base, &local, &remote, &Options::default());
-                add(&mut counted.lines, line_counts(&chunks));
+                counted.lines = counted.lines.saturating_add(line_counts(&chunks));
             }
             Err(_) => counted.not_text = counted.not_text.saturating_add(1),
         }
@@ -170,12 +170,6 @@ fn blob_sizes(
 fn read_failed(error: &yamt_gitio::Error) -> NotCountedReason {
     tracing::debug!(%error, "the conflict count could not read the merge's stages");
     NotCountedReason::GitFailed
-}
-
-fn add(total: &mut LineCounts, file: LineCounts) {
-    total.added = total.added.saturating_add(file.added);
-    total.deleted = total.deleted.saturating_add(file.deleted);
-    total.conflicting = total.conflicting.saturating_add(file.conflicting);
 }
 
 #[cfg(test)]

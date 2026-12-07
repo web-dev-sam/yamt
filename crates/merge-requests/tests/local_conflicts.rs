@@ -260,6 +260,20 @@ fn the_check_leaves_refs_status_head_and_fetch_head_byte_identical() {
     assert!(!before.3, "FETCH_HEAD before the first load");
 }
 
+/// Each GitLab conflict the check sends as `why` when it stops before merging, !49's `CommitsUnknown` kept.
+fn stopped_rows(why: NotCountedReason) -> [CheckedRow; 4] {
+    let stopped = conflicts(&[], not_counted(why));
+    [
+        checked(40, stopped.clone()),
+        checked(41, stopped.clone()),
+        checked(44, stopped),
+        checked(
+            49,
+            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
+        ),
+    ]
+}
+
 #[test]
 fn an_unreachable_remote_keeps_every_gitlab_answer_and_sends_each_gitlab_conflict_with_why() {
     let setup = Setup::new();
@@ -268,17 +282,7 @@ fn an_unreachable_remote_keeps_every_gitlab_answer_and_sends_each_gitlab_conflic
 
     let (rows, summary) = setup.load_with(&mut MergedPairs::default(), move_bare_away);
 
-    let unreachable = conflicts(&[], not_counted(NotCountedReason::RemoteUnreachable));
-    let expected = [
-        checked(40, unreachable.clone()),
-        checked(41, unreachable.clone()),
-        checked(44, unreachable),
-        checked(
-            49,
-            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
-        ),
-    ];
-    assert_eq!(rows, expected);
+    assert_eq!(rows, stopped_rows(NotCountedReason::RemoteUnreachable));
     assert_eq!((summary.merges, summary.kept), (0, 10));
     let problem = summary.problem.unwrap();
     let ls_remote_line = format!(
@@ -304,6 +308,45 @@ fn a_failed_fetch_keeps_only_the_rows_that_needed_it() {
     assert_eq!((summary.merges, summary.kept), (4, 3));
     let problem = summary.problem.unwrap();
     assert!(problem.starts_with("fetch: "), "{problem}");
+}
+
+#[test]
+fn a_checkout_without_the_projects_remote_sends_each_gitlab_conflict_as_no_remote() {
+    let setup = Setup::new();
+    let other_project = "https://gitlab.example/taskboard/other.git";
+    git_ok(
+        &setup.root(),
+        &["remote", "set-url", "origin", other_project],
+    )
+    .unwrap();
+
+    let (rows, summary) = setup.load(&mut MergedPairs::default());
+
+    assert_eq!(rows, stopped_rows(NotCountedReason::NoRemote));
+    assert_eq!((summary.merges, summary.kept), (0, 10));
+    let problem = "no remote of the repository names the project taskboard/taskboard";
+    assert_eq!(summary.problem.as_deref(), Some(problem));
+}
+
+#[test]
+fn git_failing_to_tell_which_commits_are_local_sends_each_paired_gitlab_conflict_as_git_failed() {
+    let setup = Setup::new();
+    // `cat-file` reads git's core config and dies on a bad `core.compression`; `ls-remote` does not read it
+    // (git-config(1) "core.compression", git 2.56).
+    let break_cat_file = || {
+        let config = ["config", "core.compression", "not-a-level"];
+        git_ok(&setup.root(), &config).unwrap();
+    };
+
+    let (rows, summary) = setup.load_with(&mut MergedPairs::default(), break_cat_file);
+
+    let head_moved = conflicts(&[], not_counted(NotCountedReason::HeadMoved));
+    let stopped = stopped_rows(NotCountedReason::GitFailed);
+    assert_eq!(rows, with_row(stopped.to_vec(), 44, &head_moved));
+    let counts = (summary.merges, summary.fetched_refs, summary.moving);
+    assert_eq!(counts, (0, 0, 1));
+    let problem = summary.problem.unwrap();
+    assert!(problem.contains("cat-file"), "{problem}");
 }
 
 /// What the merge window Resolve opens shows for merge request `iid`, `branch` into `target`, in a fresh copy of the
@@ -333,10 +376,7 @@ fn window_lines(root: &Path) -> (LineCounts, Vec<String>, u32) {
         }
         let loaded = session.load(&file.path).unwrap();
         let chunks: Vec<_> = loaded.chunks.into_iter().map(|merge| merge.chunk).collect();
-        let file_lines = line_counts(&chunks);
-        lines.added += file_lines.added;
-        lines.deleted += file_lines.deleted;
-        lines.conflicting += file_lines.conflicting;
+        lines = lines.saturating_add(line_counts(&chunks));
     }
     let paths = files.into_iter().map(|file| file.path).collect();
     (lines, paths, not_text)
