@@ -6,6 +6,17 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Release 0.7.7 (session 63, owner: "release patch and tell me how to push the tag")
+
+0.7.7 = 0.7.6 plus the conflict icon's hover counts, Clear filters emptying the search, the merge-request page's
+toasts (success 2 s, error 5 s) and serde_json 1.0.157. The owner pushes `main`, waits for green ci, then tags.
+
+| row | slice                                                                                            | owner        | status  | evidence                            |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------- | ----------------------------------- |
+| 1   | release commit 0.7.7: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `e78c6bf1` (`readmer check` exit 0) |
+| 2   | final run 0.7.7 before tagging (`briefs/release-0.7.7-verify.md`)                                | verifier     | running | `Release077Verify`                  |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.7`, publish                                    | human        | todo    |                                     |
+
 ## Merge-request list fixes (session 63; owner: "clear filters should clear the search input", row messages as dismissable toasts, conflict numbers on hover)
 
 Request `docs/slices/request-mr-list-fixes.md` (parts A–C, acceptance, non-goals); proposed plan #207 (A, B), #208
