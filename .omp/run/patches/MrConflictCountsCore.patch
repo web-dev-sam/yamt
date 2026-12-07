@@ -1,0 +1,500 @@
+diff --git a/crates/merge-core/AGENTS.md b/crates/merge-core/AGENTS.md
+index 24c31a4..e4f3fe9 100644
+--- a/crates/merge-core/AGENTS.md
++++ b/crates/merge-core/AGENTS.md
+@@ -1,3 +1,5 @@
+ Owner skill: `skill://rust-conventions`. Pure diff3 chunk model: no I/O, no git, no serde_json, no tauri (clippy `disallowed_*`, `just arch-check`). Public API documented with `///` one-liners (`missing_docs`); tests: unit in-file, invariants via proptest, goldens via insta in `crates/cli`.
+ 
+ `compare(left, right)` is the 2-way diff behind `yamt --diff` (plan §2 #95): `compute_chunks(left, left, right)` with `COMPARE_GAP` 0 for the lines, `side_word_changes` in both directions for the word marks, line spaces `LeftLine`/`RightLine`; no second diff rule.
++
++`decode_texts` (`text.rs`) is the one rule for whether three sides are shown as text (risk RK6): the merge window's, through session, and the conflict count's. `line_counts` (`count.rs`) is the count of the merge-request list's conflict hover: a file's chunks counted as the merge window shows them.
+diff --git a/crates/merge-core/src/count.rs b/crates/merge-core/src/count.rs
+new file mode 100644
+index 0000000..e8c9def
+--- /dev/null
++++ b/crates/merge-core/src/count.rs
+@@ -0,0 +1,113 @@
++use serde::Serialize;
++use specta::Type;
++
++use crate::chunk::{Chunk, ChunkKind};
++
++/// One file's lines as the merge window shows its chunks: a change's lines added and deleted, a conflict's lines.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Type)]
++#[serde(rename_all = "camelCase")]
++pub struct LineCounts {
++    /// Lines a non-conflict chunk brings: its changed side's lines (`BothSame`: once).
++    pub added: u32,
++    /// Lines a non-conflict chunk replaces: its base lines.
++    pub deleted: u32,
++    /// Lines inside conflict chunks, both versions together: local plus remote.
++    pub conflicting: u32,
++}
++
++/// The design's §2.1 table over `chunks`; every sum saturates at `u32::MAX`.
++#[must_use]
++pub fn line_counts(chunks: &[Chunk]) -> LineCounts {
++    let mut counts = LineCounts::default();
++    for chunk in chunks {
++        let (added, deleted, conflicting) = match chunk.kind {
++            ChunkKind::LocalOnly | ChunkKind::BothSame => (chunk.local.len, chunk.base.len, 0),
++            ChunkKind::RemoteOnly => (chunk.remote.len, chunk.base.len, 0),
++            ChunkKind::Conflict => (0, 0, chunk.local.len.saturating_add(chunk.remote.len)),
++        };
++        counts.added = counts.added.saturating_add(added);
++        counts.deleted = counts.deleted.saturating_add(deleted);
++        counts.conflicting = counts.conflicting.saturating_add(conflicting);
++    }
++    counts
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::chunk::ChunkId;
++    use crate::line::{BaseLine, LineRange, LocalLine, RemoteLine};
++
++    fn chunk(kind: ChunkKind, base: u32, local: u32, remote: u32) -> Chunk {
++        Chunk {
++            id: ChunkId(0),
++            kind,
++            base: LineRange {
++                start: BaseLine(0),
++                len: base,
++            },
++            local: LineRange {
++                start: LocalLine(0),
++                len: local,
++            },
++            remote: LineRange {
++                start: RemoteLine(0),
++                len: remote,
++            },
++        }
++    }
++
++    fn counts(added: u32, deleted: u32, conflicting: u32) -> LineCounts {
++        LineCounts {
++            added,
++            deleted,
++            conflicting,
++        }
++    }
++
++    #[test]
++    fn a_local_change_adds_its_local_lines_and_deletes_its_base_lines() {
++        let chunks = [chunk(ChunkKind::LocalOnly, 2, 3, 5)];
++        assert_eq!(line_counts(&chunks), counts(3, 2, 0));
++    }
++
++    #[test]
++    fn a_remote_change_adds_its_remote_lines_and_deletes_its_base_lines() {
++        let chunks = [chunk(ChunkKind::RemoteOnly, 2, 3, 5)];
++        assert_eq!(line_counts(&chunks), counts(5, 2, 0));
++    }
++
++    #[test]
++    fn a_change_both_sides_made_counts_its_lines_once() {
++        let chunks = [chunk(ChunkKind::BothSame, 2, 4, 4)];
++        assert_eq!(line_counts(&chunks), counts(4, 2, 0));
++    }
++
++    #[test]
++    fn a_conflict_counts_both_versions_and_no_change() {
++        let chunks = [chunk(ChunkKind::Conflict, 2, 3, 5)];
++        assert_eq!(line_counts(&chunks), counts(0, 0, 8));
++    }
++
++    #[test]
++    fn counts_sum_over_every_chunk() {
++        let chunks = [
++            chunk(ChunkKind::LocalOnly, 1, 2, 1),
++            chunk(ChunkKind::Conflict, 1, 1, 2),
++            chunk(ChunkKind::RemoteOnly, 3, 1, 4),
++            chunk(ChunkKind::Conflict, 0, 2, 2),
++        ];
++        assert_eq!(line_counts(&chunks), counts(6, 4, 7));
++    }
++
++    #[test]
++    fn every_sum_saturates_at_the_largest_count() {
++        let chunks = [
++            chunk(ChunkKind::LocalOnly, u32::MAX, u32::MAX, 0),
++            chunk(ChunkKind::BothSame, 1, 1, 1),
++            chunk(ChunkKind::Conflict, 0, u32::MAX, 1),
++            chunk(ChunkKind::Conflict, 0, 1, 0),
++        ];
++        assert_eq!(line_counts(&chunks), counts(u32::MAX, u32::MAX, u32::MAX));
++    }
++}
+diff --git a/crates/merge-core/src/lib.rs b/crates/merge-core/src/lib.rs
+index dc5cc33..8ae5f56 100644
+--- a/crates/merge-core/src/lib.rs
++++ b/crates/merge-core/src/lib.rs
+@@ -6,9 +6,11 @@ mod apply;
+ mod chunk;
+ mod compare;
+ mod compute;
++mod count;
+ mod line;
+ mod line_map;
+ mod line_pairs;
++mod text;
+ mod token;
+ mod word;
+ 
+@@ -16,10 +18,12 @@ pub use apply::apply_non_conflicting;
+ pub use chunk::{Chunk, ChunkId, ChunkKind};
+ pub use compare::{Difference, DifferenceWords, LineChange, compare, line_changes};
+ pub use compute::{DEFAULT_GAP, Options, compute_chunks};
++pub use count::{LineCounts, line_counts};
+ pub use line::{
+     BaseLine, InlinePoint, InlineRange, LeftLine, LineRange, LocalLine, RemoteLine, RightLine,
+ };
+ pub use line_map::{LineMap, line_map};
++pub use text::{WhyNotText, decode_texts, is_binary};
+ pub use word::{Removal, SideWordChanges, WordChanges, word_changes};
+ 
+ /// The most bytes a text may hold to be shown: larger files are answered "too large", never diffed.
+diff --git a/crates/merge-core/src/text.rs b/crates/merge-core/src/text.rs
+new file mode 100644
+index 0000000..c2b48e8
+--- /dev/null
++++ b/crates/merge-core/src/text.rs
+@@ -0,0 +1,98 @@
++use crate::MAX_TEXT_BYTES;
++
++const BINARY_PROBE_LEN: usize = 8000;
++
++/// Why bytes are not shown as text (risk RK6): the merge window's rule, which the conflict count shares.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum WhyNotText {
++    /// A side holds a NUL within the bytes git probes.
++    Binary,
++    /// A side is over `MAX_TEXT_BYTES`.
++    TooLarge,
++    /// A side is not UTF-8.
++    NonUtf8,
++}
++
++/// git's binary heuristic: a NUL within the first 8000 bytes (xdiff-interface.c `FIRST_FEW_BYTES`).
++#[must_use]
++pub fn is_binary(bytes: &[u8]) -> bool {
++    let probe = bytes.get(..BINARY_PROBE_LEN).unwrap_or(bytes);
++    probe.contains(&b'\0')
++}
++
++/// Three sides as texts: `Binary` when any side is, else `TooLarge` when any is over `MAX_TEXT_BYTES`, else
++/// `NonUtf8` when any is not UTF-8. The order of the sides is kept.
++pub fn decode_texts(sides: [Vec<u8>; 3]) -> Result<[String; 3], WhyNotText> {
++    if sides.iter().any(|side| is_binary(side)) {
++        return Err(WhyNotText::Binary);
++    }
++    if sides.iter().any(|side| side.len() > MAX_TEXT_BYTES) {
++        return Err(WhyNotText::TooLarge);
++    }
++    let [base, local, remote] = sides;
++    Ok([to_text(base)?, to_text(local)?, to_text(remote)?])
++}
++
++fn to_text(bytes: Vec<u8>) -> Result<String, WhyNotText> {
++    String::from_utf8(bytes).map_err(|_| WhyNotText::NonUtf8)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn decode_one(side: Vec<u8>) -> Result<[String; 3], WhyNotText> {
++        decode_texts([Vec::new(), side, Vec::new()])
++    }
++
++    #[test]
++    fn nul_after_the_probe_window_is_still_text() {
++        let mut bytes = vec![b'a'; BINARY_PROBE_LEN];
++        bytes.push(b'\0');
++        assert!(decode_one(bytes).is_ok());
++        let mut bytes = vec![b'a'; BINARY_PROBE_LEN - 1];
++        bytes.push(b'\0');
++        assert_eq!(decode_one(bytes), Err(WhyNotText::Binary));
++    }
++
++    #[test]
++    fn a_side_of_exactly_the_size_limit_decodes_and_one_byte_more_is_too_large() {
++        assert!(decode_one(vec![b'a'; MAX_TEXT_BYTES]).is_ok());
++        assert_eq!(
++            decode_one(vec![b'a'; MAX_TEXT_BYTES + 1]),
++            Err(WhyNotText::TooLarge)
++        );
++    }
++
++    #[test]
++    fn each_check_runs_across_all_sides_binary_then_too_large_then_non_utf8() {
++        let latin1 = b"caf\xe9\n".to_vec();
++        let binary = b"\0binary".to_vec();
++        let too_large = vec![b'a'; MAX_TEXT_BYTES + 1];
++        let binary_after_non_utf8 = [latin1.clone(), binary.clone(), Vec::new()];
++        let too_large_after_non_utf8 = [latin1.clone(), Vec::new(), too_large.clone()];
++        let binary_after_too_large = [too_large, Vec::new(), binary];
++        assert_eq!(decode_texts(binary_after_non_utf8), Err(WhyNotText::Binary));
++        assert_eq!(
++            decode_texts(too_large_after_non_utf8),
++            Err(WhyNotText::TooLarge)
++        );
++        assert_eq!(
++            decode_texts(binary_after_too_large),
++            Err(WhyNotText::Binary)
++        );
++        assert_eq!(
++            decode_texts([Vec::new(), Vec::new(), latin1]),
++            Err(WhyNotText::NonUtf8)
++        );
++    }
++
++    #[test]
++    fn decoded_texts_keep_the_order_of_the_sides() {
++        let sides = [b"base".to_vec(), b"local".to_vec(), b"remote".to_vec()];
++        assert_eq!(
++            decode_texts(sides),
++            Ok(["base".to_owned(), "local".to_owned(), "remote".to_owned()])
++        );
++    }
++}
+diff --git a/crates/merge-core/tests/counts.rs b/crates/merge-core/tests/counts.rs
+new file mode 100644
+index 0000000..70174f5
+--- /dev/null
++++ b/crates/merge-core/tests/counts.rs
+@@ -0,0 +1,120 @@
++#![cfg(test)]
++
++use proptest::option;
++use proptest::prelude::*;
++use yamt_merge_core::{
++    ChunkKind, LineCounts, Options, apply_non_conflicting, compute_chunks, line_counts,
++};
++
++#[expect(
++    dead_code,
++    reason = "the counts use the text generators, not `content`"
++)]
++mod texts;
++
++use texts::{LAST_LINE, doc, edits};
++
++const MAX_LINES: usize = 10;
++const MAX_EDITS: usize = 5;
++const CASES: u32 = 512;
++const APART: &str = "=1=\n=2=\n=3=\n";
++
++#[derive(Clone, Debug)]
++struct Triple {
++    base: String,
++    local: String,
++    remote: String,
++}
++
++fn triple() -> impl Strategy<Value = Triple> {
++    let side = || (edits(MAX_EDITS), option::of(LAST_LINE));
++    (doc(MAX_LINES), side(), side()).prop_map(
++        |(base, (local_edits, local_last), (remote_edits, remote_last))| Triple {
++            local: base.edited(&local_edits, local_last).text(),
++            remote: base.edited(&remote_edits, remote_last).text(),
++            base: base.text(),
++        },
++    )
++}
++
++fn edited() -> impl Strategy<Value = (texts::Doc, String)> {
++    (doc(MAX_LINES), edits(MAX_EDITS), option::of(LAST_LINE)).prop_filter_map(
++        "unchanged",
++        |(base, edits, last)| {
++            let edited = base.edited(&edits, last).text();
++            (edited != base.text()).then_some((base, edited))
++        },
++    )
++}
++
++fn conflict_free_triple() -> impl Strategy<Value = Triple> {
++    let local_only = edited().prop_map(|(base, local)| Triple {
++        remote: base.text(),
++        base: base.text(),
++        local,
++    });
++    let remote_only = edited().prop_map(|(base, remote)| Triple {
++        local: base.text(),
++        base: base.text(),
++        remote,
++    });
++    let both_same = edited().prop_map(|(base, local)| Triple {
++        base: base.text(),
++        remote: local.clone(),
++        local,
++    });
++    let both_apart = (edited(), edited()).prop_map(|((first, local), (second, remote))| Triple {
++        base: first.text() + APART + &second.text(),
++        local: local + APART + &second.text(),
++        remote: first.text() + APART + &remote,
++    });
++    prop_oneof![local_only, remote_only, both_same, both_apart]
++}
++
++fn counts_of(base: &str, local: &str, remote: &str) -> LineCounts {
++    line_counts(&compute_chunks(base, local, remote, &Options::default()))
++}
++
++fn line_count(text: &str) -> i64 {
++    i64::try_from(text.split_inclusive('\n').count()).unwrap()
++}
++
++proptest! {
++    #![proptest_config(ProptestConfig::with_cases(CASES))]
++
++    // Catches a count that reads a side by its pane instead of by the chunk's changed side.
++    #[test]
++    fn counts_do_not_depend_on_which_side_is_local(triple in triple()) {
++        prop_assert_eq!(
++            counts_of(&triple.base, &triple.local, &triple.remote),
++            counts_of(&triple.base, &triple.remote, &triple.local)
++        );
++    }
++
++    // Catches a count for lines no side changed.
++    #[test]
++    fn unchanged_sides_count_nothing(text in doc(MAX_LINES)) {
++        let text = text.text();
++        prop_assert_eq!(counts_of(&text, &text, &text), LineCounts::default());
++    }
++
++    // Catches identical changes counted as a conflict.
++    #[test]
++    fn equal_sides_have_no_conflict_lines(triple in triple()) {
++        let counts = counts_of(&triple.base, &triple.local, &triple.local);
++        prop_assert_eq!(counts.conflicting, 0);
++    }
++
++    // Catches added or deleted lines read from the wrong range of a chunk.
++    #[test]
++    fn without_conflicts_added_minus_deleted_is_the_line_delta(triple in conflict_free_triple()) {
++        let chunks = compute_chunks(&triple.base, &triple.local, &triple.remote, &Options::default());
++        prop_assume!(chunks.iter().all(|chunk| chunk.kind != ChunkKind::Conflict));
++        let counts = line_counts(&chunks);
++        let merged = apply_non_conflicting(&triple.base, &triple.local, &triple.remote, &chunks);
++        prop_assert_eq!(
++            i64::from(counts.added) - i64::from(counts.deleted),
++            line_count(&merged) - line_count(&triple.base)
++        );
++    }
++}
+diff --git a/crates/session/AGENTS.md b/crates/session/AGENTS.md
+index 0e4821d..dce7d30 100644
+--- a/crates/session/AGENTS.md
++++ b/crates/session/AGENTS.md
+@@ -1 +1 @@
+-Owner skill: `skill://rust-conventions`; contract: `skill://ipc-contract`. The only crate that knows both `merge-core` and `gitio`; owns decode (UTF-8, EOL, binary), captured stages (`stages.rs`, keyed by git's side: `GitSide::{Ours, Theirs}`), opening (`open.rs`), finish/save/take/reset (`writes.rs`), and describe/take for files the editor cannot show (`sides.rs`, plan §2 #36). Panes and git's sides are different types (plan §2 #86): `orientation.rs` (`Orientation`, public; `Orientation::NO_OPERATION` = ours on the left) decides once at `open`, from `Repo::stop()`, which git side the left pane (`Side::Local`, own work) shows — theirs for a rebase replaying a commit (`Rebase { redoing_merge: None, replaying: Some(_) }`, also a conflicted `squash`/`fixup` step, plan §2 #91), ours for everything else, also a rebase at an `edit`/`break`/`exec` stop — and every pane-ordered value goes through it: `Texts`, chunks, words, `deleted`, `UnsupportedReason::{LocalDeleted, RemoteDeleted}`, describe, take (`stages.of(orientation.git_side(side))`), names; what git owns stays in git's order (the start check re-runs git's merge, a disk block's first section is ours, Save writes ours' section first through `Waiting::Markers.first`, reset and `checkout -m`). `MergeSession::stop()` is the stop read at open. A text file deleted on one side loads with `FileMergeData.deleted` and base as the deleted side's text (plan §2 #47). The disk is the truth (plan §2 #52/#53): each file remembers what yamt last saw on disk and which view that selects (`disk.rs` `Seen`: `GitOutput`, `ViewFromStages`, `ViewFromDisk`, `ViewRemembered { shown, git_output }`); finish and save record the bytes they wrote (`Seen::note_own_write`: the view stays, `GitOutput` becomes `ViewFromStages`), take reads the file back (a failed read-back is a warning, the next look settles it); a path unreadable at `open` starts as `GitOutput`. Each file also keeps what this run found at open (`disk.rs` `AtOpen`: `Untouched`, `Changed`, `Remembered { remembered, git_output }`, `Unread`; set once in `open.rs`, never written again; a remembered file's bytes are copied into its `Seen` once at open and at each Reset). A resolution git rerere replayed is reviewed, never staged at open (plan §2 #90); detection is in `start.rs` beside `compare_merged`: git's re-run output has blocks and the disk file no marker line (`looks_resolved`), and rerere replayed the path (`RerereTracked`, read at most once per open: `Repo::rerere_tracked` gives the paths only while rerere is enabled as rerere.c decides, so a stale empty `MERGE_RR` with rerere off counts as off; the path not in it → replayed; an unreadable `MERGE_RR` → `Unknown`, a `rerere_unread` warning, and every file that looks resolved counts as replayed) → `AtOpen::Remembered` and `Seen::ViewRemembered`, equal to the disk, so nothing settles it; a later disk change follows #52. `FileStatus::Remembered` while git lists the path unmerged and the file is in that view (`FileState::unmerged_status`, at open, in `refresh_statuses` and after Reset); `remaining()` and the exit status count it. Its view (`remembered.rs`, `remembered_merge_data`) is the file as the Result (`Middle::Disk`) with one `Conflict` per block of git's output, placed in the stages by the same walk as the disk view (`locate::place_pieces`), its Result lines `line_map(git output, text).covering(block)` with both texts' lines read without `\r` (a CRLF worktree over LF blobs, `core.autocrlf`); blocks whose Result lines overlap join into one conflict over both blocks' spans; waiting as `Waiting::Remembered` (Save writes the Result as shown); one-sided changes are already in the text and are no chunks. `remembered_data(path, base, local, remote, &Replayed, &MarkerStyle, DiskVersion)` is the same view from texts (`yamt-cli fixture`'s `tests/showcase/remembered`), `None` when a block of git's output is not found unchanged in the sides. Save (plan §2 #65, #69) is finish without `git add`: it skips bytes already on disk, never changes `DiskVersion` or `settled`, and never comes back as a `DiskChange`. Reset (plan §2 #66) puts the captured stages back and then the file from `AtOpen`: a regular file's bytes (a link there is removed first) or its absence; a link, submodule, other entry or `Unread` → `checkout -m` where git can, then read back; a folder or submodule at the path is `NotAFile` before the index is touched; afterwards `Untouched` selects the stages view, `Changed` the disk view, `Remembered` the remembered view. `waiting.rs` tells the window what each chunk looks like on disk while a side waits (`Waiting`: `SideLines`, `Markers` from `MarkerStyle` — the first block of the file at open, else `ours`/`theirs` merge style, with the marker size it was read with; `MarkerStyle` and `block_markers` take the `Orientation` and set `first` = `orientation.pane(GitSide::Ours)` there only — or from an exactly located block's own lines, `AsShown` for an inexact block or raw region, `Remembered` for a block rerere resolved). A list (`refresh_stop`) settles every difference in `disk.rs` (no marker lines → one batched `git add` / `update-index --force-remove`; marker lines → `MarkersLeft` and the view becomes the disk; a `working-tree-encoding` file or a submodule no longer checked out → `LeftAsIs`), then re-reads `ls-files -u` (plan §2 #49); finish/save/take/reset first look at their file and refuse a changed one or a stale `DiskVersion` with `WriteReply::ChangedOnDisk`; finish and save never write through a link or into a directory (`Error::NotAFile`). Disk versions never repeat within one app run (#1383): every file starts at the session's `first_disk_version` — 0 for `open`, `previous.next()` for `open_after(cwd, previous)`, which the shell calls with the old session's `highest_disk_version()` when git moved on — each settle gives the file its version's `next()` (`DiskVersion::next`, the one rule), and a write carrying a version below `first_disk_version` was meant for an earlier stop: `Error::StopMovedOn`, nothing written. `markers.rs` reads git's markers from bytes, `locate.rs` walks the pieces once (`place_pieces`): each open block or raw region located in the panes showing ours and theirs and in base, its base lines starting where the previous one's end (git-order line ranges stay untyped until the orientation turns them into `LocalLine`/`RemoteLine`; a side's last line without a line break counts as ended, as git ends it before a marker); `seed.rs` builds the middle text and one conflict per open block from the disk over that walk, `start.rs` compares each file with what git wrote at `open` (`git merge-file` in a `scratch.rs` temp directory, `hash-object`, attributes, the merge driver resolved as merge-ll.c does from `merge.default` and the configured `merge.<name>.driver`s; `StartCheck::found` gives each path's `Found`). `side_names.rs` names both sides (`SideNames::read`), read once at `open` per git side and placed by the orientation, given in every `StopList.sides` (plan §2 #87): ours is HEAD (its branch, else its commit); theirs per operation (`applied`) — a merge or `rebase -r`'s merge step `MERGE_HEAD` (#50's branch rule), a squash merge its merged commit by the same rule, a rebase `REBASE_HEAD`'s commit, a cherry-pick `CHERRY_PICK_HEAD`'s commit, a revert `SideName::Revert` of `REVERT_HEAD`, `am` `SideName::Patch`, nothing recorded none; `applied` and the name builders are the only ones (`operation.rs`'s view names what a merge, squash merge, pick or revert applies through `applied`), `message_text` is the one rule for a commit's or patch's message, and one `name_or_warn(label, read)` drops only that name on a git failure with a `side_name_unread` warning naming it (plan §2 #50, #62). `operation.rs` (plan §2 #88/#89) holds the stop's DTOs (`OperationView` with #87's names, `ProgressView`, `OperationKind`, `Refreshed`, `StopList`, `Continued`) and three methods that read `Repo::stop()` again first and compare `Stop::id()` with the stop read at open: `refresh_stop` (another recorded operation → `MovedOn`, nothing settled or staged; none recorded now, ended or aborted outside, → git's view with `operation: None`; else the settle and marks), `abort_operation` (none → `NoOperation`, another → `StopMovedOn`, else git's abort) and `continue_operation` (the same checks, git's continue, then none → `Finished`, the same stop → `GitRefused` with git's output, another → `Stopped`); git's continue output and an abort's refusal (`GitFailed.stderr`) leave the session through `shown_text` only: per line, what follows its last `\r`, as a terminal shows git's progress lines. Finish, take and reset are all or nothing: a failed stage or file write leaves worktree and index as they were. Tests: scripted conflict repos in `tests/` proving `skill://risk-register` RK1/RK3/RK5/RK6/RK16/RK17/RK18, and `disk_is_truth.rs` / `start_from_disk.rs` / `left_as_is.rs`; `disk_versions.rs` (`highest_disk_version` when only a later file settled, and `open_after` at a stop without unmerged files); `save.rs` (save, reset) and `save_round_trip.rs` (every golden saved with everything waiting opens again with the same conflicts; the window's Save builder is `tests/window/`); `orientation.rs` (a rebase's panes, take, Keep/Delete, binary describe/take, Save byte-equal to git's file; a conflicted squash step's own commit on the left, both sides named; every other operation, and a pick or stash pop at an `edit` stop, keeps HEAD on the left), `side_names.rs` (every operation's names) and `operations.rs` (`refresh_stop`, Abort, Continue and their outcomes; the hook test runs through `yamt_conflict_repo::run_ignored_in_child` with the user's locale set) run on `conflict-repo`'s `operation_repo`; `remembered.rs` (listed, loaded, saved, finished, reset, changed later; `autoUpdate`, a first-time path, hand fixes with rerere on, off, and switched off over a stale `MERGE_RR`; an unreadable `MERGE_RR`; a replayed path checked out again with markers) on `rerere_repo`; `describe.rs` and `take.rs` share the `every_kind/` fixture; every test that lists does it through `tests/listing/` (`listed`: `refresh_stop` at a stop git has not left).
++Owner skill: `skill://rust-conventions`; contract: `skill://ipc-contract`. The only crate that knows both `merge-core` and `gitio`; owns EOL detection and maps merge-core's text rule (`decode_texts`, binary, too large, UTF-8) to `UnsupportedReason` (`decode.rs`), captured stages (`stages.rs`, keyed by git's side: `GitSide::{Ours, Theirs}`), opening (`open.rs`), finish/save/take/reset (`writes.rs`), and describe/take for files the editor cannot show (`sides.rs`, plan §2 #36). Panes and git's sides are different types (plan §2 #86): `orientation.rs` (`Orientation`, public; `Orientation::NO_OPERATION` = ours on the left) decides once at `open`, from `Repo::stop()`, which git side the left pane (`Side::Local`, own work) shows — theirs for a rebase replaying a commit (`Rebase { redoing_merge: None, replaying: Some(_) }`, also a conflicted `squash`/`fixup` step, plan §2 #91), ours for everything else, also a rebase at an `edit`/`break`/`exec` stop — and every pane-ordered value goes through it: `Texts`, chunks, words, `deleted`, `UnsupportedReason::{LocalDeleted, RemoteDeleted}`, describe, take (`stages.of(orientation.git_side(side))`), names; what git owns stays in git's order (the start check re-runs git's merge, a disk block's first section is ours, Save writes ours' section first through `Waiting::Markers.first`, reset and `checkout -m`). `MergeSession::stop()` is the stop read at open. A text file deleted on one side loads with `FileMergeData.deleted` and base as the deleted side's text (plan §2 #47). The disk is the truth (plan §2 #52/#53): each file remembers what yamt last saw on disk and which view that selects (`disk.rs` `Seen`: `GitOutput`, `ViewFromStages`, `ViewFromDisk`, `ViewRemembered { shown, git_output }`); finish and save record the bytes they wrote (`Seen::note_own_write`: the view stays, `GitOutput` becomes `ViewFromStages`), take reads the file back (a failed read-back is a warning, the next look settles it); a path unreadable at `open` starts as `GitOutput`. Each file also keeps what this run found at open (`disk.rs` `AtOpen`: `Untouched`, `Changed`, `Remembered { remembered, git_output }`, `Unread`; set once in `open.rs`, never written again; a remembered file's bytes are copied into its `Seen` once at open and at each Reset). A resolution git rerere replayed is reviewed, never staged at open (plan §2 #90); detection is in `start.rs` beside `compare_merged`: git's re-run output has blocks and the disk file no marker line (`looks_resolved`), and rerere replayed the path (`RerereTracked`, read at most once per open: `Repo::rerere_tracked` gives the paths only while rerere is enabled as rerere.c decides, so a stale empty `MERGE_RR` with rerere off counts as off; the path not in it → replayed; an unreadable `MERGE_RR` → `Unknown`, a `rerere_unread` warning, and every file that looks resolved counts as replayed) → `AtOpen::Remembered` and `Seen::ViewRemembered`, equal to the disk, so nothing settles it; a later disk change follows #52. `FileStatus::Remembered` while git lists the path unmerged and the file is in that view (`FileState::unmerged_status`, at open, in `refresh_statuses` and after Reset); `remaining()` and the exit status count it. Its view (`remembered.rs`, `remembered_merge_data`) is the file as the Result (`Middle::Disk`) with one `Conflict` per block of git's output, placed in the stages by the same walk as the disk view (`locate::place_pieces`), its Result lines `line_map(git output, text).covering(block)` with both texts' lines read without `\r` (a CRLF worktree over LF blobs, `core.autocrlf`); blocks whose Result lines overlap join into one conflict over both blocks' spans; waiting as `Waiting::Remembered` (Save writes the Result as shown); one-sided changes are already in the text and are no chunks. `remembered_data(path, base, local, remote, &Replayed, &MarkerStyle, DiskVersion)` is the same view from texts (`yamt-cli fixture`'s `tests/showcase/remembered`), `None` when a block of git's output is not found unchanged in the sides. Save (plan §2 #65, #69) is finish without `git add`: it skips bytes already on disk, never changes `DiskVersion` or `settled`, and never comes back as a `DiskChange`. Reset (plan §2 #66) puts the captured stages back and then the file from `AtOpen`: a regular file's bytes (a link there is removed first) or its absence; a link, submodule, other entry or `Unread` → `checkout -m` where git can, then read back; a folder or submodule at the path is `NotAFile` before the index is touched; afterwards `Untouched` selects the stages view, `Changed` the disk view, `Remembered` the remembered view. `waiting.rs` tells the window what each chunk looks like on disk while a side waits (`Waiting`: `SideLines`, `Markers` from `MarkerStyle` — the first block of the file at open, else `ours`/`theirs` merge style, with the marker size it was read with; `MarkerStyle` and `block_markers` take the `Orientation` and set `first` = `orientation.pane(GitSide::Ours)` there only — or from an exactly located block's own lines, `AsShown` for an inexact block or raw region, `Remembered` for a block rerere resolved). A list (`refresh_stop`) settles every difference in `disk.rs` (no marker lines → one batched `git add` / `update-index --force-remove`; marker lines → `MarkersLeft` and the view becomes the disk; a `working-tree-encoding` file or a submodule no longer checked out → `LeftAsIs`), then re-reads `ls-files -u` (plan §2 #49); finish/save/take/reset first look at their file and refuse a changed one or a stale `DiskVersion` with `WriteReply::ChangedOnDisk`; finish and save never write through a link or into a directory (`Error::NotAFile`). Disk versions never repeat within one app run (#1383): every file starts at the session's `first_disk_version` — 0 for `open`, `previous.next()` for `open_after(cwd, previous)`, which the shell calls with the old session's `highest_disk_version()` when git moved on — each settle gives the file its version's `next()` (`DiskVersion::next`, the one rule), and a write carrying a version below `first_disk_version` was meant for an earlier stop: `Error::StopMovedOn`, nothing written. `markers.rs` reads git's markers from bytes, `locate.rs` walks the pieces once (`place_pieces`): each open block or raw region located in the panes showing ours and theirs and in base, its base lines starting where the previous one's end (git-order line ranges stay untyped until the orientation turns them into `LocalLine`/`RemoteLine`; a side's last line without a line break counts as ended, as git ends it before a marker); `seed.rs` builds the middle text and one conflict per open block from the disk over that walk, `start.rs` compares each file with what git wrote at `open` (`git merge-file` in a `scratch.rs` temp directory, `hash-object`, attributes, the merge driver resolved as merge-ll.c does from `merge.default` and the configured `merge.<name>.driver`s; `StartCheck::found` gives each path's `Found`). `side_names.rs` names both sides (`SideNames::read`), read once at `open` per git side and placed by the orientation, given in every `StopList.sides` (plan §2 #87): ours is HEAD (its branch, else its commit); theirs per operation (`applied`) — a merge or `rebase -r`'s merge step `MERGE_HEAD` (#50's branch rule), a squash merge its merged commit by the same rule, a rebase `REBASE_HEAD`'s commit, a cherry-pick `CHERRY_PICK_HEAD`'s commit, a revert `SideName::Revert` of `REVERT_HEAD`, `am` `SideName::Patch`, nothing recorded none; `applied` and the name builders are the only ones (`operation.rs`'s view names what a merge, squash merge, pick or revert applies through `applied`), `message_text` is the one rule for a commit's or patch's message, and one `name_or_warn(label, read)` drops only that name on a git failure with a `side_name_unread` warning naming it (plan §2 #50, #62). `operation.rs` (plan §2 #88/#89) holds the stop's DTOs (`OperationView` with #87's names, `ProgressView`, `OperationKind`, `Refreshed`, `StopList`, `Continued`) and three methods that read `Repo::stop()` again first and compare `Stop::id()` with the stop read at open: `refresh_stop` (another recorded operation → `MovedOn`, nothing settled or staged; none recorded now, ended or aborted outside, → git's view with `operation: None`; else the settle and marks), `abort_operation` (none → `NoOperation`, another → `StopMovedOn`, else git's abort) and `continue_operation` (the same checks, git's continue, then none → `Finished`, the same stop → `GitRefused` with git's output, another → `Stopped`); git's continue output and an abort's refusal (`GitFailed.stderr`) leave the session through `shown_text` only: per line, what follows its last `\r`, as a terminal shows git's progress lines. Finish, take and reset are all or nothing: a failed stage or file write leaves worktree and index as they were. Tests: scripted conflict repos in `tests/` proving `skill://risk-register` RK1/RK3/RK5/RK6/RK16/RK17/RK18, and `disk_is_truth.rs` / `start_from_disk.rs` / `left_as_is.rs`; `disk_versions.rs` (`highest_disk_version` when only a later file settled, and `open_after` at a stop without unmerged files); `save.rs` (save, reset) and `save_round_trip.rs` (every golden saved with everything waiting opens again with the same conflicts; the window's Save builder is `tests/window/`); `orientation.rs` (a rebase's panes, take, Keep/Delete, binary describe/take, Save byte-equal to git's file; a conflicted squash step's own commit on the left, both sides named; every other operation, and a pick or stash pop at an `edit` stop, keeps HEAD on the left), `side_names.rs` (every operation's names) and `operations.rs` (`refresh_stop`, Abort, Continue and their outcomes; the hook test runs through `yamt_conflict_repo::run_ignored_in_child` with the user's locale set) run on `conflict-repo`'s `operation_repo`; `remembered.rs` (listed, loaded, saved, finished, reset, changed later; `autoUpdate`, a first-time path, hand fixes with rerere on, off, and switched off over a stale `MERGE_RR`; an unreadable `MERGE_RR`; a replayed path checked out again with markers) on `rerere_repo`; `describe.rs` and `take.rs` share the `every_kind/` fixture; every test that lists does it through `tests/listing/` (`listed`: `refresh_stop` at a stop git has not left).
+diff --git a/crates/session/src/decode.rs b/crates/session/src/decode.rs
+index 60ec031..78529a2 100644
+--- a/crates/session/src/decode.rs
++++ b/crates/session/src/decode.rs
+@@ -1,9 +1,7 @@
+ use serde::Serialize;
+ use specta::Type;
+-pub(crate) use yamt_merge_core::MAX_TEXT_BYTES;
+-
+-// git's binary heuristic: a NUL within the first 8000 bytes (xdiff-interface.c FIRST_FEW_BYTES).
+-const BINARY_PROBE_LEN: usize = 8000;
++use yamt_merge_core::WhyNotText;
++pub(crate) use yamt_merge_core::{MAX_TEXT_BYTES, is_binary};
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+ pub enum Eol {
+@@ -24,23 +22,11 @@ pub enum UnsupportedReason {
+ }
+ 
+ pub(crate) fn decode_sides(sides: [Vec<u8>; 3]) -> Result<[String; 3], UnsupportedReason> {
+-    if sides.iter().any(|side| is_binary(side)) {
+-        return Err(UnsupportedReason::Binary);
+-    }
+-    if sides.iter().any(|side| side.len() > MAX_TEXT_BYTES) {
+-        return Err(UnsupportedReason::TooLarge);
+-    }
+-    let [base, local, remote] = sides;
+-    Ok([to_text(base)?, to_text(local)?, to_text(remote)?])
+-}
+-
+-pub(crate) fn is_binary(bytes: &[u8]) -> bool {
+-    let probe = bytes.get(..BINARY_PROBE_LEN).unwrap_or(bytes);
+-    probe.contains(&b'\0')
+-}
+-
+-fn to_text(bytes: Vec<u8>) -> Result<String, UnsupportedReason> {
+-    String::from_utf8(bytes).map_err(|_| UnsupportedReason::NonUtf8)
++    yamt_merge_core::decode_texts(sides).map_err(|why| match why {
++        WhyNotText::Binary => UnsupportedReason::Binary,
++        WhyNotText::TooLarge => UnsupportedReason::TooLarge,
++        WhyNotText::NonUtf8 => UnsupportedReason::NonUtf8,
++    })
+ }
+ 
+ pub(crate) fn detect_eol(text: &str) -> Eol {
+@@ -68,52 +54,13 @@ mod tests {
+         assert_eq!(detect_eol("a\rb\n"), Eol::Lf);
+     }
+ 
+-    fn decode_one(side: Vec<u8>) -> Result<[String; 3], UnsupportedReason> {
+-        decode_sides([Vec::new(), side, Vec::new()])
+-    }
+-
+     #[test]
+-    fn nul_after_the_probe_window_is_still_text() {
+-        let mut bytes = vec![b'a'; BINARY_PROBE_LEN];
+-        bytes.push(b'\0');
+-        assert!(decode_one(bytes).is_ok());
+-        let mut bytes = vec![b'a'; BINARY_PROBE_LEN - 1];
+-        bytes.push(b'\0');
+-        assert_eq!(decode_one(bytes), Err(UnsupportedReason::Binary));
+-    }
+-
+-    #[test]
+-    fn a_side_of_exactly_the_size_limit_decodes_and_one_byte_more_is_too_large() {
+-        assert!(decode_one(vec![b'a'; MAX_TEXT_BYTES]).is_ok());
+-        assert_eq!(
+-            decode_one(vec![b'a'; MAX_TEXT_BYTES + 1]),
+-            Err(UnsupportedReason::TooLarge)
+-        );
+-    }
+-
+-    #[test]
+-    fn each_check_runs_across_all_sides_binary_then_too_large_then_non_utf8() {
+-        let latin1 = b"caf\xe9\n".to_vec();
+-        let binary = b"\0binary".to_vec();
+-        let too_large = vec![b'a'; MAX_TEXT_BYTES + 1];
+-        let binary_after_non_utf8 = [latin1.clone(), binary.clone(), Vec::new()];
+-        let too_large_after_non_utf8 = [latin1.clone(), Vec::new(), too_large.clone()];
+-        let binary_after_too_large = [too_large, Vec::new(), binary];
+-        assert_eq!(
+-            decode_sides(binary_after_non_utf8),
+-            Err(UnsupportedReason::Binary)
+-        );
+-        assert_eq!(
+-            decode_sides(too_large_after_non_utf8),
+-            Err(UnsupportedReason::TooLarge)
+-        );
+-        assert_eq!(
+-            decode_sides(binary_after_too_large),
+-            Err(UnsupportedReason::Binary)
+-        );
+-        assert_eq!(
+-            decode_sides([Vec::new(), Vec::new(), latin1]),
+-            Err(UnsupportedReason::NonUtf8)
+-        );
++    fn each_reason_bytes_are_not_text_maps_to_its_unsupported_reason() {
++        let binary = [b"\0".to_vec(), Vec::new(), Vec::new()];
++        let too_large = [Vec::new(), vec![b'a'; MAX_TEXT_BYTES + 1], Vec::new()];
++        let non_utf8 = [Vec::new(), Vec::new(), b"caf\xe9".to_vec()];
++        assert_eq!(decode_sides(binary), Err(UnsupportedReason::Binary));
++        assert_eq!(decode_sides(too_large), Err(UnsupportedReason::TooLarge));
++        assert_eq!(decode_sides(non_utf8), Err(UnsupportedReason::NonUtf8));
+     }
+ }
