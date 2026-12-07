@@ -176,7 +176,7 @@ test("a refused Resolve is a toast naming its merge request, not a line under th
   slice.show();
   await vi.advanceTimersByTimeAsync(0);
   const resolving = slice.resolve(refusing);
-  await vi.runAllTimersAsync();
+  await vi.advanceTimersByTimeAsync(4_000);
   await resolving;
   const [toast] = slice.toasts.value;
   if (toast === undefined) {

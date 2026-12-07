@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { isMergeRequestIid, type MergeRequestIid, type MergeRequestRow } from "../ipc";
 import { createToasts, type Toasts } from "./mergeRequestToasts";
 
-const SUCCESS_SHOWN_MS = 8_000;
+const SUCCESS_SHOWN_MS = 2_000;
+const REFUSAL_SHOWN_MS = 5_000;
 
 function iid(value: number): MergeRequestIid {
   if (!isMergeRequestIid(value)) {
@@ -63,7 +64,7 @@ test("a fifth toast drops the oldest (catches no cap or the newest dropped)", ()
   expect(live.toasts.value.map((toast) => toast.iid)).toEqual([602, 603, 604, 605]);
 });
 
-test("a success closes by itself after 8 s; a refusal stays (catches a missing or early timer)", () => {
+test("a success closes by itself after 2 s, a refusal after 5 s (catches a missing, early or swapped timer)", () => {
   const live = toasts();
   live.show({ iid: iid(640), text: "merging", refused: false });
   live.show({ iid: iid(639), text: "refused", refused: true });
@@ -71,25 +72,30 @@ test("a success closes by itself after 8 s; a refusal stays (catches a missing o
   expect(shown(live)).toHaveLength(2);
   vi.advanceTimersByTime(1);
   expect(shown(live)).toEqual([[639, "refused", true]]);
-  vi.advanceTimersByTime(SUCCESS_SHOWN_MS * 10);
+  vi.advanceTimersByTime(REFUSAL_SHOWN_MS - SUCCESS_SHOWN_MS - 1);
   expect(shown(live)).toEqual([[639, "refused", true]]);
+  vi.advanceTimersByTime(1);
+  expect(shown(live)).toEqual([]);
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("dismiss closes only its toast and clears its timer", () => {
+test("dismiss closes only its toast and clears its timer, a refusal's too", () => {
   const live = toasts();
   live.show({ iid: iid(640), text: "merging", refused: false });
-  live.show({ iid: iid(639), text: "also", refused: false });
-  const [first] = live.toasts.value;
-  if (first === undefined) {
+  live.show({ iid: iid(639), text: "refused", refused: true });
+  const [first, second] = live.toasts.value;
+  if (first === undefined || second === undefined) {
     throw new Error("two toasts shown");
   }
   live.dismiss(first.id);
-  expect(shown(live)).toEqual([[639, "also", false]]);
+  expect(shown(live)).toEqual([[639, "refused", true]]);
   expect(vi.getTimerCount()).toBe(1);
+  live.dismiss(second.id);
+  expect(shown(live)).toEqual([]);
+  expect(vi.getTimerCount()).toBe(0);
 });
 
-test("a replaced or dropped success's timer is cleared, so it never closes its successor", () => {
+test("a replaced or dropped toast's timer is cleared, so it never closes its successor", () => {
   const live = toasts();
   live.show({ iid: iid(640), text: "merging", refused: false });
   vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
@@ -97,10 +103,19 @@ test("a replaced or dropped success's timer is cleared, so it never closes its s
   expect(vi.getTimerCount()).toBe(1);
   vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
   expect(shown(live)).toEqual([[640, "again", false]]);
+  vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
+  expect(shown(live)).toEqual([]);
+
+  live.show({ iid: iid(639), text: "refused", refused: true });
+  vi.advanceTimersByTime(REFUSAL_SHOWN_MS - 1);
+  live.show({ iid: iid(639), text: "refused again", refused: true });
+  expect(vi.getTimerCount()).toBe(1);
+  vi.advanceTimersByTime(1);
+  expect(shown(live)).toEqual([[639, "refused again", true]]);
 
   for (const value of [601, 602, 603, 604]) {
     live.show({ iid: iid(value), text: `t${value}`, refused: true });
   }
   expect(live.toasts.value.map((toast) => toast.iid)).toEqual([601, 602, 603, 604]);
-  expect(vi.getTimerCount()).toBe(0);
+  expect(vi.getTimerCount()).toBe(4);
 });

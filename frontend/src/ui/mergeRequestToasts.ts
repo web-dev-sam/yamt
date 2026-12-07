@@ -2,7 +2,8 @@ import { shallowRef, type ShallowRef } from "vue";
 
 import type { MergeRequestIid, MergeRequestRow } from "../ipc";
 
-const SUCCESS_SHOWN_MS = 8_000;
+const SUCCESS_SHOWN_MS = 2_000;
+const REFUSAL_SHOWN_MS = 5_000;
 const MOST_TOASTS = 4;
 
 export type Toast = {
@@ -49,14 +50,15 @@ export function createToasts(
       forget(gone.id);
     }
     toasts.value = next;
-    if (!message.refused) {
-      timers.set(
-        id,
-        setTimeout(() => {
+    timers.set(
+      id,
+      setTimeout(
+        () => {
           dismiss(id);
-        }, SUCCESS_SHOWN_MS),
-      );
-    }
+        },
+        message.refused ? REFUSAL_SHOWN_MS : SUCCESS_SHOWN_MS,
+      ),
+    );
   }
 
   return { toasts, show, dismiss };

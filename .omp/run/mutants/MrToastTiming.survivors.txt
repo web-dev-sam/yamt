@@ -1,0 +1,3 @@
+just mutants HEAD → Rust: no changes; Stryker on mergeRequestToasts.ts: 38 mutants, 36 killed, 2 survived, 0 no coverage, score 94.74%
+frontend/src/ui/mergeRequestToasts.ts:35 `timers.delete(id)` removed — equivalent; not a changed line: the stale entry is only ever passed to clearTimeout, which does nothing on a timer that already fired or was cleared
+frontend/src/ui/mergeRequestToasts.ts:45 `shownCount += 1` → `-= 1` — equivalent; not a changed line: ids stay unique either way

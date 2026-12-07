@@ -1,0 +1,145 @@
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 92dc5dc..83d5ce7 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -86,7 +86,7 @@ Local conflict results (request `docs/slices/request-local-conflict-check.md`):
+ 
+ Merge-request conflicts (plan §2 #138–#143): `MergeRequestRow.vue` shows the change size in its meta line (`sizeParts`, each part its own span, title `sizeTitle` on the whole size; none when GitLab gave none), `MergeRequestReadiness.vue` (a `w-7` column right of the CI box: the Lucide icon of `readinessIcon`, title and accessible name `readinessText`) and, left of the open-changes button, the row's one action from `mergeRequests/` `rowAction` (Resolve `git-merge`, Continue `step-forward`; a disabled one through the `<span :title>` hover of `OperationButtons.vue`; the spinner while it runs). `mergeRequestActions.ts` `createRowActions` (held by the slice) is the only writer of `actions` (`running` while a row's call is out; a click while the row runs sends nothing) and `localMerge` (rules 8, 9): it is read at `show()`, on the window's `focus` while the page is shown (`MergeRequestsView.vue`) and after every resolve or continue reply; a failed read keeps what was known and reports the `localMerge` step. Its `setRow` (a new map with the row's value, or without the row for `null`) and `claimRow` (the row set busy unless it already is) are the one per-row write and busy guard of `actions` and of the slice's `openings`.
+ 
+-Row messages as toasts (request `docs/slices/request-mr-list-fixes.md` B, plan §2 #207): a Resolve or Continue reply (`rowReplyText` in `mergeRequestRowReplyText.ts`) and a refused open (`openReplyText`) are toasts, never lines under the row. `mergeRequestToasts.ts` `createToasts` is the only writer of the window's `toasts`; `mergeRequests.ts` `createState` creates it next to the row actions (`repliesOf`), whose `replied` it shows through `rowReplyText` (`mergeRequestActions.ts` imports no words: `mergeRequestsText.ts` reaches it through types, an import cycle), and `openChanges` shows a refused open. `show` drops the toast of the same iid and appends the new one last, keeps the newest four, takes the title from the slice's rows at that moment, and closes a success after 8 s (`SUCCESS_SHOWN_MS`); `dismiss` and a drop clear a toast's timer. `MergeRequestToasts.vue`, rendered once by `MergeRequestsView.vue`, stacks them fixed at the window's bottom right over the page: `!iid` and the truncated title, the message below, × (`DISMISS_LABEL`, Lucide `x`); a refusal is `role="alert"` in the error colour and stays until closed, a success `role="status"`.
++Row messages as toasts (request `docs/slices/request-mr-list-fixes.md` B, plan §2 #207): a Resolve or Continue reply (`rowReplyText` in `mergeRequestRowReplyText.ts`) and a refused open (`openReplyText`) are toasts, never lines under the row. `mergeRequestToasts.ts` `createToasts` is the only writer of the window's `toasts`; `mergeRequests.ts` `createState` creates it next to the row actions (`repliesOf`), whose `replied` it shows through `rowReplyText` (`mergeRequestActions.ts` imports no words: `mergeRequestsText.ts` reaches it through types, an import cycle), and `openChanges` shows a refused open. `show` drops the toast of the same iid and appends the new one last, keeps the newest four, takes the title from the slice's rows at that moment, and closes a success after 2 s (`SUCCESS_SHOWN_MS`), a refusal after 5 s (`REFUSAL_SHOWN_MS`; owner 2026-12-07); `dismiss` and a drop clear a toast's timer. `MergeRequestToasts.vue`, rendered once by `MergeRequestsView.vue`, stacks them fixed at the window's bottom right over the page: `!iid` and the truncated title, the message below, × (`DISMISS_LABEL`, Lucide `x`) closes either at once; a refusal is `role="alert"` in the error colour, a success `role="status"`.
+ 
+ The merge window of a merge request (plan §2 #138–#143): `question.ts` is what is asked; `questionText.ts` is its words (`cancel: null` draws one button; a bullet list is kind `lines`). Abort of a merge yamt started (`mergeRequest`, written only by `listing.ts`) asks by returnTo/branchBefore, then shows the one-button notice if git left anything (`leftoverText.ts`, the page's `gitRefused` line uses it too), then `closeEndedMerge`. `pushing.ts` offers the push after Continue answers ReadyToPush: only Push pushes (RK45), a failure asks pushFailed again, Keep Local or Escape closes once. A failed push is the `push` problem ("Could not push <branch>"); a failed `closeEndedMerge`, after the push offer or after Abort's leftovers, is the `closeMerge` problem of the merge read before the action began ("Could not close the merge of <target> into <branch>"), never Abort's. Once Continue answers ReadyToPush, or Abort answers leftovers, git stays running: the window is ended for every reader.
+ 
+diff --git a/frontend/src/ui/MergeRequestsPage.test.ts b/frontend/src/ui/MergeRequestsPage.test.ts
+index d334634..3bba162 100644
+--- a/frontend/src/ui/MergeRequestsPage.test.ts
++++ b/frontend/src/ui/MergeRequestsPage.test.ts
+@@ -176,7 +176,7 @@ test("a refused Resolve is a toast naming its merge request, not a line under th
+   slice.show();
+   await vi.advanceTimersByTimeAsync(0);
+   const resolving = slice.resolve(refusing);
+-  await vi.runAllTimersAsync();
++  await vi.advanceTimersByTimeAsync(4_000);
+   await resolving;
+   const [toast] = slice.toasts.value;
+   if (toast === undefined) {
+diff --git a/frontend/src/ui/mergeRequestToasts.test.ts b/frontend/src/ui/mergeRequestToasts.test.ts
+index b834510..bd5bc6a 100644
+--- a/frontend/src/ui/mergeRequestToasts.test.ts
++++ b/frontend/src/ui/mergeRequestToasts.test.ts
+@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
+ import { isMergeRequestIid, type MergeRequestIid, type MergeRequestRow } from "../ipc";
+ import { createToasts, type Toasts } from "./mergeRequestToasts";
+ 
+-const SUCCESS_SHOWN_MS = 8_000;
++const SUCCESS_SHOWN_MS = 2_000;
++const REFUSAL_SHOWN_MS = 5_000;
+ 
+ function iid(value: number): MergeRequestIid {
+   if (!isMergeRequestIid(value)) {
+@@ -63,7 +64,7 @@ test("a fifth toast drops the oldest (catches no cap or the newest dropped)", ()
+   expect(live.toasts.value.map((toast) => toast.iid)).toEqual([602, 603, 604, 605]);
+ });
+ 
+-test("a success closes by itself after 8 s; a refusal stays (catches a missing or early timer)", () => {
++test("a success closes by itself after 2 s, a refusal after 5 s (catches a missing, early or swapped timer)", () => {
+   const live = toasts();
+   live.show({ iid: iid(640), text: "merging", refused: false });
+   live.show({ iid: iid(639), text: "refused", refused: true });
+@@ -71,25 +72,30 @@ test("a success closes by itself after 8 s; a refusal stays (catches a missing o
+   expect(shown(live)).toHaveLength(2);
+   vi.advanceTimersByTime(1);
+   expect(shown(live)).toEqual([[639, "refused", true]]);
+-  vi.advanceTimersByTime(SUCCESS_SHOWN_MS * 10);
++  vi.advanceTimersByTime(REFUSAL_SHOWN_MS - SUCCESS_SHOWN_MS - 1);
+   expect(shown(live)).toEqual([[639, "refused", true]]);
++  vi.advanceTimersByTime(1);
++  expect(shown(live)).toEqual([]);
+   expect(vi.getTimerCount()).toBe(0);
+ });
+ 
+-test("dismiss closes only its toast and clears its timer", () => {
++test("dismiss closes only its toast and clears its timer, a refusal's too", () => {
+   const live = toasts();
+   live.show({ iid: iid(640), text: "merging", refused: false });
+-  live.show({ iid: iid(639), text: "also", refused: false });
+-  const [first] = live.toasts.value;
+-  if (first === undefined) {
++  live.show({ iid: iid(639), text: "refused", refused: true });
++  const [first, second] = live.toasts.value;
++  if (first === undefined || second === undefined) {
+     throw new Error("two toasts shown");
+   }
+   live.dismiss(first.id);
+-  expect(shown(live)).toEqual([[639, "also", false]]);
++  expect(shown(live)).toEqual([[639, "refused", true]]);
+   expect(vi.getTimerCount()).toBe(1);
++  live.dismiss(second.id);
++  expect(shown(live)).toEqual([]);
++  expect(vi.getTimerCount()).toBe(0);
+ });
+ 
+-test("a replaced or dropped success's timer is cleared, so it never closes its successor", () => {
++test("a replaced or dropped toast's timer is cleared, so it never closes its successor", () => {
+   const live = toasts();
+   live.show({ iid: iid(640), text: "merging", refused: false });
+   vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
+@@ -97,10 +103,19 @@ test("a replaced or dropped success's timer is cleared, so it never closes its s
+   expect(vi.getTimerCount()).toBe(1);
+   vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
+   expect(shown(live)).toEqual([[640, "again", false]]);
++  vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
++  expect(shown(live)).toEqual([]);
++
++  live.show({ iid: iid(639), text: "refused", refused: true });
++  vi.advanceTimersByTime(REFUSAL_SHOWN_MS - 1);
++  live.show({ iid: iid(639), text: "refused again", refused: true });
++  expect(vi.getTimerCount()).toBe(1);
++  vi.advanceTimersByTime(1);
++  expect(shown(live)).toEqual([[639, "refused again", true]]);
+ 
+   for (const value of [601, 602, 603, 604]) {
+     live.show({ iid: iid(value), text: `t${value}`, refused: true });
+   }
+   expect(live.toasts.value.map((toast) => toast.iid)).toEqual([601, 602, 603, 604]);
+-  expect(vi.getTimerCount()).toBe(0);
++  expect(vi.getTimerCount()).toBe(4);
+ });
+diff --git a/frontend/src/ui/mergeRequestToasts.ts b/frontend/src/ui/mergeRequestToasts.ts
+index f8f26a8..13f8217 100644
+--- a/frontend/src/ui/mergeRequestToasts.ts
++++ b/frontend/src/ui/mergeRequestToasts.ts
+@@ -2,7 +2,8 @@ import { shallowRef, type ShallowRef } from "vue";
+ 
+ import type { MergeRequestIid, MergeRequestRow } from "../ipc";
+ 
+-const SUCCESS_SHOWN_MS = 8_000;
++const SUCCESS_SHOWN_MS = 2_000;
++const REFUSAL_SHOWN_MS = 5_000;
+ const MOST_TOASTS = 4;
+ 
+ export type Toast = {
+@@ -49,14 +50,15 @@ export function createToasts(
+       forget(gone.id);
+     }
+     toasts.value = next;
+-    if (!message.refused) {
+-      timers.set(
+-        id,
+-        setTimeout(() => {
++    timers.set(
++      id,
++      setTimeout(
++        () => {
+           dismiss(id);
+-        }, SUCCESS_SHOWN_MS),
+-      );
+-    }
++        },
++        message.refused ? REFUSAL_SHOWN_MS : SUCCESS_SHOWN_MS,
++      ),
++    );
+   }
+ 
+   return { toasts, show, dismiss };
