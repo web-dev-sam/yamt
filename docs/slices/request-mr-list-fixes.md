@@ -36,10 +36,24 @@ Owner, 2026-12-07 (session 63). Details by the orchestrator as owner (OR13), the
 
 ## Part C — Conflict numbers on the conflict icon's hover
 
-Waits for the owner's answers (asked 2026-12-07). Facts: the row's size (`sizeParts`, "+120 −40", GitLab's diff
-stats) is already on every row; the local conflict check (`check_conflicts`, `Repo::merge_tree`) learns only
-clean/conflicts today; a row only GitLab marks as conflicting (no local merge: old git, no remote, a moving head) has
-no local data.
+Owner's answers (2026-12-07): additions/deletions are "the changes the user will see when they click on resolve
+conflicts" (offered alternatives were the merge request's own +/− and the merge into the target branch); a conflict
+line is every line inside a conflict block, both versions together; the hover also lists the conflicting files, up to
+five.
+
+1. The conflict icon's hover (today "Has conflicts", with "Also blocked: …" when GitLab names more reasons) also says
+   how many lines are added and deleted, and how many conflict lines there are, counted as the merge window that
+   Resolve opens would show them (the same counting rule as that window: one source of truth, no second count), and
+   lists up to five conflicting file paths ("and N more" beyond five). The "Also blocked" part stays.
+2. The counts come from yamt's local merge of the row (the merge the local conflict check already runs); a row whose
+   merge is remembered keeps its counts with it.
+3. A row only GitLab marks as conflicting (no local merge: old git, no remote, a moving head, a failed or timed-out
+   merge) shows "Has conflicts" with a sentence that yamt could not count the lines, and why if known.
+4. Unchanged: the icon, the readiness rules, which rows the local check merges, the size shown on the row.
+
+Facts: the row's size (`sizeParts`, GitLab's diff stats) is on every row; the local conflict check
+(`check_conflicts`, `Repo::merge_tree`) learns only clean/conflicts today and reports a row only when its readiness
+changes.
 
 ## Acceptance
 

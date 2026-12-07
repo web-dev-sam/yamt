@@ -18,5 +18,8 @@
       "frontend/src/ui/MergeRequestToasts.vue",
       "frontend/src/ui/AGENTS.md"
     ]
+  },
+  "MrConflictCountsDesign": {
+    "owned": ["docs/slices/briefs/mr-conflict-counts-*.md"]
   }
 }
