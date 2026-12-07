@@ -1,4 +1,3 @@
-use proptest::option;
 use proptest::prelude::*;
 use yamt_merge_core::{
     BaseLine, Chunk, ChunkId, ChunkKind, LineRange, LocalLine, Options, RemoteLine,
@@ -6,36 +5,15 @@ use yamt_merge_core::{
 };
 
 mod texts;
+#[path = "texts/triple.rs"]
+mod triple;
 
-use texts::{LAST_LINE, content, doc, edits};
+use texts::{content, doc};
+use triple::{Triple, triple};
 
 const MAX_LINES: usize = 8;
 const MAX_EDITS: usize = 4;
 const CASES: u32 = 512;
-
-#[derive(Clone, Debug)]
-struct Triple {
-    base: String,
-    local: String,
-    remote: String,
-}
-
-fn triple() -> impl Strategy<Value = Triple> {
-    (
-        doc(MAX_LINES),
-        edits(MAX_EDITS),
-        option::of(LAST_LINE),
-        edits(MAX_EDITS),
-        option::of(LAST_LINE),
-    )
-        .prop_map(
-            |(base, local_edits, local_last, remote_edits, remote_last)| Triple {
-                local: base.edited(&local_edits, local_last).text(),
-                remote: base.edited(&remote_edits, remote_last).text(),
-                base: base.text(),
-            },
-        )
-}
 
 #[derive(Debug, PartialEq)]
 struct PlainSide {
@@ -195,7 +173,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(CASES))]
 
     #[test]
-    fn every_mark_lies_sorted_and_disjoint_on_a_line_of_its_chunk(triple in triple()) {
+    fn every_mark_lies_sorted_and_disjoint_on_a_line_of_its_chunk(triple in triple(MAX_LINES, MAX_EDITS)) {
         let Triple { base, local, remote } = &triple;
         let chunks = compute_chunks(base, local, remote, &Options::default());
         let words = word_changes(base, local, remote, &chunks);
@@ -208,7 +186,7 @@ proptest! {
     }
 
     #[test]
-    fn unmarked_side_text_is_in_base_in_order(triple in triple()) {
+    fn unmarked_side_text_is_in_base_in_order(triple in triple(MAX_LINES, MAX_EDITS)) {
         let Triple { base, local, .. } = &triple;
         let chunks = compute_chunks(base, local, base, &Options::default());
         for (chunk, change) in chunks.iter().zip(word_changes(base, local, base, &chunks)) {
@@ -227,7 +205,7 @@ proptest! {
     }
 
     #[test]
-    fn every_removal_text_is_base_text_of_its_chunk(triple in triple()) {
+    fn every_removal_text_is_base_text_of_its_chunk(triple in triple(MAX_LINES, MAX_EDITS)) {
         let Triple { base, local, remote } = &triple;
         let chunks = compute_chunks(base, local, remote, &Options::default());
         for (chunk, change) in chunks.iter().zip(word_changes(base, local, remote, &chunks)) {
@@ -238,7 +216,7 @@ proptest! {
     }
 
     #[test]
-    fn both_same_chunks_give_both_sides_equal_marks(triple in triple()) {
+    fn both_same_chunks_give_both_sides_equal_marks(triple in triple(MAX_LINES, MAX_EDITS)) {
         let Triple { base, local, .. } = &triple;
         let chunks = compute_chunks(base, local, local, &Options::default());
         for change in word_changes(base, local, local, &chunks) {

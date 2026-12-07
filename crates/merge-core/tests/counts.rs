@@ -12,30 +12,16 @@ use yamt_merge_core::{
 )]
 mod texts;
 
+#[path = "texts/triple.rs"]
+mod triple;
+
 use texts::{LAST_LINE, doc, edits};
+use triple::{Triple, triple};
 
 const MAX_LINES: usize = 10;
 const MAX_EDITS: usize = 5;
 const CASES: u32 = 512;
 const APART: &str = "=1=\n=2=\n=3=\n";
-
-#[derive(Clone, Debug)]
-struct Triple {
-    base: String,
-    local: String,
-    remote: String,
-}
-
-fn triple() -> impl Strategy<Value = Triple> {
-    let side = || (edits(MAX_EDITS), option::of(LAST_LINE));
-    (doc(MAX_LINES), side(), side()).prop_map(
-        |(base, (local_edits, local_last), (remote_edits, remote_last))| Triple {
-            local: base.edited(&local_edits, local_last).text(),
-            remote: base.edited(&remote_edits, remote_last).text(),
-            base: base.text(),
-        },
-    )
-}
 
 fn edited() -> impl Strategy<Value = (texts::Doc, String)> {
     (doc(MAX_LINES), edits(MAX_EDITS), option::of(LAST_LINE)).prop_filter_map(
@@ -84,7 +70,7 @@ proptest! {
 
     // Catches a count that reads a side by its pane instead of by the chunk's changed side.
     #[test]
-    fn counts_do_not_depend_on_which_side_is_local(triple in triple()) {
+    fn counts_do_not_depend_on_which_side_is_local(triple in triple(MAX_LINES, MAX_EDITS)) {
         prop_assert_eq!(
             counts_of(&triple.base, &triple.local, &triple.remote),
             counts_of(&triple.base, &triple.remote, &triple.local)
@@ -100,7 +86,7 @@ proptest! {
 
     // Catches identical changes counted as a conflict.
     #[test]
-    fn equal_sides_have_no_conflict_lines(triple in triple()) {
+    fn equal_sides_have_no_conflict_lines(triple in triple(MAX_LINES, MAX_EDITS)) {
         let counts = counts_of(&triple.base, &triple.local, &triple.local);
         prop_assert_eq!(counts.conflicting, 0);
     }
