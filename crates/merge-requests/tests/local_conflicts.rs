@@ -329,6 +329,19 @@ fn a_checkout_without_the_projects_remote_sends_each_gitlab_conflict_as_no_remot
 }
 
 #[test]
+fn a_checkout_moved_away_before_the_check_sends_each_gitlab_conflict_as_git_failed() {
+    let setup = Setup::new();
+    let move_checkout_away = || fs::rename(setup.root(), setup.repo.path().join("moved")).unwrap();
+
+    let (rows, summary) = setup.load_with(&mut MergedPairs::default(), move_checkout_away);
+
+    assert_eq!(rows, stopped_rows(NotCountedReason::GitFailed));
+    assert_eq!((summary.merges, summary.kept), (0, 10));
+    let spawn_failed = "i/o error while running git: No such file or directory (os error 2)";
+    assert_eq!(summary.problem.as_deref(), Some(spawn_failed));
+}
+
+#[test]
 fn git_failing_to_tell_which_commits_are_local_sends_each_paired_gitlab_conflict_as_git_failed() {
     let setup = Setup::new();
     // `cat-file` reads git's core config and dies on a bad `core.compression`; `ls-remote` does not read it
