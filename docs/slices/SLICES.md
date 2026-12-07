@@ -6,6 +6,19 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Merge-request list fixes (session 63; owner: "clear filters should clear the search input", row messages as dismissable toasts, conflict numbers on hover)
+
+Request `docs/slices/request-mr-list-fixes.md` (parts A–C, acceptance, non-goals); proposed plan #207 (A, B), #208
+(C); base `93704abf`. Parts A and B: shape given, details by the orchestrator (OR13, owner may veto): the button also
+shows for search text only; toasts bottom right, newest last, four at most, one per merge request, refusals stay until
+×, successes close after 8 s. Part C waits for the owner's answers (what the numbers count), then a design round.
+
+| row | slice                                   | owner    | status  | evidence                                                                                                                                                                                                                                            |
+| --- | --------------------------------------- | -------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | web A+B (`briefs/mr-list-fixes-web.md`) | web-impl | review  | round 1: `clearable`, `mergeRequestToasts.ts` one writer, `MergeRequestToasts.vue`; 4859 TS tests; mutants 269 killed, 5 survived (equivalent/unchanged lines); WebKit A+B dark+light pass. tree/state rows → docs keeper. Note `MrListFixesWeb.md` |
+| 2   | part C: owner's answers, design         | designer | running | answers in request part C (#finding human 2026-12-07); `MrConflictCountsDesign`                                                                                                                                                                     |
+| 3   | docs keeper; final                      | mixed    | todo    |                                                                                                                                                                                                                                                     |
+
 ## Release 0.7.6 (session 62, owner: "publish patch version")
 
 0.7.6 = 0.7.5 plus the diff window's ⋮ "Copy unreviewed paths" and `--diff=!<iid>` / `--mr=<iid>` / `--unreviewed`.
