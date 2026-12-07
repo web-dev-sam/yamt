@@ -1,5 +1,6 @@
 use serde::Serialize;
 use specta::Type;
+use yamt_merge_core::LineCounts;
 
 use crate::{Label, MergeRequestIid, Person, Reviewer, WebPage};
 
@@ -72,6 +73,8 @@ pub enum Readiness {
     Conflicts {
         /// What else blocks it, GitLab's status first, then `Draft`; empty when nothing else is known.
         also: Vec<BlockedReason>,
+        /// Its lines as the merge window Resolve opens would show them, or why yamt could not count them.
+        count: ConflictCount,
     },
     /// Its branch must be rebased first.
     NeedsRebase,
@@ -85,6 +88,53 @@ pub enum Readiness {
     /// yamt's own merge of GitLab's two commits is clean, and GitLab's status says nothing of the other blockers:
     /// it still checks, or keeps a conflict that hides them (request rule 3).
     MergesCleanly,
+}
+
+/// A conflicting row's lines, from yamt's own merge of GitLab's two commits (request part C).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ConflictCount {
+    /// yamt merged and counted it.
+    #[serde(rename_all = "camelCase")]
+    Counted {
+        /// Summed over the conflicted files (`yamt_merge_core::line_counts`), saturating.
+        lines: LineCounts,
+        /// The first `SHOWN_PATHS` (5) conflicted paths, git's order, lossy UTF-8.
+        paths: Vec<String>,
+        /// Conflicted paths beyond `paths`.
+        more_paths: u32,
+        /// Conflicted files whose lines were not counted: the merge window cannot show them as text.
+        not_text: u32,
+    },
+    /// yamt has no count.
+    NotCounted {
+        /// Why.
+        why: NotCountedReason,
+    },
+}
+
+/// Why a conflicting row has no count (design §2.2's table); the window words it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NotCountedReason {
+    /// GitLab's answer, before the local check reports.
+    Checking,
+    /// git is older than 2.38.
+    GitTooOld,
+    /// No remote of the checkout is the GitLab project.
+    NoRemote,
+    /// The remote could not be reached.
+    RemoteUnreachable,
+    /// GitLab or the remote does not name its latest commit.
+    CommitsUnknown,
+    /// Its branch changed since GitLab last looked.
+    HeadMoved,
+    /// Its commits could not be fetched.
+    FetchFailed,
+    /// git could not merge or read it.
+    GitFailed,
+    /// Merging and counting took too long.
+    TooSlow,
 }
 
 /// A row's readiness once yamt merged GitLab's two commits itself; sent only when it differs from GitLab's answer.

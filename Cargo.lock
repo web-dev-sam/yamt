@@ -4739,8 +4739,11 @@ dependencies = [
  "url",
  "yamt-conflict-repo",
  "yamt-gitio",
+ "yamt-local-merge",
+ "yamt-merge-core",
  "yamt-range",
  "yamt-review",
+ "yamt-session",
 ]
 
 [[package]]

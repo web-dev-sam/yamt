@@ -2,7 +2,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::{
-    BlockedReason, Label, LabelColors, Person, PersonPicture, Readiness, ReviewState, Reviewer,
+    BlockedReason, ConflictCount, Label, LabelColors, NotCountedReason, Person, PersonPicture,
+    Readiness, ReviewState, Reviewer,
 };
 
 const ORIGIN: &str = "https://gitlab.example";
@@ -102,9 +103,13 @@ fn row_with(fields: &Value) -> MergeRequestRow {
     page.rows.into_iter().next().unwrap()
 }
 
+/// GitLab's conflict, its lines not counted until the local check reports.
 fn conflicts(also: &[BlockedReason]) -> Readiness {
     Readiness::Conflicts {
         also: also.to_vec(),
+        count: ConflictCount::NotCounted {
+            why: NotCountedReason::Checking,
+        },
     }
 }
 

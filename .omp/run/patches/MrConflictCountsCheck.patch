@@ -1,0 +1,3066 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index c828c40..8c52786 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -4739,8 +4739,11 @@ dependencies = [
+  "url",
+  "yamt-conflict-repo",
+  "yamt-gitio",
++ "yamt-local-merge",
++ "yamt-merge-core",
+  "yamt-range",
+  "yamt-review",
++ "yamt-session",
+ ]
+ 
+ [[package]]
+diff --git a/crates/gitio/AGENTS.md b/crates/gitio/AGENTS.md
+index 49567f6..8ed4748 100644
+--- a/crates/gitio/AGENTS.md
++++ b/crates/gitio/AGENTS.md
+@@ -10,6 +10,6 @@ The merge-request fetch (`src/fetch.rs`, plan §2 #128–#135): `Repo::fetch_wit
+ 
+ The merge-request merge in the user's own checkout (`src/fetch.rs`, `src/branch.rs`, `src/push.rs`, `src/repo.rs`, plan §2 #138–#143): a run that talks to a server is one helper, `fetch.rs` `run_without_prompts(command, verb, timeout)`: the no-prompt environment above (`refuse_prompts`), the argv logged at `debug`, `run_with_deadline`, and `Err` "cannot run git <verb>: …" or "git <verb> got no answer within N s"; the push reads only the `Finished` run it gives, and both fetches and `remote_refs` go through `stdout_without_prompts`, the same run with a non-zero exit as `Err` too (git's first stderr line, else "git <verb> failed: <status>"), the one place that wording lives. `Repo::fetch_branches(remote, branches, timeout)` runs the same fetch with one `+refs/heads/<b>:refs/remotes/<remote>/<b>` refspec per branch, so it writes those remote-tracking refs and nothing else, forced over a rebased branch (no `FETCH_HEAD`; `--refmap=` keeps the configured refspec from updating others); the caller refuses a branch name holding ':'. `is_ancestor(ancestor, of)` runs `merge-base --is-ancestor` (exit 0 true, 1 false, else `GitFailed`). `has_tracked_changes()` runs `status --porcelain=v1 -z --untracked-files=no` (any staged, unstaged or unmerged entry; untracked files do not count). `git_path(name)` is public: `rev-parse --git-path <name>`. A GitLab name is never read as an option: `--end-of-options` comes before it wherever git would parse a leading `-` as a flag, and `-B`'s value is a name whatever it starts with (`tests/branch.rs` `*_reads_a_leading_dash_as_*`). `checkout_branch_at(branch, commit)` runs `checkout --quiet -B <branch> <commit>` (an existing branch keeps its `branch.*` config). `checkout_branch(branch)` runs `checkout --quiet --end-of-options <branch> --`. `set_upstream(branch, remote)` runs `config branch.<b>.remote <remote>` then `config branch.<b>.merge refs/heads/<b>`. `delete_branch(branch)` runs `branch --quiet -D --end-of-options <branch>` (its config goes too). `move_branch(branch, commit)` runs `branch --quiet --force --end-of-options <branch> <commit>` (the config stays; both refuse a branch checked out in any worktree). `reset_keep(commit)` runs `reset --quiet --keep <commit>`. `merge_no_commit(rev)` runs `merge --no-ff --no-commit --end-of-options <rev>` (`--no-ff` leaves `MERGE_HEAD` even when HEAD could fast-forward) and answers `GitRun` (a non-zero exit is not an `Err`, as `continue_operation`). The checkouts, the reset and the merge run without a deadline (`run_to_success`/`run_to_end`), the config and branch writes with `GIT_TIMEOUT`. `Repo::push_branch(remote, branch, timeout)` runs `push --porcelain --no-follow-tags --recurse-submodules=no --end-of-options <remote> refs/heads/<b>:refs/heads/<b>` (never `+`, never `--force`; a configured `remote.<name>.push` does not apply) with the no-prompt environment, killed at `timeout` — callers pass `PUSH_TIMEOUT`, 120 s; `Err(String)` is the ref's porcelain summary and reason when its flag is `!` ("[rejected] (fetch first)"), else git's first `fatal:`/`error:` stderr line, else the exit status. `tests/branch.rs`, `tests/push.rs` and `tests/fetch.rs` run each against real tempdir repositories and a bare remote.
+ 
+-The local conflict check's git runs (`src/merge_tree.rs`, `src/ls_remote.rs`, `src/objects.rs`; RK52): `Repo::merge_tree(first, second, timeout)` runs `-c attr.tree=<first> -c core.attributesFile= merge-tree --write-tree <first> <second>` with `GIT_ATTR_NOSYSTEM=1` through `run` (`Access::Write`: it leaves the merge's objects unreferenced) and answers `MergeOutcome` (`Clean` on exit 0, `Conflicts` on exit 1 with an empty stderr; git also exits 1 for a commit it cannot find, with a message, which stays `GitFailed`), never touching the index, the worktree or a ref; never with the no-object option, which git 2.50.1 was measured answering clean for a real conflict (`docs/slices/briefs/local-conflicts-no-quiet.md`). Attributes come from `first`'s tree only (plan §2 #197): never the working tree, the global or the system file; `$GIT_DIR/info/attributes` still applies, and git before 2.43 ignores `attr.tree` (the attribute tests in `tests/local_check.rs` skip it). `merge_tree_supported(GitVersion)` is false before 2.38, which has no `--write-tree`; `FIRST_WITH_WRITE_TREE` is the only place that version lives. `Repo::remote_refs(remote, patterns, timeout)` runs `ls-remote --refs --end-of-options <remote> <patterns>` through `fetch.rs` `stdout_without_prompts` and gives each `<oid>\t<name>` line as a `RemoteRef { name, id }` in git's order (no object fetched, nothing written; `Err(String)` git's first stderr line, the exit status, or "git ls-remote printed …" for an unreadable line). `Repo::missing_commits(ids)` names, in the order given, every id that is missing or not a commit, from one `objects.rs` `batch_check`. `batch_check(ids, fields, LazyFetch)` is the one `cat-file --batch-check='%(objectname) <fields>' --buffer` runner (`blob_sizes` uses it too): no run for no ids, one answer per id in order with the echoed id checked and stripped, else `UnexpectedOutput`. merge-tree and `missing_commits` (`LazyFetch::Refused`) run with `objects.rs` `refuse_lazy_fetch` (`GIT_NO_LAZY_FETCH=1`, git 2.45+), so a partial clone fails on an object it lacks, or calls it missing, instead of fetching it from its promisor remote; `blob_sizes` keeps `LazyFetch::Allowed`. `tests/local_check.rs` runs each against real tempdir repositories, a bare remote (the no-prompt environment recorded for `remote_refs`) and a blobless partial clone whose server records any contact. `Oid` derives `Hash`.
++The local conflict check's git runs (`src/merge_tree.rs`, `src/ls_remote.rs`, `src/objects.rs`, `src/blob.rs`; RK52): `Repo::merge_tree(first, second, timeout)` runs `-c attr.tree=<first> -c core.attributesFile= merge-tree --write-tree -z --no-messages <first> <second>` with `GIT_ATTR_NOSYSTEM=1` through `run.rs` `finished_within` (`Access::Write`: it leaves the merge's objects unreferenced) and answers `MergeOutcome` (`Clean` on exit 0, `Conflicts { stages }` on exit 1 with an empty stderr, `stages` the `StageEntry` records git prints after the tree id — the stages `git merge` would leave in the index, `first`'s as stage 2, parsed by `entry.rs` `parse_unmerged` naming `merge-tree`; git also exits 1 for a commit it cannot find, with a message, which stays `GitFailed`), never touching the index, the worktree or a ref; never with the no-object option, which git 2.50.1 was measured answering clean for a real conflict (`docs/slices/briefs/local-conflicts-no-quiet.md`). Attributes come from `first`'s tree only (plan §2 #197): never the working tree, the global or the system file; `$GIT_DIR/info/attributes` still applies, and git before 2.43 ignores `attr.tree` (the attribute tests in `tests/local_check.rs` skip it). `merge_tree_supported(GitVersion)` is false before 2.38, which has no `--write-tree`; `FIRST_WITH_WRITE_TREE` is the only place that version lives. `StageEntry::is_regular_file` reads the mode's type bits. `Repo::remote_refs(remote, patterns, timeout)` runs `ls-remote --refs --end-of-options <remote> <patterns>` through `fetch.rs` `stdout_without_prompts` and gives each `<oid>\t<name>` line as a `RemoteRef { name, id }` in git's order (no object fetched, nothing written; `Err(String)` git's first stderr line, the exit status, or "git ls-remote printed …" for an unreadable line). `Repo::missing_commits(ids)` names, in the order given, every id that is missing or not a commit, from one `objects.rs` `batch_check`. `batch_check(ids, fields, LazyFetch)` is the one `cat-file --batch-check='%(objectname) <fields>' --buffer` runner (`blob_sizes` and `local_blob_sizes` use it too): no run for no ids, one answer per id in order with the echoed id checked and stripped, else `UnexpectedOutput`. merge-tree, `missing_commits` and the conflict count's two local reads — `local_blob_sizes` (`LazyFetch::Refused`: a blob the clone lacks answers `None`) and `local_blob_reader` (`cat-file --batch`: `Error::BlobMissing`) — run with `objects.rs` `refuse_lazy_fetch` (`GIT_NO_LAZY_FETCH=1`, git 2.45+), so a partial clone fails on an object it lacks, or calls it missing, instead of fetching it from its promisor remote; `blob_sizes` and `blob_reader` keep fetching (the merge window). `tests/local_check.rs` runs each against real tempdir repositories, a bare remote (the no-prompt environment recorded for `remote_refs`) and a blobless partial clone whose server records any contact, and pins `merge_tree`'s stages against `ls-files -u` after a `git merge` of the same commits. `Oid` derives `Hash`.
+ 
+ glab (`src/glab.rs`, plan §2 #118, #128–#135, #181): `Glab::find()` (the first runnable `glab` on PATH, `program.rs` `program_in`; `None` when not installed), `Glab::at(program)`, `with_timeout` (default `GLAB_TIMEOUT`, 20 s); `run(cwd, args, stdin)` → `GlabRun` = `Printed { stdout }` | `Failed { status, stdout, stderr }` | `TimedOut`, with the user's environment plus `NO_COLOR=1` and `GIT_TERMINAL_PROMPT=0`, stdin closed or written and closed, a glab that cannot start `Error::GlabIo { program, source }`; `get(cwd, args)` → stdout or `Err(String)`: glab's `last_line` of stderr (its error comes after any notice), else the exit status or signal in words, `TIMED_OUT` (`"glab timed out"`) at the deadline; `post(cwd, args, body)` the same with `body` on stdin; `send(cwd, args, body)` → `HttpCall` (`args` must hold `--include`; `body` None closes stdin), read by `glab/http.rs` `http_call`: `Answered(HttpAnswer { status, body, glab_line })` when stdout starts with an `HTTP/…` status line (`body` what follows the first CRLF CRLF, `glab_line` glab's last stderr line), else `NotAnswered(reason)` (glab could not run, `TIMED_OUT`, glab's last line, else "glab printed no HTTP answer"); `HttpAnswer::reason()` in this order: GitLab's string `message` (another `message` as JSON text), its `error`, `glab_line`, `HTTP <status>`; `is_success` is 2xx; `auth_status(cwd)` → `AuthStatus` = `LoggedIn` | `LoggedOut { detail }` (glab's first line of stderr, else stdout, naming the instance) | `Failed { message }` (could not run, or `TIMED_OUT`). `first_line`/`last_line`: the first or last non-blank line, trimmed, of bytes decoded lossily. `tests/glab.rs` runs the committed `scripts/fake-glab` on the `tests/glab/runner` scenario through a symlink (stdin and stdout, a failure's exit and streams, a hang's timeout, the environment overrides in a child process, a missing glab, `send`'s body on stdin and its answer).
+diff --git a/crates/gitio/src/blob.rs b/crates/gitio/src/blob.rs
+index f800a48..301778e 100644
+--- a/crates/gitio/src/blob.rs
++++ b/crates/gitio/src/blob.rs
+@@ -13,7 +13,16 @@ const TYPE_AND_SIZE: &str = "%(objecttype) %(objectsize)";
+ impl Repo {
+     /// one `git cat-file --batch-check` run over all ids; answers in input order; None = missing; a gitlink id is never asked
+     pub fn blob_sizes(&self, oids: &[Oid]) -> Result<Vec<Option<u64>>> {
+-        let answers = self.batch_check(oids, TYPE_AND_SIZE, LazyFetch::Allowed)?;
++        self.sizes(oids, LazyFetch::Allowed)
++    }
++
++    /// `blob_sizes`, never fetching from a promisor remote: a blob the clone lacks answers `None`.
++    pub fn local_blob_sizes(&self, oids: &[Oid]) -> Result<Vec<Option<u64>>> {
++        self.sizes(oids, LazyFetch::Refused)
++    }
++
++    fn sizes(&self, oids: &[Oid], lazy_fetch: LazyFetch) -> Result<Vec<Option<u64>>> {
++        let answers = self.batch_check(oids, TYPE_AND_SIZE, lazy_fetch)?;
+         answers.iter().map(|answer| blob_size(answer)).collect()
+     }
+ }
+diff --git a/crates/gitio/src/entry.rs b/crates/gitio/src/entry.rs
+index 2c8b2f6..b37decc 100644
+--- a/crates/gitio/src/entry.rs
++++ b/crates/gitio/src/entry.rs
+@@ -65,18 +65,29 @@ pub struct StageEntry {
+     pub path: PathBuf,
+ }
+ 
++impl StageEntry {
++    /// A regular file (mode type bits `0o100000`), not a link or a submodule.
++    #[must_use]
++    pub fn is_regular_file(&self) -> bool {
++        self.mode & FILE_TYPE_BITS == REGULAR_FILE
++    }
++}
++
+ pub(crate) const LS_FILES: &str = "ls-files";
+ const OCTAL: u32 = 8;
++/// git's object modes (git `cache.h` `S_IFMT`, `S_IFREG`): the type bits and a regular file's.
++const FILE_TYPE_BITS: u32 = 0o170_000;
++const REGULAR_FILE: u32 = 0o100_000;
+ 
+-// git-ls-files(1) `-z`: records `<mode> SP <oid> SP <stage> TAB <path> NUL`, path unquoted.
+-pub(crate) fn parse_unmerged(output: &[u8]) -> Result<Vec<StageEntry>> {
++// git-ls-files(1) `-z`: records `<mode> SP <oid> SP <stage> TAB <path> NUL`, path unquoted; `command` printed them.
++pub(crate) fn parse_unmerged(output: &[u8], command: &'static str) -> Result<Vec<StageEntry>> {
+     let mut entries = Vec::new();
+     for record in output.split(|&byte| byte == b'\0') {
+         if record.is_empty() {
+             continue;
+         }
+         let entry = parse_record(record).ok_or_else(|| Error::UnexpectedOutput {
+-            command: LS_FILES,
++            command,
+             output: String::from_utf8_lossy(record).into_owned(),
+         })?;
+         entries.push(entry);
+@@ -168,7 +179,7 @@ mod tests {
+     #[test]
+     fn ls_files_record_parses_into_stage_entry() {
+         let output = format!("100644 {OID} 2\tdir/a b.txt\0");
+-        let entries = parse_unmerged(output.as_bytes()).unwrap();
++        let entries = parse_unmerged(output.as_bytes(), LS_FILES).unwrap();
+         let expected = StageEntry {
+             mode: 0o100_644,
+             oid: Oid::parse(OID).unwrap(),
+@@ -181,7 +192,7 @@ mod tests {
+     #[test]
+     fn stage_zero_record_is_unexpected_output() {
+         let output = format!("100644 {OID} 0\ta.txt\0");
+-        let error = parse_unmerged(output.as_bytes()).unwrap_err();
++        let error = parse_unmerged(output.as_bytes(), LS_FILES).unwrap_err();
+         assert!(matches!(
+             error,
+             Error::UnexpectedOutput {
+@@ -196,4 +207,20 @@ mod tests {
+         assert!(Oid::parse(&OID.to_uppercase()).is_err());
+         assert!(Oid::parse(&OID[1..]).is_err());
+     }
++
++    #[test]
++    fn only_a_regular_file_s_mode_is_a_regular_file() {
++        let entry = |mode| StageEntry {
++            mode,
++            oid: Oid::parse(OID).unwrap(),
++            stage: Stage::Base,
++            path: PathBuf::from("a"),
++        };
++        for mode in [0o100_644, 0o100_755] {
++            assert!(entry(mode).is_regular_file(), "{mode:o}");
++        }
++        for mode in [0o120_000, 0o160_000, 0o040_000] {
++            assert!(!entry(mode).is_regular_file(), "{mode:o}");
++        }
++    }
+ }
+diff --git a/crates/gitio/src/lib.rs b/crates/gitio/src/lib.rs
+index 09c126e..4b49180 100644
+--- a/crates/gitio/src/lib.rs
++++ b/crates/gitio/src/lib.rs
+@@ -5,8 +5,8 @@
+ //! fetches a merge request's commits without writing a ref, or its branches into their remote-tracking branches
+ //! (`fetch.rs`); creates, checks out, moves and deletes a branch and starts a merge (`branch.rs`); pushes a branch
+ //! (`push.rs`); lists a remote's refs (`ls_remote.rs`), finds which commits the object store lacks (`objects.rs`) and
+-//! tells whether two commits merge cleanly without a worktree (`merge_tree.rs`); runs glab, GitLab's command line,
+-//! the same way, and reads the HTTP answer `glab api --include` prints (`glab/http.rs`).
++//! merges two commits without a worktree, answering clean or the stages left conflicted (`merge_tree.rs`); runs
++//! glab, GitLab's command line, the same way, and reads the HTTP answer `glab api --include` prints (`glab/http.rs`).
+ #![forbid(unsafe_code)]
+ 
+ mod abort_continue;
+diff --git a/crates/gitio/src/merge_tree.rs b/crates/gitio/src/merge_tree.rs
+index 0dcb557..a4e4fb4 100644
+--- a/crates/gitio/src/merge_tree.rs
++++ b/crates/gitio/src/merge_tree.rs
+@@ -1,9 +1,9 @@
+ use std::time::Duration;
+ 
+-use crate::entry::Oid;
++use crate::entry::{Oid, StageEntry, parse_unmerged};
+ use crate::objects::refuse_lazy_fetch;
+ use crate::repo::Repo;
+-use crate::run::{Access, run};
++use crate::run::{Access, argv, failure, finished_within};
+ use crate::{Error, GitVersion, Result};
+ 
+ const MERGE_TREE: &str = "merge-tree";
+@@ -20,23 +20,27 @@ pub fn merge_tree_supported(version: GitVersion) -> bool {
+     version >= FIRST_WITH_WRITE_TREE
+ }
+ 
+-/// Whether git's merge of two commits is clean.
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
++/// git's merge of two commits: clean, or its conflicted stages as `git merge` would leave them in the index.
++#[derive(Clone, Debug, PartialEq, Eq)]
+ pub enum MergeOutcome {
+     Clean,
+-    Conflicts,
++    /// Every conflicted stage in git's order (by path), `first`'s side as stage 2; empty for a conflict no file
++    /// shows (a directory rename, git-merge-tree(1) "MISTAKES TO AVOID").
++    Conflicts {
++        stages: Vec<StageEntry>,
++    },
+ }
+ 
+ impl Repo {
+-    /// `git merge-tree --write-tree <first> <second>`: exit 0 → `Clean`, exit 1 with nothing on stderr → `Conflicts`,
+-    /// any other exit → `Error::GitFailed`; killed at `timeout` → `Error::Timeout`. Leaves the merge's objects
+-    /// unreferenced in the object store; never reads or writes the index, the working tree or a ref
+-    /// (git-merge-tree(1)), and never fetches an object a partial clone lacks: the run fails instead.
+-    /// No `--quiet`: git 2.50.1 exited 0 on a content conflict the plain form reports (brief local-conflicts-no-quiet).
+-    /// Attributes come from `first`'s tree only (`attr.tree`), never the working tree, the global or the system
+-    /// file (gitattributes(5); git(1) "ENVIRONMENT" `GIT_ATTR_NOSYSTEM`); except `$GIT_DIR/info/attributes`, which
+-    /// gitattributes(5) reads with the highest precedence, and git before 2.43, which ignores `attr.tree` (git
+-    /// 2.43.0 release notes).
++    /// `git merge-tree --write-tree -z --no-messages <first> <second>`: exit 0 → `Clean`, exit 1 with nothing on
++    /// stderr → `Conflicts` with the stages it lists, any other exit → `Error::GitFailed`; killed at `timeout` →
++    /// `Error::Timeout`. Leaves the merge's objects unreferenced in the object store; never reads or writes the
++    /// index, the working tree or a ref (git-merge-tree(1)), and never fetches an object a partial clone lacks: the
++    /// run fails instead. No `--quiet`: git 2.50.1 exited 0 on a content conflict the plain form reports (brief
++    /// local-conflicts-no-quiet). Attributes come from `first`'s tree only (`attr.tree`), never the working tree,
++    /// the global or the system file (gitattributes(5); git(1) "ENVIRONMENT" `GIT_ATTR_NOSYSTEM`); except
++    /// `$GIT_DIR/info/attributes`, which gitattributes(5) reads with the highest precedence, and git before 2.43,
++    /// which ignores `attr.tree` (git 2.43.0 release notes).
+     pub fn merge_tree(&self, first: &Oid, second: &Oid, timeout: Duration) -> Result<MergeOutcome> {
+         let attributes_tree = format!("attr.tree={}", first.as_str());
+         let args = [
+@@ -46,26 +50,44 @@ impl Repo {
+             NO_GLOBAL_ATTRIBUTES,
+             MERGE_TREE,
+             "--write-tree",
++            "-z",
++            "--no-messages",
+             first.as_str(),
+             second.as_str(),
+         ];
+         let mut command = self.command(Access::Write, &args);
+         refuse_lazy_fetch(&mut command);
+         command.env("GIT_ATTR_NOSYSTEM", "1");
++        let args = argv(&command);
++        let finished = finished_within(command, &args, None, timeout)?;
++        if finished.status.success() {
++            return Ok(MergeOutcome::Clean);
++        }
+         // git also exits 1 for a commit it cannot find, printing "merge-tree: <id> - not something we can merge"
+         // (measured with git 2.56); a conflict leaves stderr empty.
+-        match run(command, None, timeout) {
+-            Ok(_) => Ok(MergeOutcome::Clean),
+-            Err(Error::GitFailed {
+-                status: Some(CONFLICTS_STATUS),
+-                stderr,
+-                ..
+-            }) if stderr.is_empty() => Ok(MergeOutcome::Conflicts),
+-            Err(error) => Err(error),
++        if finished.status.code() == Some(CONFLICTS_STATUS)
++            && finished.stderr.trim_ascii().is_empty()
++        {
++            let stages = conflicted_stages(&finished.stdout)?;
++            return Ok(MergeOutcome::Conflicts { stages });
+         }
++        Err(failure(args, &finished))
+     }
+ }
+ 
++// git v2.38.0 builtin/merge-tree.c `real_merge`: with `-z` and `--no-messages`, the tree id NUL, then one
++// `ls-files -u -z` record per conflicted stage, and nothing else.
++fn conflicted_stages(output: &[u8]) -> Result<Vec<StageEntry>> {
++    let mut parts = output.splitn(2, |&byte| byte == b'\0');
++    let tree = parts.next().unwrap_or_default();
++    let stages = parts.next().ok_or_else(|| Error::UnexpectedOutput {
++        command: MERGE_TREE,
++        output: String::from_utf8_lossy(output).into_owned(),
++    })?;
++    Oid::parse(&String::from_utf8_lossy(tree))?;
++    parse_unmerged(stages, MERGE_TREE)
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -85,4 +107,49 @@ mod tests {
+         assert!(supported(2, 38));
+         assert!(supported(3, 0));
+     }
++
++    const TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
++    const BLOB: &str = "0123456789abcdef0123456789abcdef01234567";
++
++    use std::path::Path;
++
++    use crate::entry::Stage;
++
++    #[test]
++    fn the_tree_id_then_each_stage_record_parse_into_the_stages() {
++        let output = format!("{TREE}\0100644 {BLOB} 2\ta b.txt\0120000 {BLOB} 3\ta b.txt\0");
++
++        let stages = conflicted_stages(output.as_bytes()).unwrap();
++
++        let modes: Vec<(u32, Stage)> = stages
++            .iter()
++            .map(|entry| (entry.mode, entry.stage))
++            .collect();
++        assert_eq!(
++            modes,
++            [(0o100_644, Stage::Ours), (0o120_000, Stage::Theirs)]
++        );
++        assert!(
++            stages
++                .iter()
++                .all(|entry| entry.path == Path::new("a b.txt"))
++        );
++        assert_eq!(
++            conflicted_stages(format!("{TREE}\0").as_bytes()).unwrap(),
++            []
++        );
++    }
++
++    #[test]
++    fn output_without_a_tree_id_and_its_nul_or_with_a_message_is_unexpected() {
++        let message = format!("{TREE}\0Auto-merging a.txt\0");
++        for output in [TREE.to_owned(), "tree\0".to_owned(), message] {
++            let parsed = conflicted_stages(output.as_bytes());
++
++            assert!(
++                matches!(parsed, Err(Error::UnexpectedOutput { .. })),
++                "{output:?}: {parsed:?}"
++            );
++        }
++    }
+ }
+diff --git a/crates/gitio/src/repo.rs b/crates/gitio/src/repo.rs
+index 1266634..1788613 100644
+--- a/crates/gitio/src/repo.rs
++++ b/crates/gitio/src/repo.rs
+@@ -5,6 +5,7 @@ use std::process::Command;
+ 
+ use crate::blob::{BlobReader, CAT_FILE};
+ use crate::entry::{LS_FILES, Oid, index_info, parse_unmerged, path_from_git};
++use crate::objects::refuse_lazy_fetch;
+ use crate::program::program_in;
+ use crate::run::{Access, GIT_TIMEOUT, git_command, git_command_as_user, run};
+ use crate::{Error, Result, StageEntry};
+@@ -67,7 +68,7 @@ impl Repo {
+ 
+     pub fn unmerged(&self) -> Result<Vec<StageEntry>> {
+         let command = self.command(Access::Read, &[LS_FILES, "-u", "-z"]);
+-        parse_unmerged(&run(command, None, GIT_TIMEOUT)?)
++        parse_unmerged(&run(command, None, GIT_TIMEOUT)?, LS_FILES)
+     }
+ 
+     pub fn commit_named(&self, name: &str) -> Result<Option<Oid>> {
+@@ -154,6 +155,13 @@ impl Repo {
+         BlobReader::spawn(self.command(Access::Read, &[CAT_FILE, "--batch"]))
+     }
+ 
++    /// `blob_reader`, failing on a blob the clone lacks (`Error::BlobMissing`) instead of fetching it.
++    pub fn local_blob_reader(&self) -> Result<BlobReader> {
++        let mut command = self.command(Access::Read, &[CAT_FILE, "--batch"]);
++        refuse_lazy_fetch(&mut command);
++        BlobReader::spawn(command)
++    }
++
+     pub fn restore_stages(&self, entries: &[StageEntry]) -> Result<()> {
+         let command = self.command(Access::Write, &["update-index", "-z", "--index-info"]);
+         run(command, Some(index_info(entries)), GIT_TIMEOUT)?;
+diff --git a/crates/gitio/src/run.rs b/crates/gitio/src/run.rs
+index c113248..41d58ae 100644
+--- a/crates/gitio/src/run.rs
++++ b/crates/gitio/src/run.rs
+@@ -103,7 +103,7 @@ pub(crate) fn run_to_success(command: Command) -> Result<Vec<u8>> {
+     Ok(finished.stdout)
+ }
+ 
+-fn failure(args: Vec<String>, finished: &Finished) -> Error {
++pub(crate) fn failure(args: Vec<String>, finished: &Finished) -> Error {
+     Error::GitFailed {
+         args,
+         status: finished.status.code(),
+@@ -134,22 +134,31 @@ pub(crate) fn run_accepting(
+     accepts: fn(ExitStatus) -> bool,
+ ) -> Result<Vec<u8>> {
+     let args = argv(&command);
+-    tracing::debug!(?args, "running git");
+-    let finished = match run_with_deadline(command, stdin, timeout)? {
+-        Waited::Exited(finished) => finished,
+-        Waited::TimedOut => {
+-            return Err(Error::Timeout {
+-                args,
+-                after: timeout,
+-            });
+-        }
+-    };
++    let finished = finished_within(command, &args, stdin, timeout)?;
+     if !accepts(finished.status) {
+         return Err(failure(args, &finished));
+     }
+     Ok(finished.stdout)
+ }
+ 
++/// `run_with_deadline` of `command`, whose argv is `args`, logged; killed at `timeout` → `Error::Timeout`, any exit
++/// → what it printed.
++pub(crate) fn finished_within(
++    command: Command,
++    args: &[String],
++    stdin: Option<Vec<u8>>,
++    timeout: Duration,
++) -> Result<Finished> {
++    tracing::debug!(?args, "running git");
++    match run_with_deadline(command, stdin, timeout)? {
++        Waited::Exited(finished) => Ok(finished),
++        Waited::TimedOut => Err(Error::Timeout {
++            args: args.to_vec(),
++            after: timeout,
++        }),
++    }
++}
++
+ /// Runs `command` with stdin closed, or given `stdin` written and closed, and kills it at `timeout`. A failed
+ /// write counts only after an exit 0: a program that failed may well have stopped reading.
+ pub(crate) fn run_with_deadline(
+diff --git a/crates/gitio/tests/local_check.rs b/crates/gitio/tests/local_check.rs
+index 0a0ff7d..8f2e24d 100644
+--- a/crates/gitio/tests/local_check.rs
++++ b/crates/gitio/tests/local_check.rs
+@@ -4,9 +4,10 @@ use std::fs;
+ use std::path::{Path, PathBuf};
+ use std::time::Duration;
+ 
+-use yamt_conflict_repo::{ConflictFile, FileKind, TempDir, diverged_repo, git_ok};
++use yamt_conflict_repo::{ConflictFile, FileKind, TempDir, diverged_repo, git, git_ok};
+ use yamt_gitio::{
+-    Error, FETCH_TIMEOUT, GitVersion, MergeOutcome, Oid, RemoteRef, Repo, merge_tree_supported,
++    Error, FETCH_TIMEOUT, GitVersion, MergeOutcome, Oid, RemoteRef, Repo, Stage, StageEntry,
++    merge_tree_supported,
+ };
+ 
+ const MERGE_TIMEOUT: Duration = Duration::from_secs(30);
+@@ -80,7 +81,104 @@ fn merge_tree_is_clean_for_disjoint_changes_and_conflicts_for_the_same_line() {
+     );
+ 
+     assert_eq!(clean.unwrap(), MergeOutcome::Clean);
+-    assert_eq!(conflicts.unwrap(), MergeOutcome::Conflicts);
++    let conflicts = conflicts.unwrap();
++    assert!(
++        matches!(conflicts, MergeOutcome::Conflicts { .. }),
++        "{conflicts:?}"
++    );
++}
++
++/// One path of each kind of conflict, a path with a space among them.
++const KINDS_OF_CONFLICT: [ConflictFile<'static>; 4] = [
++    ConflictFile {
++        path: "content.txt",
++        kind: FileKind::Regular,
++        base: Some(b"base\n"),
++        local: Some(b"local\n"),
++        remote: Some(b"remote\n"),
++    },
++    ConflictFile {
++        path: "added.txt",
++        kind: FileKind::Regular,
++        base: None,
++        local: Some(b"added locally\n"),
++        remote: Some(b"added remotely\n"),
++    },
++    ConflictFile {
++        path: "deleted.txt",
++        kind: FileKind::Regular,
++        base: Some(b"kept\n"),
++        local: Some(b"changed\n"),
++        remote: None,
++    },
++    ConflictFile {
++        path: "with space.txt",
++        kind: FileKind::Regular,
++        base: Some(b"one\n"),
++        local: Some(b"two\n"),
++        remote: Some(b"three\n"),
++    },
++];
++
++fn stages_of(outcome: MergeOutcome) -> Vec<StageEntry> {
++    match outcome {
++        MergeOutcome::Conflicts { stages } => stages,
++        MergeOutcome::Clean => panic!("expected conflicts"),
++    }
++}
++
++/// The stages `git merge <merged>` leaves on a checkout of `checked_out`, then the merge aborted.
++fn stages_git_merge_leaves(repo: &Repo, checked_out: &str, merged: &str) -> Vec<StageEntry> {
++    let root = repo.root();
++    git_ok(root, &["checkout", "--quiet", checked_out]).unwrap();
++    let merge = git(root, &["merge", "--quiet", merged]).unwrap();
++    assert_eq!(merge.status.code(), Some(1), "{merge:?}");
++    let stages = repo.unmerged().unwrap();
++    git_ok(root, &["merge", "--abort"]).unwrap();
++    stages
++}
++
++/// `stages` with 2 and 3 swapped, in git's order: by path, then by stage.
++fn swapped(stages: Vec<StageEntry>) -> Vec<StageEntry> {
++    let mut swapped: Vec<StageEntry> = stages
++        .into_iter()
++        .map(|entry| StageEntry {
++            stage: match entry.stage {
++                Stage::Base => Stage::Base,
++                Stage::Ours => Stage::Theirs,
++                Stage::Theirs => Stage::Ours,
++            },
++            ..entry
++        })
++        .collect();
++    swapped.sort_by_key(|entry| {
++        let stage_rank = match entry.stage {
++            Stage::Base => 1,
++            Stage::Ours => 2,
++            Stage::Theirs => 3,
++        };
++        (entry.path.clone(), stage_rank)
++    });
++    swapped
++}
++
++#[test]
++fn merge_tree_lists_the_stages_git_merge_leaves() {
++    let dir = diverged_repo(&KINDS_OF_CONFLICT).unwrap();
++    let repo = Repo::discover(dir.path()).unwrap();
++    if !merge_tree_runs(&repo) {
++        return;
++    }
++    let (local, remote) = (commit(&repo, "local"), commit(&repo, "remote"));
++
++    let merged = stages_of(repo.merge_tree(&local, &remote, MERGE_TIMEOUT).unwrap());
++
++    let paths: Vec<&Path> = merged.iter().map(|entry| entry.path.as_path()).collect();
++    assert!(paths.contains(&Path::new("with space.txt")), "{paths:?}");
++    assert_eq!(merged.len(), 10, "{merged:?}");
++    let merged_into_remote = stages_git_merge_leaves(&repo, "remote", "local");
++    assert_eq!(swapped(merged_into_remote), merged);
++    assert_eq!(stages_git_merge_leaves(&repo, "local", "remote"), merged);
+ }
+ 
+ /// Also the detector for plan §2 #197 (never `--quiet`): only the plain form writes the merge's objects.
+@@ -98,7 +196,10 @@ fn a_merge_leaves_refs_status_index_and_head_alone() {
+ 
+     let merged = repo.merge_tree(&local, &remote, MERGE_TIMEOUT);
+ 
+-    assert_eq!(merged.unwrap(), MergeOutcome::Conflicts);
++    assert!(
++        matches!(merged, Ok(MergeOutcome::Conflicts { .. })),
++        "{merged:?}"
++    );
+     assert_eq!(untouched(root), before);
+     assert_ne!(text(root, &["count-objects", "-v"]), objects_before);
+ }
+@@ -180,7 +281,11 @@ fn an_untracked_gitattributes_in_the_working_tree_does_not_clean_a_conflict() {
+         return;
+     }
+ 
+-    assert_eq!(same_line_outcome(&repo), MergeOutcome::Conflicts);
++    let outcome = same_line_outcome(&repo);
++    assert!(
++        matches!(outcome, MergeOutcome::Conflicts { .. }),
++        "{outcome:?}"
++    );
+ }
+ 
+ #[test]
+@@ -197,7 +302,11 @@ fn the_users_attributes_file_does_not_clean_a_conflict() {
+         return;
+     }
+ 
+-    assert_eq!(same_line_outcome(&repo), MergeOutcome::Conflicts);
++    let outcome = same_line_outcome(&repo);
++    assert!(
++        matches!(outcome, MergeOutcome::Conflicts { .. }),
++        "{outcome:?}"
++    );
+ }
+ 
+ #[test]
+@@ -321,6 +430,19 @@ fn remote_refs_runs_with_no_prompt_of_git_ssh_or_a_credential_manager() {
+     }
+ }
+ 
++#[test]
++fn local_blob_sizes_answer_each_blob_in_order_and_an_unknown_one_as_none() {
++    let dir = diverged_repo(&SAME_LINE).unwrap();
++    let blob = |name: &str| Oid::parse(text(dir.path(), &["rev-parse", name]).trim_end()).unwrap();
++    let (local, remote) = (blob("local:a.txt"), blob("remote:a.txt"));
++    let unknown = Oid::parse(UNKNOWN_ID).unwrap();
++    let repo = Repo::discover(dir.path()).unwrap();
++
++    let sizes = repo.local_blob_sizes(&[remote, unknown, local]);
++
++    assert_eq!(sizes.unwrap(), [Some(7), None, Some(6)]);
++}
++
+ #[test]
+ fn missing_commits_names_unknown_ids_and_non_commits_in_order() {
+     let dir = diverged_repo(&SAME_LINE).unwrap();
+@@ -437,3 +559,31 @@ fn blob_sizes_of_a_partial_clone_still_fetches_a_blob_it_lacks() {
+     assert_eq!(sizes.unwrap(), [Some(7)]);
+     assert!(partial.contacted.exists());
+ }
++
++#[cfg(unix)]
++#[test]
++fn local_blob_sizes_of_a_partial_clone_answers_none_without_fetching() {
++    let partial = partial_clone();
++    let blob = text(&partial.bare, &["rev-parse", "remote:a.txt"]);
++    let blob = Oid::parse(blob.trim_end()).unwrap();
++    let repo = Repo::discover(partial.clone.path()).unwrap();
++
++    let sizes = repo.local_blob_sizes(&[blob]);
++
++    assert_eq!(sizes.unwrap(), [None]);
++    assert!(!partial.contacted.exists());
++}
++
++#[cfg(unix)]
++#[test]
++fn local_blob_reader_of_a_partial_clone_fails_without_fetching() {
++    let partial = partial_clone();
++    let blob = text(&partial.bare, &["rev-parse", "remote:a.txt"]);
++    let blob = Oid::parse(blob.trim_end()).unwrap();
++    let repo = Repo::discover(partial.clone.path()).unwrap();
++
++    let read = repo.local_blob_reader().unwrap().read(&blob);
++
++    assert!(matches!(read, Err(Error::BlobMissing { .. })), "{read:?}");
++    assert!(!partial.contacted.exists());
++}
+diff --git a/crates/merge-requests/AGENTS.md b/crates/merge-requests/AGENTS.md
+index 5ae7584..c93578e 100644
+--- a/crates/merge-requests/AGENTS.md
++++ b/crates/merge-requests/AGENTS.md
+@@ -1,4 +1,4 @@
+-Owner skill: `skill://rust-conventions`. The GitLab project's open merge requests for the compare and range windows (plan §2 #128–#135, #137, #138–#143, #149, #151–#153, #197; requests `docs/slices/request-merge-requests.md`, `docs/slices/request-mr-conflicts.md`, `docs/slices/request-local-conflict-check.md`, `docs/slices/request-mr-row-details.md`): `lib.rs` (the IPC types `GitLabProject` `none`/`found` (`repository`: the absolute common git dir, the key the window remembers filters by), `MergeRequestIid`, `WebPage` (a string only `WebPage::job`, `WebPage::merge_request`, `WebPage::note` and `WebPage::linked` make), `ListEnd` `loaded`/`cut`/`glabMissing`/`notLoggedIn`/`failed`, `OpenReply` `opened`/`alreadyOpen`/`preparing`/`notOpen`/`noRemote`/`fetchFailed`/`missingCommit`/`startFailed`/`glabMissing`/`notLoggedIn`/`failed`, `PageOpened` `opened`/`notOffered`/`failed`, `ResolveRefusal` `notOpen`/`fromFork`/`noRemote`/`glabMissing`/`notLoggedIn`/`failed` (payload fields snake_case, as `yamt_review::NotLinedUp`), `RangeToOpen` (`root`, `spec` `<base_sha>..<head_sha>`, `project` the logged-in project's full path, `iid`, `names` the merge request's `yamt_range::MergeRequestNames` (last paragraph); not IPC), `ResolveTarget` (`root`, `iid`, `remote`, `branch`, `target`; not IPC); `PAGE_SIZE` 100, `MAX_MERGE_REQUESTS` 500, `MAX_FAILED_JOBS` 50; every module's public types re-exported; `Glab` re-exported; ≤ 400 lines), `row.rs` (a list row's IPC types: `CiStatus` (seven, camelCase), `FailedJob`, `Pipeline`, `ChangeSize` (`additions`, `deletions`, `files`), `Readiness` `ready`/`conflicts { also }`/`needsRebase`/`checking`/`blocked { reason }`/`mergesCleanly` (only from a clean local merge of a row GitLab calls conflicting or has not checked), `CheckedRow` (`iid`, `readiness`: a row the local check changed), `BlockedReason` (GitLab's seventeen blockers and `other { status }`), `MergeRequestRow` (`createdAt` as GitLab sent it, `author` or `None`, `assignees`, `reviewers` (`Reviewer`s), `labels` (`Label`s, GitLab's order), `openDiscussions` a single number, `approvedBy` (people; the approvals count is its length), `mayRerequest` (GitLab's `userPermissions.updateMergeRequest`: re-requesting a review and adding or removing assignees and reviewers; the name stays), `page` its GitLab page or `None`, `size` or `None`, `readiness`, `fromFork`, `hasDescription` (GitLab's description holds more than white space)), `MergeRequestPage` (`me`, `rows`)), `people.rs` (the IPC types `Person` (`username`, `name`, `picture`), `PersonPicture` `uploaded`/`gravatar { address }`/`none`, `ReviewState` `requested`/`reviewed`/`approved`/`changesRequested`, `Reviewer` (`person`, `state`); the query nodes `UserNode` (`name` defaults to empty: older recorded pages name approvers by username only) and `ReviewerNode`; `People`: turns nodes into people through `avatar_source`, collecting each uploaded picture as an `OfferedPicture` and each unknown review state; the one fold of the review state (GitLab's `uncollapsed_reviewer_list.vue` order): `approved: true` → approved whatever the state, else `UNREVIEWED`/`REVIEW_STARTED`/null/missing → requested, `REVIEWED`/`UNAPPROVED` → reviewed, `APPROVED` → approved, `REQUESTED_CHANGES` → changes requested, any other text requested and warned of once per load (`warn_unknown_review_state`); `is_awaiting_review`: the fold says requested), `labels.rs` (the IPC types `Label` (`title`, `colors`) and `LabelColors` (`background`, `text`); `label`: both colours `#` then 3 or 6 hex digits, else no colours), `picture.rs` (`avatar_source(origin, avatar_url)`, the only maker of `GravatarAddress` (IPC, a string) and, beside `image_of` (a description's upload, below), of `PictureAddress` (an uploaded avatar's or upload's `https` address on the project's GitLab, never sent to the window): a path starting `/`, or an address of the project's https `origin` (same host and port), whose path is `(/segment)*/uploads/-/system/user/avatar/<digits>/<file>` (`web_page.rs`' segment rule, no `..`), an optional query of `[A-Za-z0-9=&._-]` → uploaded (none off https); `https://secure.gravatar.com` or `https://www.gravatar.com` + `/avatar/<32 or 64 hex digits>` + an optional query of `[A-Za-z0-9=&%._-]` → Gravatar; anything else (`http`, another host or port, a custom Gravatar host such as Libravatar, null) → none; `ImageKind` PNG/JPEG/GIF/WebP by the first bytes and its `mime`; `Picture` (`kind`, `bytes`); `fetch_picture`: an avatar by `glab api <address>` with stdin closed (`Glab::get`), refused above `MAX_PICTURE_BYTES` (1 MiB), an upload as the description paragraph says, refused above `MAX_UPLOAD_BYTES` (10 MiB); either refused when not one of the four kinds), `detect.rs` (`gitlab_repository`: offline, `Repo::discover`, `Repo::remote_urls`, `Repo::common_dir`; a remote is on GitLab when its host — scp-like, `scheme://[user@]host[:port]`, never a local path, `file://` or a drive letter — has a dot-label starting with "gitlab", or is glab's `GITLAB_HOST`/`GL_HOST`; `gitlab_remotes` keeps those, in config order; `GitLabRepository` holds the `Repo` and only its remotes on GitLab, lossy UTF-8), `project.rs` (`logged_in_project`: `glab auth status` (logged out → `NoProject::NotLoggedIn`, failed → `NoProject::Failed`), then `glab api projects/:fullpath` → `Project { full_path, web_path, web_origin }`: `full_path` for the GraphQL queries, `web_path` = `web_url` after the origin, so a GitLab under a sub-path such as `/gitlab` keeps it (#1983); path and origin only on https; `NoProject` turns into `ListEnd`, `OpenReply`, `ResolveRefusal`, `RerequestReply`, `JobLogReply`, `DiscussionsAnswer`, `PeopleSearchReply`, `PeopleChangeReply`, `DescriptionReply` and `LinksReply` through `From`: the one prelude of listing, opening, resolving, re-requesting, reading a log, reading discussions, searching people, changing a merge request's people, reading a description and reading its links), `query.rs` (the list query, the details query, the branches query, the reviewers query, the re-request mutation, the people search, the two people mutations and the links lookup (`links_args`, each part aliased by `part_name`), each a single line; `list_args`: `api graphql -f query=… -f fullPath=<path> -F first=100`, then `-f after=<cursor>`; the list's nodes ask `description` after `title`, `author { username name avatarUrl }`, `avatarUrl` on assignees, reviewers and approvers, approvers' `name`, reviewers' `mergeRequestInteraction { approved reviewState }`, `userPermissions { updateMergeRequest }`, labels' `color textColor`, and `detailedMergeStatus conflicts diffStats { additions deletions } diffRefs { baseSha } sourceProjectId targetProjectId targetBranch diffHeadSha` — per-file `diffStats`, never `diffStatsSummary`: beside `diffStatsSummary` in a list, gitlab.com answers `detailedMergeStatus: CONFLICT` for merge requests that merge clean (measured 2026-10-31, `docs/slices/briefs/mr-diff-stats.md`); 172 of 250 logged in on gitlab.com on 2026-11-04 (170 without `description`), the statuses unchanged by the new fields; `details_args`, `branches_args` and `reviewers_args`: `… -f fullPath=<path> -f iid=<n>`; the details query asks `state title sourceBranch targetBranch sourceProjectId targetProjectId sourceProject { namespace { fullPath } } diffRefs { baseSha headSha }`, the branches query `state sourceBranch targetBranch sourceProjectId targetProjectId`, the reviewers query `state reviewers { nodes { id username name avatarUrl mergeRequestInteraction { approved reviewState } } }`; `rerequest_body`: `{"query": <mergeRequestReviewerRereview mutation>, "variables": {"projectPath", "iid", "userId"}}` built by `serde_json`, the reviewer's global id a variable, sent with `GRAPHQL_BODY_ARGS` `api graphql --input -`), `page.rs` (`graphql_data`: a GraphQL answer's `data`, `errors` → `Err(first message)`; `NO_PROJECT` and `NO_MERGE_REQUEST`, the answer-shape messages every reader and write shares; `FORBIDDEN` and `NOT_FOUND`, how glab's line for an HTTP 403 or 404 ends, shared by `job_log.rs` and `picture.rs`; one list answer of a `Project` → `ParsedPage` (its rows and, beside each, its `RowToCheck`: iid, `targetBranch` (non-null in GitLab's schema), `diffHeadSha` as an `Oid` or none when null or no commit id, its `GitLabMerge`; the pictures its people offered, in the order named; the unknown review states): no data, no project or no next cursor → `Err`; open discussions = resolvable − resolved, saturating at 0, null = 0; people through `People`, labels through `label`; `may_rerequest` false when `userPermissions` is missing; `has_description` from the node's `description` (more than white space; the text goes nowhere else); GitLab's pipeline status folded into `CiStatus`, an unknown one `Pending` with a warning; a row's `readiness` is `GitLabMerge::readiness`; `size` from `diffStats`: the sums of the entries' `additions` and `deletions`, `files` the number of entries, whatever `diffRefs` says; no entries and `diffRefs` set → zero (an empty diff); no entries and `diffRefs` null or missing → `None` (GitLab sends `[]` both for an empty diff and one not computed yet, design `mr-row-details-design.md` §1.4); each count saturating into `u32`, below 0 → 0; `is_from_fork`: `sourceProjectId != Some(targetProjectId)`, a deleted source project a fork; a row's page through `WebPage::merge_request` from the project's origin and web path, job pages through `WebPage::job`), `readiness.rs` (the one fold, plan #138, #149: `GitLabMerge::read` folds GitLab's 24 `DetailedMergeStatus` values into `MergeStatus` (`MERGEABLE` mergeable, `CONFLICT` conflict, `NEED_REBASE` needs rebase, `CHECKING`/`UNCHECKED`/`PREPARING`/`APPROVALS_SYNCING`/null unchecked, the other seventeen a `BlockedReason`, an unknown one `Other { status }` with a warning) beside the `conflicts` and draft flags; `readiness`: GitLab's answer alone, conflicts first (#1998): the `conflicts` flag or a `CONFLICT` status → `Conflicts { also }`, `also` the status's blocked reason, then `Draft` for a draft; `readiness_after(MergeOutcome)`: design §2.1's table — a local conflict → `Conflicts { also }` whatever GitLab says, a clean merge → `ready` for mergeable, `mergesCleanly` for conflict or unchecked, else GitLab's status; the `conflicts` flag is not read), `check.rs` (`check_conflicts`, request rules 4–8, design §2.2: no row with a head → no git run; `Repo::version` → `require_merge_tree(GitVersion)`: `merge_tree_supported` false → stop, "git X.Y cannot merge without a checkout (needs 2.38)"; `remote_for` (none → stop); one `Repo::remote_refs` (`REMOTE_REFS_TIMEOUT` 20 s) of `refs/heads/<t>` for each distinct target of a row with a head (`require_branch_name` leaves a target holding `:` out) and `refs/merge-requests/*/head` (failed → stop); per row: no head, target or head ref not advertised → kept, head ref ≠ `diffHeadSha` → moving (rule 5), else the pair (target tip, head); pairs in `MergedPairs` sent at once (remembered); one `Repo::missing_commits` over the others' commits, then at most one `Repo::fetch_without_refs` (`FETCH_TIMEOUT`) of `refs/heads/<t>` for each missing tip and `refs/merge-requests/<iid>/head` for each missing head, deduplicated (failed → only the rows that needed it kept); `merged_in_finishing_order` merges the distinct pairs (`Repo::merge_tree(target, head)`: the plain `--write-tree`, attributes from the target commit only, plan #197) `MERGES_AT_ONCE` (2) at a time in scoped threads, `MERGE_TIMEOUT` 10 s each, none started after `MERGE_PHASE_LIMIT` 60 s, each outcome into `MergedPairs` and then every row of that pair sent through `on_checked` when `readiness_after` differs from `readiness`; `CheckSummary` (`rows`, `merges`, `fetched_refs`, `remembered`, `moving`, `kept` — every row counted once, the rest decided by a merge now — and `problem`, the first thing that went wrong) logged as one line, `info`, or `warn` with a problem; `ConflictCheck` (the project's `full_path`, every listed row's `RowToCheck`) made only by `list_merge_requests`; `MergedPairs` (target commit, source commit) → `MergeOutcome`, which the shell holds for the run), `list.rs` (`list_merge_requests` → `Listed { end, to_check }`: glab missing → `GlabMissing`, `logged_in_project`, then at most 5 pages, each one glab call sent to `on_page` as a `ListedPage` (`page`: what the window sees; `pictures`: the page's `OfferedPicture`s (`username`, `address`), one per username, the last named winning) as it arrives; a 5th page with more to come → `Cut { limit: 500 }`; a failing page → `Failed`, the pages sent stay; GitLab's `queryComplexity` of the first page logged at info; each unknown review state warned of once per load; `to_check` `None` when no project was reached, else the rows of every page sent), `rerequest.rs` (`RerequestReply` `requested { reviewers }`/`notReviewer`/`notOpen`/`glabMissing`/`notLoggedIn`/`refused`/`failed`; `rerequest_review`, plan #153, its one write the Rereview mutation: glab missing → `GlabMissing`, `logged_in_project`, the reviewers query asked afresh (no merge request or not `opened` → `NotOpen`), the username not among them → `NotReviewer` (no write: nothing adds a reviewer), their fresh state requested → `Requested` with the fresh reviewers (no write: no second notification), else the Rereview mutation with their global id through `Glab::run` with the body on stdin: glab failing, timing out or exiting non-zero → `Failed` in glab's last stderr line, GitLab's top-level `errors` → `Failed { first }`, the payload's `errors` → `Refused { first }`, else `Requested` with the reviewers it answered; one `info` line per request naming the iid and the outcome's kind), `open.rs` (`prepare_open`: glab, `logged_in_project`, then the details query asked afresh — not `opened` → `NotOpen`, no `diffRefs` → `Preparing`, ids parsed as `Oid`, the title and branches kept as `MergeRequestNames` (last paragraph); both commits local → no fetch, else `remote_for` over the GitLab remotes (`NoRemote`) and `Repo::fetch_without_refs` of `refs/merge-requests/<iid>/head` and `refs/heads/<target>` (`FetchFailed`; a target refused by `require_branch_name`, the crate's one rule for a branch name holding `:`); `Resolved::resolve` of `<base>..<head>` (an unknown side → `MissingCommit`, 7 chars); `PairLock::take` tried and let go (`Locked` → `AlreadyOpen`)), `resolve.rs` (`prepare_resolve`: glab missing → `GlabMissing`, `logged_in_project`, the branches query asked afresh — no merge request or not `opened` → `NotOpen`, `is_from_fork` → `FromFork`, either branch refused by `require_branch_name` → `Failed`; `remote_for` → `NoRemote { project }`; nothing fetched or written), `remote.rs` (`remote_for`: the first remote in config order whose URL, without a final `/` and `.git`, ends in `/<full_path>` or `:<full_path>`, any case), `web_page.rs` (`WebPage::job`: a path matching `<web path>/-/jobs/<digits>`; `WebPage::merge_request`: the project's `<web path>/-/merge_requests/<iid>`; both through `project_page`: `https://<host[:port]>` (`HTTPS`, the crate's one scheme constant) + a web path checked by `is_web_path`: `/` then segments checked by `is_path_segment` (`[A-Za-z0-9._~-]`, none empty or `..`), the rule `picture.rs` reuses; `ESCAPED_SLASH`, the `%2F` a project path's "/" becomes in an API route (`job_log.rs`, `description/address.rs`); `WebPage::note`: GitLab's `url` only when it is exactly `WebPage::merge_request`'s address followed by `#note_<digits>`; `open_page`: `OPENER` `xdg-open <url>` from PATH on Linux and BSD, `/usr/bin/open` on macOS, `rundll32.exe` `URL_HANDLER` (`url.dll,FileProtocolHandler`) on Windows, stdio null, in a process group of its own on Unix, a thread reaps it). Depends on `yamt-gitio` and `yamt-range` among `yamt-*` (may use `yamt-merge-core`), never tauri (`scripts/arch-check.sh`); one `Mutex`, `project.rs` `Remembered` (the project glab named, kept for the app's run; last paragraph); beside it, the one memory across loads is the run's `MergedPairs`, which the shell holds and lends to `check_conflicts` (plan #149); the shell holds the offered pictures. Tests: unit tests in `detect.rs`, `web_page.rs` (both addresses' rules, a sub-path kept; the opener per system, `cfg`-gated; the Unix process group), `project.rs` (a sub-path `web_url`), `query/tests.rs` (each query one line with balanced braces; the details, branches, reviewers and people-search argv exact; the list asks `diffStats`, never `diffStatsSummary`, `diffRefs`, `targetBranch diffHeadSha` and the people's fields; the re-request body exact, the id a variable; the four people-change bodies exact), `remote.rs` (a github.com mirror first in config order passed over), `list.rs` (paging with an injected fetcher; the rows to check are the rows sent; one picture per username, the last; each unknown review state new once), `picture/tests.rs` (both address kinds against every look-alike: `http`, another host or port, `..`, other paths, custom hosts, odd queries; the four image kinds by their first bytes, anything else refused; 1 MiB the largest), `rerequest.rs` (glab's failure words, a top-level error against the payload's own, the logged kind of each reply), `readiness.rs` (`readiness_after` over design §2.1's table, both `conflicts` flags, drafts), `check/tests.rs` (the summary's words with and without a problem; the merge scheduler: two at a time, finishing order, none started after the limit, a failed merge; a `:` target left out of `ls-remote`; pairing and moving rows; the fetch's refspecs; a row sent only when it changes; a fake git on PATH reporting 2.37 stops the check, in a child process), `page/tests.rs` (over `tests/glab/merge-requests/`'s and `tests/glab/mr-conflicts/`'s recorded pages; every merge status as a table, conflicts first, sizes summed per file, an empty diff with `diffRefs` zero, without it no size, saturating counts, forks; each row's check input; the review-state fold, `approved` first; approvers by name; label colours; a null author; the permission; offered pictures); `tests/fake_glab/mod.rs` (the one fake-glab helper the integration tests share: `Fake` on a scenario, its log and post counter, `answered_posts(n)` so the next post is `post-<n+1>`, `in_this_repository`; a test file using part of it declares `#[expect(dead_code)] mod fake_glab;`), `tests/list.rs` (scenarios `merge-requests/`, `merge-requests-timeout/`, `logged-out/`, `mr-row-details/`: whole rows with people, pictures, states and label colours, the offered pictures anna and sam only, no Gravatar address ever through glab; only a load that reached the project has rows to check), `tests/rerequest.rs` (`mr-row-details/`: the exact body by global id, no write for someone no longer a reviewer or still awaited, the Rereview mutation the re-request path's only write, a mutation error as `Refused`, a merged merge request `NotOpen`, glab missing or logged out), `tests/picture.rs` (`mr-row-details/`: a listed picture byte for byte through glab), `tests/local_conflicts.rs` (`scripts/local-conflicts-repo.sh`'s repository with the fake glab on `local-conflicts/`: the scenario's rows and summary, the moving row, a second load remembered with no fetch or merge, refs, status, `HEAD` and `FETCH_HEAD` byte-identical, an unreachable remote keeping every answer), `tests/open.rs` (`scripts/range-repo.sh`'s repository and fake GitLab with the fake glab: !13 fetched and lined up by `yamt_review::check_gitlab`, !12 without a fetch, !13's title and branches, !18's fork source `sam:feature`, !19's hidden fork `(fork) feature`, a github.com mirror first in config order never fetched from, `AlreadyOpen`, `Preparing`, `NotOpen`, `NoRemote`, `MissingCommit`, `FetchFailed`, !17's target `main:refs/heads/x` → `Failed` with the refs unchanged, glab missing or logged out), `tests/resolve.rs` (`scripts/range-repo.sh`'s repository with the fake glab on `mr-conflicts/`: !21's branches and `origin` with the refs unchanged and the logged argv, !22 `FromFork`, !30 `NotOpen`, `NoRemote`, !33's `:` branch `Failed`, glab missing or logged out), `tests/detect.rs` (real repositories; `GITLAB_HOST`/`GL_HOST` in a child process).
++Owner skill: `skill://rust-conventions`. The GitLab project's open merge requests for the compare and range windows (plan §2 #128–#135, #137, #138–#143, #149, #151–#153, #197; requests `docs/slices/request-merge-requests.md`, `docs/slices/request-mr-conflicts.md`, `docs/slices/request-local-conflict-check.md`, `docs/slices/request-mr-row-details.md`): `lib.rs` (the IPC types `GitLabProject` `none`/`found` (`repository`: the absolute common git dir, the key the window remembers filters by), `MergeRequestIid`, `WebPage` (a string only `WebPage::job`, `WebPage::merge_request`, `WebPage::note` and `WebPage::linked` make), `ListEnd` `loaded`/`cut`/`glabMissing`/`notLoggedIn`/`failed`, `OpenReply` `opened`/`alreadyOpen`/`preparing`/`notOpen`/`noRemote`/`fetchFailed`/`missingCommit`/`startFailed`/`glabMissing`/`notLoggedIn`/`failed`, `PageOpened` `opened`/`notOffered`/`failed`, `ResolveRefusal` `notOpen`/`fromFork`/`noRemote`/`glabMissing`/`notLoggedIn`/`failed` (payload fields snake_case, as `yamt_review::NotLinedUp`), `RangeToOpen` (`root`, `spec` `<base_sha>..<head_sha>`, `project` the logged-in project's full path, `iid`, `names` the merge request's `yamt_range::MergeRequestNames` (last paragraph); not IPC), `ResolveTarget` (`root`, `iid`, `remote`, `branch`, `target`; not IPC); `PAGE_SIZE` 100, `MAX_MERGE_REQUESTS` 500, `MAX_FAILED_JOBS` 50; every module's public types re-exported; `Glab` re-exported; ≤ 400 lines), `row.rs` (a list row's IPC types: `CiStatus` (seven, camelCase), `FailedJob`, `Pipeline`, `ChangeSize` (`additions`, `deletions`, `files`), `Readiness` `ready`/`conflicts { also, count }`/`needsRebase`/`checking`/`blocked { reason }`/`mergesCleanly` (only from a clean local merge of a row GitLab calls conflicting or has not checked), `ConflictCount` `counted { lines, paths, morePaths, notText }` (`lines` merge-core's `LineCounts`; plan #208, design `docs/slices/briefs/mr-conflict-counts-design.md`)/`notCounted { why }`, `NotCountedReason` `checking`/`gitTooOld`/`noRemote`/`remoteUnreachable`/`commitsUnknown`/`headMoved`/`fetchFailed`/`gitFailed`/`tooSlow` (design §2.2's table; the window words them), `CheckedRow` (`iid`, `readiness`: a row the local check changed, or a GitLab conflict it could not count), `BlockedReason` (GitLab's seventeen blockers and `other { status }`), `MergeRequestRow` (`createdAt` as GitLab sent it, `author` or `None`, `assignees`, `reviewers` (`Reviewer`s), `labels` (`Label`s, GitLab's order), `openDiscussions` a single number, `approvedBy` (people; the approvals count is its length), `mayRerequest` (GitLab's `userPermissions.updateMergeRequest`: re-requesting a review and adding or removing assignees and reviewers; the name stays), `page` its GitLab page or `None`, `size` or `None`, `readiness`, `fromFork`, `hasDescription` (GitLab's description holds more than white space)), `MergeRequestPage` (`me`, `rows`)), `people.rs` (the IPC types `Person` (`username`, `name`, `picture`), `PersonPicture` `uploaded`/`gravatar { address }`/`none`, `ReviewState` `requested`/`reviewed`/`approved`/`changesRequested`, `Reviewer` (`person`, `state`); the query nodes `UserNode` (`name` defaults to empty: older recorded pages name approvers by username only) and `ReviewerNode`; `People`: turns nodes into people through `avatar_source`, collecting each uploaded picture as an `OfferedPicture` and each unknown review state; the one fold of the review state (GitLab's `uncollapsed_reviewer_list.vue` order): `approved: true` → approved whatever the state, else `UNREVIEWED`/`REVIEW_STARTED`/null/missing → requested, `REVIEWED`/`UNAPPROVED` → reviewed, `APPROVED` → approved, `REQUESTED_CHANGES` → changes requested, any other text requested and warned of once per load (`warn_unknown_review_state`); `is_awaiting_review`: the fold says requested), `labels.rs` (the IPC types `Label` (`title`, `colors`) and `LabelColors` (`background`, `text`); `label`: both colours `#` then 3 or 6 hex digits, else no colours), `picture.rs` (`avatar_source(origin, avatar_url)`, the only maker of `GravatarAddress` (IPC, a string) and, beside `image_of` (a description's upload, below), of `PictureAddress` (an uploaded avatar's or upload's `https` address on the project's GitLab, never sent to the window): a path starting `/`, or an address of the project's https `origin` (same host and port), whose path is `(/segment)*/uploads/-/system/user/avatar/<digits>/<file>` (`web_page.rs`' segment rule, no `..`), an optional query of `[A-Za-z0-9=&._-]` → uploaded (none off https); `https://secure.gravatar.com` or `https://www.gravatar.com` + `/avatar/<32 or 64 hex digits>` + an optional query of `[A-Za-z0-9=&%._-]` → Gravatar; anything else (`http`, another host or port, a custom Gravatar host such as Libravatar, null) → none; `ImageKind` PNG/JPEG/GIF/WebP by the first bytes and its `mime`; `Picture` (`kind`, `bytes`); `fetch_picture`: an avatar by `glab api <address>` with stdin closed (`Glab::get`), refused above `MAX_PICTURE_BYTES` (1 MiB), an upload as the description paragraph says, refused above `MAX_UPLOAD_BYTES` (10 MiB); either refused when not one of the four kinds), `detect.rs` (`gitlab_repository`: offline, `Repo::discover`, `Repo::remote_urls`, `Repo::common_dir`; a remote is on GitLab when its host — scp-like, `scheme://[user@]host[:port]`, never a local path, `file://` or a drive letter — has a dot-label starting with "gitlab", or is glab's `GITLAB_HOST`/`GL_HOST`; `gitlab_remotes` keeps those, in config order; `GitLabRepository` holds the `Repo` and only its remotes on GitLab, lossy UTF-8), `project.rs` (`logged_in_project`: `glab auth status` (logged out → `NoProject::NotLoggedIn`, failed → `NoProject::Failed`), then `glab api projects/:fullpath` → `Project { full_path, web_path, web_origin }`: `full_path` for the GraphQL queries, `web_path` = `web_url` after the origin, so a GitLab under a sub-path such as `/gitlab` keeps it (#1983); path and origin only on https; `NoProject` turns into `ListEnd`, `OpenReply`, `ResolveRefusal`, `RerequestReply`, `JobLogReply`, `DiscussionsAnswer`, `PeopleSearchReply`, `PeopleChangeReply`, `DescriptionReply` and `LinksReply` through `From`: the one prelude of listing, opening, resolving, re-requesting, reading a log, reading discussions, searching people, changing a merge request's people, reading a description and reading its links), `query.rs` (the list query, the details query, the branches query, the reviewers query, the re-request mutation, the people search, the two people mutations and the links lookup (`links_args`, each part aliased by `part_name`), each a single line; `list_args`: `api graphql -f query=… -f fullPath=<path> -F first=100`, then `-f after=<cursor>`; the list's nodes ask `description` after `title`, `author { username name avatarUrl }`, `avatarUrl` on assignees, reviewers and approvers, approvers' `name`, reviewers' `mergeRequestInteraction { approved reviewState }`, `userPermissions { updateMergeRequest }`, labels' `color textColor`, and `detailedMergeStatus conflicts diffStats { additions deletions } diffRefs { baseSha } sourceProjectId targetProjectId targetBranch diffHeadSha` — per-file `diffStats`, never `diffStatsSummary`: beside `diffStatsSummary` in a list, gitlab.com answers `detailedMergeStatus: CONFLICT` for merge requests that merge clean (measured 2026-10-31, `docs/slices/briefs/mr-diff-stats.md`); 172 of 250 logged in on gitlab.com on 2026-11-04 (170 without `description`), the statuses unchanged by the new fields; `details_args`, `branches_args` and `reviewers_args`: `… -f fullPath=<path> -f iid=<n>`; the details query asks `state title sourceBranch targetBranch sourceProjectId targetProjectId sourceProject { namespace { fullPath } } diffRefs { baseSha headSha }`, the branches query `state sourceBranch targetBranch sourceProjectId targetProjectId`, the reviewers query `state reviewers { nodes { id username name avatarUrl mergeRequestInteraction { approved reviewState } } }`; `rerequest_body`: `{"query": <mergeRequestReviewerRereview mutation>, "variables": {"projectPath", "iid", "userId"}}` built by `serde_json`, the reviewer's global id a variable, sent with `GRAPHQL_BODY_ARGS` `api graphql --input -`), `page.rs` (`graphql_data`: a GraphQL answer's `data`, `errors` → `Err(first message)`; `NO_PROJECT` and `NO_MERGE_REQUEST`, the answer-shape messages every reader and write shares; `FORBIDDEN` and `NOT_FOUND`, how glab's line for an HTTP 403 or 404 ends, shared by `job_log.rs` and `picture.rs`; one list answer of a `Project` → `ParsedPage` (its rows and, beside each, its `RowToCheck`: iid, `targetBranch` (non-null in GitLab's schema), `diffHeadSha` as an `Oid` or none when null or no commit id, its `GitLabMerge`; the pictures its people offered, in the order named; the unknown review states): no data, no project or no next cursor → `Err`; open discussions = resolvable − resolved, saturating at 0, null = 0; people through `People`, labels through `label`; `may_rerequest` false when `userPermissions` is missing; `has_description` from the node's `description` (more than white space; the text goes nowhere else); GitLab's pipeline status folded into `CiStatus`, an unknown one `Pending` with a warning; a row's `readiness` is `GitLabMerge::readiness`; `size` from `diffStats`: the sums of the entries' `additions` and `deletions`, `files` the number of entries, whatever `diffRefs` says; no entries and `diffRefs` set → zero (an empty diff); no entries and `diffRefs` null or missing → `None` (GitLab sends `[]` both for an empty diff and one not computed yet, design `mr-row-details-design.md` §1.4); each count saturating into `u32`, below 0 → 0; `is_from_fork`: `sourceProjectId != Some(targetProjectId)`, a deleted source project a fork; a row's page through `WebPage::merge_request` from the project's origin and web path, job pages through `WebPage::job`), `readiness.rs` (the one fold, plan #138, #149, #208: `GitLabMerge::read` folds GitLab's 24 `DetailedMergeStatus` values into `MergeStatus` (`MERGEABLE` mergeable, `CONFLICT` conflict, `NEED_REBASE` needs rebase, `CHECKING`/`UNCHECKED`/`PREPARING`/`APPROVALS_SYNCING`/null unchecked, the other seventeen a `BlockedReason`, an unknown one `Other { status }` with a warning) beside the `conflicts` and draft flags; `readiness`: GitLab's answer alone, conflicts first (#1998): the `conflicts` flag or a `CONFLICT` status → `Conflicts { also, count: notCounted { checking } }`, `also` the status's blocked reason, then `Draft` for a draft; `Merged` `Clean`/`Conflicts { count }`, what yamt's own merge found; `readiness_after(&Merged)`: design §2.1's table — a local conflict → `Conflicts { also, count }` with the merge's count whatever GitLab says, a clean merge → `ready` for mergeable, `mergesCleanly` for conflict or unchecked, else GitLab's status; the `conflicts` flag is not read; `uncounted(why)`: GitLab's own conflict with `why` in place of `checking`, `None` when GitLab's answer is no conflict), `check.rs` (`check_conflicts`, request rules 4–8, design §2.2: each row without a head or whose target holds `:` leaves with `commitsUnknown` before any git run (`leave_without_commits`); no row with a head → no git run; `Repo::version` → `require_merge_tree(GitVersion)`: `merge_tree_supported` false → stop (`gitTooOld`), "git X.Y cannot merge without a checkout (needs 2.38)"; `remote_for` (none → stop, `noRemote`); one `Repo::remote_refs` (`advertised_refs`, `REMOTE_REFS_TIMEOUT` 20 s) of `refs/heads/<t>` for each distinct target of a row with a head (`require_branch_name` leaves a target holding `:` out) and `refs/merge-requests/*/head` (failed → stop, `remoteUnreachable`); per row: target or head ref not advertised → kept (`commitsUnknown`), head ref ≠ `diffHeadSha` → moving (rule 5, `headMoved`), else the pair (target tip, head); pairs in `MergedPairs` sent at once (remembered); one `Repo::missing_commits` over the others' commits (failed → stop, `gitFailed`), then at most one `Repo::fetch_without_refs` (`FETCH_TIMEOUT`) of `refs/heads/<t>` for each missing tip and `refs/merge-requests/<iid>/head` for each missing head, deduplicated (failed → only the rows that needed it kept, `fetchFailed`); `check/merges.rs` `merge_and_send`: `merged_in_finishing_order` merges the distinct pairs `MERGES_AT_ONCE` (2) at a time in scoped threads, none started after `MERGE_PHASE_LIMIT` 60 s, `merged` each (`Repo::merge_tree(target, head)`: `--write-tree -z --no-messages`, attributes from the target commit only, plan #197, `MERGE_TIMEOUT` 10 s; on `Conflicts { stages }` `conflict_count` by the merge's own deadline), each `Merged` into `MergedPairs` and then every row of that pair sent through `on_checked` when `readiness_after` differs from `readiness` (a count always differs from `checking`); a failed merge's rows kept with `tooSlow` on `Error::Timeout`, else `gitFailed`, an unstarted pair's rows with `tooSlow`; `Tally` holds the summary, the reason each row left with and the rows a local merge decided; the reasons' sweep `uncounted_rows`, when the check ends, normally or stopped: each row no local merge decided whose `uncounted(why)` is `Some` is sent once, `why` the reason recorded where it left, else the stop's; `CheckSummary` (`rows`, `merges`, `fetched_refs`, `remembered`, `moving`, `kept` — every row counted once, the rest decided by a merge now — and `problem`, the first thing that went wrong) logged as one line, `info`, or `warn` with a problem; `ConflictCheck` (the project's `full_path`, every listed row's `RowToCheck`) made only by `list_merge_requests`; `MergedPairs` (target commit, source commit) → `Merged`, a conflict's count with it, which the shell holds for the run), `conflict_count.rs` (`conflict_count(repo, stages, deadline)`, design §2.1, RK80: the stages grouped by path in git's order, the first `SHOWN_PATHS` (5) paths lossy UTF-8 and `more_paths` the rest; a file is not text when a stage is not `is_regular_file`, both sides are missing or its path is not UTF-8; the other files' blobs sized by one `local_blob_sizes` (a blob the clone lacks → `gitFailed`; a side over `MAX_TEXT_BYTES` not text, never read), then read one file at a time through one `local_blob_reader` (a read error → `gitFailed`), base empty when missing and a missing side read as base (the window's rule), `decode_texts([base, source, target])` (`Err` → not text), `line_counts(compute_chunks(base, source, target, default))` summed saturating — local the source (stage 3), remote the target (stage 2), Resolve's panes; past `deadline` after a file → `tooSlow`), `list.rs` (`list_merge_requests` → `Listed { end, to_check }`: glab missing → `GlabMissing`, `logged_in_project`, then at most 5 pages, each one glab call sent to `on_page` as a `ListedPage` (`page`: what the window sees; `pictures`: the page's `OfferedPicture`s (`username`, `address`), one per username, the last named winning) as it arrives; a 5th page with more to come → `Cut { limit: 500 }`; a failing page → `Failed`, the pages sent stay; GitLab's `queryComplexity` of the first page logged at info; each unknown review state warned of once per load; `to_check` `None` when no project was reached, else the rows of every page sent), `rerequest.rs` (`RerequestReply` `requested { reviewers }`/`notReviewer`/`notOpen`/`glabMissing`/`notLoggedIn`/`refused`/`failed`; `rerequest_review`, plan #153, its one write the Rereview mutation: glab missing → `GlabMissing`, `logged_in_project`, the reviewers query asked afresh (no merge request or not `opened` → `NotOpen`), the username not among them → `NotReviewer` (no write: nothing adds a reviewer), their fresh state requested → `Requested` with the fresh reviewers (no write: no second notification), else the Rereview mutation with their global id through `Glab::run` with the body on stdin: glab failing, timing out or exiting non-zero → `Failed` in glab's last stderr line, GitLab's top-level `errors` → `Failed { first }`, the payload's `errors` → `Refused { first }`, else `Requested` with the reviewers it answered; one `info` line per request naming the iid and the outcome's kind), `open.rs` (`prepare_open`: glab, `logged_in_project`, then the details query asked afresh — not `opened` → `NotOpen`, no `diffRefs` → `Preparing`, ids parsed as `Oid`, the title and branches kept as `MergeRequestNames` (last paragraph); both commits local → no fetch, else `remote_for` over the GitLab remotes (`NoRemote`) and `Repo::fetch_without_refs` of `refs/merge-requests/<iid>/head` and `refs/heads/<target>` (`FetchFailed`; a target refused by `require_branch_name`, the crate's one rule for a branch name holding `:`); `Resolved::resolve` of `<base>..<head>` (an unknown side → `MissingCommit`, 7 chars); `PairLock::take` tried and let go (`Locked` → `AlreadyOpen`)), `resolve.rs` (`prepare_resolve`: glab missing → `GlabMissing`, `logged_in_project`, the branches query asked afresh — no merge request or not `opened` → `NotOpen`, `is_from_fork` → `FromFork`, either branch refused by `require_branch_name` → `Failed`; `remote_for` → `NoRemote { project }`; nothing fetched or written), `remote.rs` (`remote_for`: the first remote in config order whose URL, without a final `/` and `.git`, ends in `/<full_path>` or `:<full_path>`, any case), `web_page.rs` (`WebPage::job`: a path matching `<web path>/-/jobs/<digits>`; `WebPage::merge_request`: the project's `<web path>/-/merge_requests/<iid>`; both through `project_page`: `https://<host[:port]>` (`HTTPS`, the crate's one scheme constant) + a web path checked by `is_web_path`: `/` then segments checked by `is_path_segment` (`[A-Za-z0-9._~-]`, none empty or `..`), the rule `picture.rs` reuses; `ESCAPED_SLASH`, the `%2F` a project path's "/" becomes in an API route (`job_log.rs`, `description/address.rs`); `WebPage::note`: GitLab's `url` only when it is exactly `WebPage::merge_request`'s address followed by `#note_<digits>`; `open_page`: `OPENER` `xdg-open <url>` from PATH on Linux and BSD, `/usr/bin/open` on macOS, `rundll32.exe` `URL_HANDLER` (`url.dll,FileProtocolHandler`) on Windows, stdio null, in a process group of its own on Unix, a thread reaps it). Depends on `yamt-gitio`, `yamt-range` and `yamt-merge-core` among `yamt-*` (`yamt-session` and `yamt-local-merge` as dev-dependencies, RK80's test only), never tauri (`scripts/arch-check.sh`); one `Mutex`, `project.rs` `Remembered` (the project glab named, kept for the app's run; last paragraph); beside it, the one memory across loads is the run's `MergedPairs`, which the shell holds and lends to `check_conflicts` (plan #149); the shell holds the offered pictures. Tests: unit tests in `detect.rs`, `web_page.rs` (both addresses' rules, a sub-path kept; the opener per system, `cfg`-gated; the Unix process group), `project.rs` (a sub-path `web_url`), `query/tests.rs` (each query one line with balanced braces; the details, branches, reviewers and people-search argv exact; the list asks `diffStats`, never `diffStatsSummary`, `diffRefs`, `targetBranch diffHeadSha` and the people's fields; the re-request body exact, the id a variable; the four people-change bodies exact), `remote.rs` (a github.com mirror first in config order passed over), `list.rs` (paging with an injected fetcher; the rows to check are the rows sent; one picture per username, the last; each unknown review state new once), `picture/tests.rs` (both address kinds against every look-alike: `http`, another host or port, `..`, other paths, custom hosts, odd queries; the four image kinds by their first bytes, anything else refused; 1 MiB the largest), `rerequest.rs` (glab's failure words, a top-level error against the payload's own, the logged kind of each reply), `readiness.rs` (`readiness_after` over design §2.1's table with the merge's count, both `conflicts` flags, drafts; `readiness` and `uncounted` over every status, flagged or not), `check/tests.rs` (the summary's words with and without a problem; the merge scheduler: two at a time, finishing order, none started after the limit, a failed merge, a panicking one `gitFailed`; `merge_and_send`'s decided, remembered, failed and unstarted rows; a `:` target left out of `ls-remote`; the rows leaving before git; pairing and moving rows with their reasons; the fetch's refspecs; a failed fetch's rows; a row sent only when it changes, a conflict with its count; git 2.37 stops the check; the sweep: each reason, a reason found before the stop wins, a decided row, a row GitLab does not call conflicting and a row without a reason never sent), `conflict_count/tests.rs` (over real merges: more than five paths, a link and a binary file, a side over the size limit, one-side-deleted files, the source as local, a past deadline, a blob the repository lacks, a non-UTF-8 path, no file), `page/tests.rs` (over `tests/glab/merge-requests/`'s and `tests/glab/mr-conflicts/`'s recorded pages; every merge status as a table, conflicts first and not yet counted, sizes summed per file, an empty diff with `diffRefs` zero, without it no size, saturating counts, forks; each row's check input; the review-state fold, `approved` first; approvers by name; label colours; a null author; the permission; offered pictures); `tests/fake_glab/mod.rs` (the one fake-glab helper the integration tests share: `Fake` on a scenario, its log and post counter, `answered_posts(n)` so the next post is `post-<n+1>`, `in_this_repository`; a test file using part of it declares `#[expect(dead_code)] mod fake_glab;`), `tests/list.rs` (scenarios `merge-requests/`, `merge-requests-timeout/`, `logged-out/`, `mr-row-details/`: whole rows with people, pictures, states and label colours, the offered pictures anna and sam only, no Gravatar address ever through glab; only a load that reached the project has rows to check), `tests/rerequest.rs` (`mr-row-details/`: the exact body by global id, no write for someone no longer a reviewer or still awaited, the Rereview mutation the re-request path's only write, a mutation error as `Refused`, a merged merge request `NotOpen`, glab missing or logged out), `tests/picture.rs` (`mr-row-details/`: a listed picture byte for byte through glab), `tests/local_conflicts.rs` (`scripts/local-conflicts-repo.sh`'s repository with the fake glab on `local-conflicts/`: the scenario's rows, counts, reasons and summary, the moving row, a second load remembered with the same counts and no fetch or merge, refs, status, `HEAD` and `FETCH_HEAD` byte-identical, an unreachable remote keeping every answer and sending each GitLab conflict with why, a failed fetch's rows; `the_counts_are_those_of_the_window_resolve_opens` (RK80): `yamt_local_merge::start` for !40 and !42, then `yamt_session::MergeSession`'s files and chunks summed by `line_counts`, equal to the check's counts), `tests/open.rs` (`scripts/range-repo.sh`'s repository and fake GitLab with the fake glab: !13 fetched and lined up by `yamt_review::check_gitlab`, !12 without a fetch, !13's title and branches, !18's fork source `sam:feature`, !19's hidden fork `(fork) feature`, a github.com mirror first in config order never fetched from, `AlreadyOpen`, `Preparing`, `NotOpen`, `NoRemote`, `MissingCommit`, `FetchFailed`, !17's target `main:refs/heads/x` → `Failed` with the refs unchanged, glab missing or logged out), `tests/resolve.rs` (`scripts/range-repo.sh`'s repository with the fake glab on `mr-conflicts/`: !21's branches and `origin` with the refs unchanged and the logged argv, !22 `FromFork`, !30 `NotOpen`, `NoRemote`, !33's `:` branch `Failed`, glab missing or logged out), `tests/detect.rs` (real repositories; `GITLAB_HOST`/`GL_HOST` in a child process).
+ 
+ A failed job's log (plan §2 #158, request `docs/slices/request-ci-job-log.md`, design `docs/slices/briefs/ci-job-log-design.md` §1.1–1.3): `job_log.rs` (the IPC types `JobLog` (`text`, `cut`) and `JobLogReply` `log { log }`/`notOffered`/`noLog`/`glabMissing`/`notLoggedIn`/`failed`; `MAX_LOG_BYTES` 500 KiB, GitLab's `Stream::LIMIT_SIZE`; `read_job_log`: glab missing → `GlabMissing`, a page that is not `…/-/jobs/<digits>` (`WebPage::job_parts`, the one split `WebPage::job` shares) → `NotOffered` before any glab run, `logged_in_project`, then `trace_route` — `projects/<the page's own project path, "/" as "%2F">/jobs/<n>/trace`, the path after the project's origin and without the sub-path GitLab is installed under (`web_path` minus `/<full_path>`), so a fork's job is asked from the fork; another origin or an odd path → `NotOffered` — read whole through `Glab::get` (no `Range`, no `byte_offset`); empty → `NoLog`, glab's line ending in `(HTTP 404)` → `NoLog`, any other failure → `Failed` in glab's words; `tail`: GitLab's `Stream#limit` — over `MAX_LOG_BYTES` the last 512,000 bytes from just after their first `\n` (the line the cut lands in dropped, even a whole one; no `\n` → empty), `cut`; then lossy UTF-8; one `info` line per call naming the page, the outcome's kind, the bytes read and `cut`, never the text; nothing kept here: the shell keeps the run's logs). Tests: `job_log.rs` (the cut at, over and on a line start or break, no line break, lossy bytes, the route for the project, a fork, a sub-path with and without it in the page, look-alike origins and paths, 404 against glab's other words, each logged kind), `tests/job_log.rs` (`ci-job-log/`: 302 byte for byte, 303 cut at a line start, 310 by the fork's path, 304 and 305 `NoLog`, glab missing, logged out, a merge-request page or another GitLab's job page asking no trace).
+ 
+diff --git a/crates/merge-requests/Cargo.toml b/crates/merge-requests/Cargo.toml
+index ca8301a..13e89bc 100644
+--- a/crates/merge-requests/Cargo.toml
++++ b/crates/merge-requests/Cargo.toml
+@@ -7,6 +7,7 @@ license.workspace = true
+ 
+ [dependencies]
+ yamt-gitio.workspace = true
++yamt-merge-core.workspace = true
+ yamt-range.workspace = true
+ serde.workspace = true
+ serde_json.workspace = true
+@@ -17,7 +18,9 @@ url.workspace = true
+ 
+ [dev-dependencies]
+ yamt-conflict-repo.workspace = true
++yamt-local-merge.workspace = true
+ yamt-review.workspace = true
++yamt-session.workspace = true
+ tempfile.workspace = true
+ 
+ [lints]
+diff --git a/crates/merge-requests/src/check.rs b/crates/merge-requests/src/check.rs
+index f61fa62..09c275d 100644
+--- a/crates/merge-requests/src/check.rs
++++ b/crates/merge-requests/src/check.rs
+@@ -1,23 +1,20 @@
++mod merges;
++
+ use std::collections::{HashMap, HashSet};
+ use std::fmt;
+-use std::panic::{self, AssertUnwindSafe};
+-use std::sync::mpsc;
+-use std::thread;
+-use std::time::{Duration, Instant};
++use std::time::Duration;
+ 
+-use yamt_gitio::{FETCH_TIMEOUT, GitVersion, MergeOutcome, Oid, Repo, merge_tree_supported};
++use yamt_gitio::{FETCH_TIMEOUT, GitVersion, Oid, Repo, merge_tree_supported};
+ 
+ use crate::open::{branch_ref, head_ref};
+ use crate::page::count;
+-use crate::readiness::GitLabMerge;
++use crate::readiness::{GitLabMerge, Merged};
+ use crate::remote::remote_for;
+-use crate::{CheckedRow, GitLabRepository, MergeRequestIid};
++use crate::{CheckedRow, GitLabRepository, MergeRequestIid, NotCountedReason};
++use merges::{MERGE_PHASE_LIMIT, merge_and_send, merged};
+ 
+ /// 18× the 1.1 s measured on gitlab.com (`docs/slices/briefs/local-conflicts-design.md` §2.2 "Numbers").
+ const REMOTE_REFS_TIMEOUT: Duration = Duration::from_secs(20);
+-const MERGE_TIMEOUT: Duration = Duration::from_secs(10);
+-const MERGES_AT_ONCE: usize = 2;
+-const MERGE_PHASE_LIMIT: Duration = Duration::from_secs(60);
+ const HEAD_REFS: &str = "refs/merge-requests/*/head";
+ 
+ /// One row of a load as the check needs it.
+@@ -37,11 +34,11 @@ pub struct ConflictCheck {
+     pub(crate) rows: Vec<RowToCheck>,
+ }
+ 
+-/// The merges this app's run has done: (target commit, source commit) → outcome. Held by the shell for the run and
+-/// lent to each check (architecture §3.9 as amended, plan #149); never cleared.
++/// The merges this app's run has done: (target commit, source commit) → outcome, a conflict's count with it. Held
++/// by the shell for the run and lent to each check (architecture §3.9 as amended, plan #149); never cleared.
+ #[derive(Debug, Default)]
+ pub struct MergedPairs {
+-    outcomes: HashMap<Pair, MergeOutcome>,
++    outcomes: HashMap<Pair, Merged>,
+ }
+ 
+ /// The two commits merged for a row: its target branch's tip and GitLab's head of the merge request.
+@@ -75,6 +72,22 @@ pub struct CheckSummary {
+     pub problem: Option<String>,
+ }
+ 
++/// One check's account of its rows: the summary's counts, why each row left the check without a local merge, and
++/// the rows a local merge decided (remembered or run now).
++#[derive(Debug, Default)]
++struct Tally {
++    summary: CheckSummary,
++    left: HashMap<MergeRequestIid, NotCountedReason>,
++    decided: HashSet<MergeRequestIid>,
++}
++
++/// What stopped the check, or failed one pair's merge: the rows' reason and the message the summary logs.
++#[derive(Debug, PartialEq, Eq)]
++struct Failed {
++    why: NotCountedReason,
++    problem: String,
++}
++
+ impl fmt::Display for CheckSummary {
+     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+         write!(
+@@ -90,26 +103,29 @@ impl fmt::Display for CheckSummary {
+ }
+ 
+ /// Request rules 4–8 for one load: GitLab's commits only, one `ls-remote`, at most one fetch, merges two at a
+-/// time; each row whose readiness changes goes to `on_checked` as soon as its pair is decided (on the calling
+-/// thread). Writes no ref, no `FETCH_HEAD`, no index, no working tree; logs one line.
++/// time; each row whose readiness changes goes to `on_checked` as soon as its pair is decided, and when the check
++/// ends each GitLab conflict it could not merge, with why (on the calling thread). Writes no ref, no `FETCH_HEAD`,
++/// no index, no working tree; logs one line.
+ pub fn check_conflicts(
+     repository: &GitLabRepository,
+     check: &ConflictCheck,
+     memory: &mut MergedPairs,
+     on_checked: &dyn Fn(CheckedRow),
+ ) -> CheckSummary {
+-    let mut summary = CheckSummary {
+-        rows: count(check.rows.len()),
+-        ..CheckSummary::default()
+-    };
+-    let decided = match decided_rows(repository, check, memory, on_checked, &mut summary) {
+-        Ok(decided) => decided,
+-        Err(problem) => {
+-            summary.problem = Some(problem);
+-            0
++    let mut tally = Tally::default();
++    let stop = match check_rows(repository, check, memory, on_checked, &mut tally) {
++        Ok(()) => None,
++        Err(failed) => {
++            tally.summary.problem = Some(failed.problem);
++            Some(failed.why)
+         }
+     };
+-    summary.kept = summary.rows - summary.remembered - summary.moving - decided;
++    for row in uncounted_rows(&check.rows, &tally.decided, &tally.left, stop) {
++        on_checked(row);
++    }
++    let mut summary = tally.summary;
++    summary.rows = count(check.rows.len());
++    summary.kept = summary.rows - summary.moving - count(tally.decided.len());
+     if summary.problem.is_some() {
+         tracing::warn!(%summary, "local conflict check");
+     } else {
+@@ -118,48 +134,89 @@ pub fn check_conflicts(
+     summary
+ }
+ 
+-/// Design §2.2 steps 1–8: how many rows a merge run now decided; `Err` is what stopped the check.
+-fn decided_rows(
++/// Design §2.2 steps 1–8; `Err` is what stopped the check.
++fn check_rows(
+     repository: &GitLabRepository,
+     check: &ConflictCheck,
+     memory: &mut MergedPairs,
+     on_checked: &dyn Fn(CheckedRow),
+-    summary: &mut CheckSummary,
+-) -> Result<u32, String> {
++    tally: &mut Tally,
++) -> Result<(), Failed> {
++    leave_without_commits(&check.rows, tally);
+     if check.rows.iter().all(|row| row.head.is_none()) {
+-        return Ok(0);
++        return Ok(());
+     }
+     let repo = repository.repo();
+-    require_merge_tree(repo.version().map_err(|error| error.to_string())?)?;
+-    let remote = remote_for(repository.gitlab_remotes(), &check.full_path).ok_or_else(|| {
+-        format!(
+-            "no remote of the repository names the project {}",
+-            check.full_path
+-        )
++    let version = repo.version().map_err(|error| Failed {
++        why: NotCountedReason::GitFailed,
++        problem: error.to_string(),
+     })?;
+-    let patterns = remote_ref_patterns(&check.rows);
+-    let patterns: Vec<&str> = patterns.iter().map(String::as_str).collect();
+-    let advertised = repo
+-        .remote_refs(&remote.name, &patterns, REMOTE_REFS_TIMEOUT)
+-        .map_err(|message| format!("ls-remote: {message}"))?;
+-    let advertised: HashMap<Vec<u8>, Oid> = advertised
+-        .into_iter()
+-        .map(|found| (found.name, found.id))
+-        .collect();
+-    let paired = paired_rows(&check.rows, &advertised, summary);
+-    let not_remembered = send_remembered(paired, memory, on_checked, summary);
+-    let to_merge = fetched_unless_local(repo, &remote.name, not_remembered, summary)?;
+-    Ok(merge_and_send(repo, &to_merge, memory, on_checked, summary))
++    require_merge_tree(version)?;
++    let remote =
++        remote_for(repository.gitlab_remotes(), &check.full_path).ok_or_else(|| Failed {
++            why: NotCountedReason::NoRemote,
++            problem: format!(
++                "no remote of the repository names the project {}",
++                check.full_path
++            ),
++        })?;
++    let advertised = advertised_refs(repo, &remote.name, &check.rows)?;
++    let paired = paired_rows(&check.rows, &advertised, tally);
++    let not_remembered = send_remembered(paired, memory, on_checked, tally);
++    let to_merge = fetched_unless_local(repo, &remote.name, not_remembered, tally)?;
++    let merge = |pair: &Pair| merged(repo, pair);
++    merge_and_send(
++        &to_merge,
++        &merge,
++        MERGE_PHASE_LIMIT,
++        memory,
++        on_checked,
++        tally,
++    );
++    Ok(())
+ }
+ 
+-fn require_merge_tree(version: GitVersion) -> Result<(), String> {
++/// Before any git runs: each row without a head, or whose target holds `:`, leaves the check with
++/// `CommitsUnknown`.
++fn leave_without_commits(rows: &[RowToCheck], tally: &mut Tally) {
++    for row in rows {
++        if row.head.is_none() || branch_ref(&row.target_branch).is_err() {
++            tally.left.insert(row.iid, NotCountedReason::CommitsUnknown);
++        }
++    }
++}
++
++/// One `ls-remote` of `remote_ref_patterns`: each advertised ref's name and commit.
++fn advertised_refs(
++    repo: &Repo,
++    remote: &str,
++    rows: &[RowToCheck],
++) -> Result<HashMap<Vec<u8>, Oid>, Failed> {
++    let patterns = remote_ref_patterns(rows);
++    let patterns: Vec<&str> = patterns.iter().map(String::as_str).collect();
++    let advertised = repo
++        .remote_refs(remote, &patterns, REMOTE_REFS_TIMEOUT)
++        .map_err(|message| Failed {
++            why: NotCountedReason::RemoteUnreachable,
++            problem: format!("ls-remote: {message}"),
++        })?;
++    Ok(advertised
++        .into_iter()
++        .map(|found| (found.name, found.id))
++        .collect())
++}
++
++fn require_merge_tree(version: GitVersion) -> Result<(), Failed> {
+     if merge_tree_supported(version) {
+         Ok(())
+     } else {
+-        Err(format!(
+-            "git {}.{} cannot merge without a checkout (needs 2.38)",
+-            version.major, version.minor
+-        ))
++        Err(Failed {
++            why: NotCountedReason::GitTooOld,
++            problem: format!(
++                "git {}.{} cannot merge without a checkout (needs 2.38)",
++                version.major, version.minor
++            ),
++        })
+     }
+ }
+ 
+@@ -179,11 +236,12 @@ fn remote_ref_patterns(rows: &[RowToCheck]) -> Vec<String> {
+ }
+ 
+ /// Each row with a head whose target tip and head ref the remote advertises, and whose head ref is GitLab's head;
+-/// a row whose head ref is another commit is counted `moving` (request rule 5).
++/// a row whose head ref is another commit is counted `moving` (request rule 5). A row without a head or with a
++/// target holding `:` left before git ran.
+ fn paired_rows<'a>(
+     rows: &'a [RowToCheck],
+     advertised: &HashMap<Vec<u8>, Oid>,
+-    summary: &mut CheckSummary,
++    tally: &mut Tally,
+ ) -> Vec<PairedRow<'a>> {
+     let mut paired = Vec::new();
+     for row in rows {
+@@ -194,10 +252,12 @@ fn paired_rows<'a>(
+         let target = advertised.get(target_ref.as_bytes());
+         let head_ref = advertised.get(head_ref(row.iid).as_bytes());
+         let (Some(target), Some(head_ref)) = (target, head_ref) else {
++            tally.left.insert(row.iid, NotCountedReason::CommitsUnknown);
+             continue;
+         };
+         if head_ref != head {
+-            summary.moving += 1;
++            tally.summary.moving += 1;
++            tally.left.insert(row.iid, NotCountedReason::HeadMoved);
+             continue;
+         }
+         let pair = Pair {
+@@ -214,14 +274,15 @@ fn send_remembered<'a>(
+     paired: Vec<PairedRow<'a>>,
+     memory: &MergedPairs,
+     on_checked: &dyn Fn(CheckedRow),
+-    summary: &mut CheckSummary,
++    tally: &mut Tally,
+ ) -> Vec<PairedRow<'a>> {
+     let mut not_remembered = Vec::new();
+     for (row, pair) in paired {
+         match memory.outcomes.get(&pair) {
+-            Some(&outcome) => {
+-                summary.remembered += 1;
+-                send_if_changed(row, outcome, on_checked);
++            Some(merged) => {
++                tally.summary.remembered += 1;
++                tally.decided.insert(row.iid);
++                send_if_changed(row, merged, on_checked);
+             }
+             None => not_remembered.push((row, pair)),
+         }
+@@ -235,8 +296,8 @@ fn fetched_unless_local<'a>(
+     repo: &Repo,
+     remote: &str,
+     rows: Vec<PairedRow<'a>>,
+-    summary: &mut CheckSummary,
+-) -> Result<Vec<PairedRow<'a>>, String> {
++    tally: &mut Tally,
++) -> Result<Vec<PairedRow<'a>>, Failed> {
+     if rows.is_empty() {
+         return Ok(rows);
+     }
+@@ -244,28 +305,39 @@ fn fetched_unless_local<'a>(
+     for (_, pair) in &rows {
+         ids.extend([pair.target.clone(), pair.source.clone()]);
+     }
+-    let missing = repo
+-        .missing_commits(&ids)
+-        .map_err(|error| error.to_string())?;
++    let missing = repo.missing_commits(&ids).map_err(|error| Failed {
++        why: NotCountedReason::GitFailed,
++        problem: error.to_string(),
++    })?;
+     let missing: HashSet<Oid> = missing.into_iter().collect();
+     if missing.is_empty() {
+         return Ok(rows);
+     }
+     let refspecs = refspecs_for(&rows, &missing);
+-    summary.fetched_refs = count(refspecs.len());
++    tally.summary.fetched_refs = count(refspecs.len());
+     let refspecs: Vec<&str> = refspecs.iter().map(String::as_str).collect();
+     let Err(message) = repo.fetch_without_refs(remote, &refspecs, FETCH_TIMEOUT) else {
+         return Ok(rows);
+     };
+-    summary.problem = Some(format!("fetch: {message}"));
+-    Ok(with_local_commits(rows, &missing))
++    tally.summary.problem = Some(format!("fetch: {message}"));
++    Ok(with_local_commits(rows, &missing, tally))
+ }
+ 
+-/// The rows neither of whose commits is `missing`.
+-fn with_local_commits<'a>(rows: Vec<PairedRow<'a>>, missing: &HashSet<Oid>) -> Vec<PairedRow<'a>> {
+-    let is_local =
+-        |(_, pair): &PairedRow| !missing.contains(&pair.target) && !missing.contains(&pair.source);
+-    rows.into_iter().filter(is_local).collect()
++/// The rows neither of whose commits is `missing`; the others leave the check, their fetch failed.
++fn with_local_commits<'a>(
++    rows: Vec<PairedRow<'a>>,
++    missing: &HashSet<Oid>,
++    tally: &mut Tally,
++) -> Vec<PairedRow<'a>> {
++    let mut local = Vec::new();
++    for (row, pair) in rows {
++        if missing.contains(&pair.target) || missing.contains(&pair.source) {
++            tally.left.insert(row.iid, NotCountedReason::FetchFailed);
++        } else {
++            local.push((row, pair));
++        }
++    }
++    local
+ }
+ 
+ /// `refs/heads/<t>` for each missing target tip and `refs/merge-requests/<iid>/head` for each missing head, once.
+@@ -288,44 +360,7 @@ fn refspecs_for(rows: &[PairedRow], missing: &HashSet<Oid>) -> Vec<String> {
+     refspecs
+ }
+ 
+-/// Merges each distinct pair, remembers its outcome and sends its rows whose readiness changes; how many rows the
+-/// merges decided.
+-fn merge_and_send(
+-    repo: &Repo,
+-    rows: &[PairedRow],
+-    memory: &mut MergedPairs,
+-    on_checked: &dyn Fn(CheckedRow),
+-    summary: &mut CheckSummary,
+-) -> u32 {
+-    let mut pairs: Vec<Pair> = Vec::new();
+-    for (_, pair) in rows {
+-        if !pairs.contains(pair) {
+-            pairs.push(pair.clone());
+-        }
+-    }
+-    let merge = |pair: &Pair| {
+-        repo.merge_tree(&pair.target, &pair.source, MERGE_TIMEOUT)
+-            .map_err(|error| error.to_string())
+-    };
+-    let mut decided = 0;
+-    let mut on_merged = |pair: &Pair, merged: Result<MergeOutcome, String>| match merged {
+-        Ok(outcome) => {
+-            memory.outcomes.insert(pair.clone(), outcome);
+-            for (row, _) in rows.iter().filter(|(_, paired)| paired == pair) {
+-                decided += 1;
+-                send_if_changed(row, outcome, on_checked);
+-            }
+-        }
+-        Err(problem) => {
+-            summary.problem.get_or_insert(problem);
+-        }
+-    };
+-    let started = merged_in_finishing_order(&pairs, MERGE_PHASE_LIMIT, &merge, &mut on_merged);
+-    summary.merges = started;
+-    decided
+-}
+-
+-fn send_if_changed(row: &RowToCheck, merged: MergeOutcome, on_checked: &dyn Fn(CheckedRow)) {
++fn send_if_changed(row: &RowToCheck, merged: &Merged, on_checked: &dyn Fn(CheckedRow)) {
+     let readiness = row.gitlab.readiness_after(merged);
+     if readiness != row.gitlab.readiness() {
+         on_checked(CheckedRow {
+@@ -335,43 +370,28 @@ fn send_if_changed(row: &RowToCheck, merged: MergeOutcome, on_checked: &dyn Fn(C
+     }
+ }
+ 
+-/// Runs `merge` on the pairs in order, `MERGES_AT_ONCE` at a time in scoped threads, none started once `limit` has
+-/// passed; each result goes to `on_merged` on the calling thread as it finishes. How many merges started.
+-fn merged_in_finishing_order(
+-    pairs: &[Pair],
+-    limit: Duration,
+-    merge: &(dyn Fn(&Pair) -> Result<MergeOutcome, String> + Sync),
+-    on_merged: &mut dyn FnMut(&Pair, Result<MergeOutcome, String>),
+-) -> u32 {
+-    let phase_start = Instant::now();
+-    let (sender, finished) = mpsc::channel();
+-    let mut waiting = pairs.iter();
+-    let mut started = 0;
+-    let mut running = 0;
+-    thread::scope(|scope| {
+-        loop {
+-            while running < MERGES_AT_ONCE && phase_start.elapsed() < limit {
+-                let Some(pair) = waiting.next() else { break };
+-                let sender = sender.clone();
+-                scope.spawn(move || {
+-                    let merged = panic::catch_unwind(AssertUnwindSafe(|| merge(pair)))
+-                        .unwrap_or_else(|_| Err("merge-tree panicked".to_owned()));
+-                    sender.send((pair, merged))
+-                });
+-                started += 1;
+-                running += 1;
+-            }
+-            if running == 0 {
+-                break;
+-            }
+-            let Ok((pair, merged)) = finished.recv() else {
+-                break;
+-            };
+-            running -= 1;
+-            on_merged(pair, merged);
++/// The reasons' sweep (design §2.2, request rule 3): each row GitLab calls conflicting that no local merge
++/// decided, with why it has no count: the reason recorded where it left the check, else `stop`, the reason the
++/// check stopped.
++fn uncounted_rows(
++    rows: &[RowToCheck],
++    decided: &HashSet<MergeRequestIid>,
++    left: &HashMap<MergeRequestIid, NotCountedReason>,
++    stop: Option<NotCountedReason>,
++) -> Vec<CheckedRow> {
++    let mut uncounted = Vec::new();
++    for row in rows.iter().filter(|row| !decided.contains(&row.iid)) {
++        let Some(why) = left.get(&row.iid).copied().or(stop) else {
++            continue;
++        };
++        if let Some(readiness) = row.gitlab.uncounted(why) {
++            uncounted.push(CheckedRow {
++                iid: row.iid,
++                readiness,
++            });
+         }
+-    });
+-    started
++    }
++    uncounted
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/merge-requests/src/check/merges.rs b/crates/merge-requests/src/check/merges.rs
+new file mode 100644
+index 0000000..b6146f1
+--- /dev/null
++++ b/crates/merge-requests/src/check/merges.rs
+@@ -0,0 +1,128 @@
++use std::panic::{self, AssertUnwindSafe};
++use std::sync::mpsc;
++use std::thread;
++use std::time::{Duration, Instant};
++
++use yamt_gitio::{MergeOutcome, Repo};
++
++use super::{Failed, MergedPairs, Pair, PairedRow, Tally, send_if_changed};
++use crate::conflict_count::conflict_count;
++use crate::page::count;
++use crate::readiness::Merged;
++use crate::{CheckedRow, NotCountedReason};
++
++const MERGE_TIMEOUT: Duration = Duration::from_secs(10);
++pub(super) const MERGES_AT_ONCE: usize = 2;
++pub(super) const MERGE_PHASE_LIMIT: Duration = Duration::from_secs(60);
++
++/// Merges each distinct pair with `merge`, none started once `limit` has passed; remembers what it found and sends
++/// its rows whose readiness changes. The rows of a failed merge, or of one not started, leave the check.
++pub(super) fn merge_and_send(
++    rows: &[PairedRow],
++    merge: &(dyn Fn(&Pair) -> Result<Merged, Failed> + Sync),
++    limit: Duration,
++    memory: &mut MergedPairs,
++    on_checked: &dyn Fn(CheckedRow),
++    tally: &mut Tally,
++) {
++    let mut pairs: Vec<Pair> = Vec::new();
++    for (_, pair) in rows {
++        if !pairs.contains(pair) {
++            pairs.push(pair.clone());
++        }
++    }
++    let mut on_merged = |pair: &Pair, merged: Result<Merged, Failed>| match merged {
++        Ok(merged) => {
++            for (row, _) in rows.iter().filter(|(_, paired)| paired == pair) {
++                tally.decided.insert(row.iid);
++                send_if_changed(row, &merged, on_checked);
++            }
++            memory.outcomes.insert(pair.clone(), merged);
++        }
++        Err(failed) => {
++            for (row, _) in rows.iter().filter(|(_, paired)| paired == pair) {
++                tally.left.insert(row.iid, failed.why);
++            }
++            tally.summary.problem.get_or_insert(failed.problem);
++        }
++    };
++    let started = merged_in_finishing_order(&pairs, limit, merge, &mut on_merged);
++    for pair in pairs.iter().skip(started) {
++        for (row, _) in rows.iter().filter(|(_, paired)| paired == pair) {
++            tally.left.insert(row.iid, NotCountedReason::TooSlow);
++        }
++    }
++    tally.summary.merges = count(started);
++}
++
++/// One pair's merge, and a conflict's count by the merge's own deadline; a timed-out merge is `TooSlow`, any other
++/// failure `GitFailed`.
++pub(super) fn merged(repo: &Repo, pair: &Pair) -> Result<Merged, Failed> {
++    let started = Instant::now();
++    let outcome = repo
++        .merge_tree(&pair.target, &pair.source, MERGE_TIMEOUT)
++        .map_err(|error| {
++            let why = if let yamt_gitio::Error::Timeout { .. } = error {
++                NotCountedReason::TooSlow
++            } else {
++                NotCountedReason::GitFailed
++            };
++            Failed {
++                why,
++                problem: error.to_string(),
++            }
++        })?;
++    Ok(match outcome {
++        MergeOutcome::Clean => Merged::Clean,
++        MergeOutcome::Conflicts { stages } => Merged::Conflicts {
++            count: conflict_count(repo, &stages, started + MERGE_TIMEOUT),
++        },
++    })
++}
++
++/// Runs `merge` on the pairs in order, `MERGES_AT_ONCE` at a time in scoped threads, none started once `limit` has
++/// passed; each result goes to `on_merged` on the calling thread as it finishes. How many merges started: the first
++/// ones of `pairs`.
++pub(super) fn merged_in_finishing_order(
++    pairs: &[Pair],
++    limit: Duration,
++    merge: &(dyn Fn(&Pair) -> Result<Merged, Failed> + Sync),
++    on_merged: &mut dyn FnMut(&Pair, Result<Merged, Failed>),
++) -> usize {
++    let phase_start = Instant::now();
++    let (sender, finished) = mpsc::channel();
++    let mut waiting = pairs.iter();
++    let mut started = 0;
++    let mut running = 0;
++    thread::scope(|scope| {
++        loop {
++            while running < MERGES_AT_ONCE && phase_start.elapsed() < limit {
++                let Some(pair) = waiting.next() else { break };
++                let sender = sender.clone();
++                scope.spawn(move || {
++                    let merged = panic::catch_unwind(AssertUnwindSafe(|| merge(pair)))
++                        .unwrap_or_else(|_| Err(panicked()));
++                    sender.send((pair, merged))
++                });
++                started += 1;
++                running += 1;
++            }
++            if running == 0 {
++                break;
++            }
++            let Ok((pair, merged)) = finished.recv() else {
++                break;
++            };
++            running -= 1;
++            on_merged(pair, merged);
++        }
++    });
++    started
++}
++
++fn panicked() -> Failed {
++    Failed {
++        why: NotCountedReason::GitFailed,
++        problem: "merge-tree panicked".to_owned(),
++    }
++}
+diff --git a/crates/merge-requests/src/check/tests.rs b/crates/merge-requests/src/check/tests.rs
+index b020779..0acd5c2 100644
+--- a/crates/merge-requests/src/check/tests.rs
++++ b/crates/merge-requests/src/check/tests.rs
+@@ -1,7 +1,12 @@
+ use std::sync::atomic::{AtomicUsize, Ordering};
++use std::sync::mpsc;
++use std::thread;
+ 
++use yamt_merge_core::LineCounts;
++
++use super::merges::{MERGES_AT_ONCE, merged_in_finishing_order};
+ use super::*;
+-use crate::Readiness;
++use crate::{BlockedReason, ConflictCount, Readiness};
+ 
+ /// Far above a thread's start-up, far below a test's patience.
+ const SLOW_MERGE: Duration = Duration::from_millis(150);
+@@ -29,14 +34,52 @@ fn row(iid: u32, target_branch: &str, head: Option<char>) -> RowToCheck {
+     }
+ }
+ 
++/// A row GitLab calls conflicting.
++fn conflicting_row(iid: u32) -> RowToCheck {
++    RowToCheck {
++        gitlab: GitLabMerge::read(Some("CONFLICT"), true, false),
++        ..row(iid, "main", Some('a'))
++    }
++}
++
++fn counted() -> ConflictCount {
++    ConflictCount::Counted {
++        lines: LineCounts {
++            added: 1,
++            deleted: 1,
++            conflicting: 4,
++        },
++        paths: vec!["a.txt".to_owned()],
++        more_paths: 0,
++        not_text: 0,
++    }
++}
++
++fn uncounted(iid: u32, why: NotCountedReason) -> CheckedRow {
++    CheckedRow {
++        iid: MergeRequestIid(iid),
++        readiness: Readiness::Conflicts {
++            also: Vec::new(),
++            count: ConflictCount::NotCounted { why },
++        },
++    }
++}
++
++fn failed(why: NotCountedReason) -> Failed {
++    Failed {
++        why,
++        problem: format!("{why:?}"),
++    }
++}
++
+ /// The pairs `on_merged` got, in its order, and how many merges started.
+ fn scheduled(
+     pairs: &[Pair],
+     limit: Duration,
+-    merge: &(dyn Fn(&Pair) -> Result<MergeOutcome, String> + Sync),
+-) -> (Vec<Pair>, u32) {
++    merge: &(dyn Fn(&Pair) -> Result<Merged, Failed> + Sync),
++) -> (Vec<Pair>, usize) {
+     let mut finished = Vec::new();
+-    let mut on_merged = |pair: &Pair, _: Result<MergeOutcome, String>| finished.push(pair.clone());
++    let mut on_merged = |pair: &Pair, _: Result<Merged, Failed>| finished.push(pair.clone());
+     let started = merged_in_finishing_order(pairs, limit, merge, &mut on_merged);
+     (finished, started)
+ }
+@@ -95,11 +138,11 @@ fn merges_run_two_at_a_time_and_every_result_comes_back_with_its_pair() {
+ }
+ 
+ /// What the fake merges of the scheduler tests answer: a conflict for the source `a`.
+-fn outcome_of(pair: &Pair) -> MergeOutcome {
++fn outcome_of(pair: &Pair) -> Merged {
+     if pair.source == oid('a') {
+-        MergeOutcome::Conflicts
++        Merged::Conflicts { count: counted() }
+     } else {
+-        MergeOutcome::Clean
++        Merged::Clean
+     }
+ }
+ 
+@@ -112,7 +155,7 @@ fn results_arrive_in_finishing_order_not_in_the_order_given() {
+         } else {
+             QUICK_MERGE
+         });
+-        Ok(MergeOutcome::Clean)
++        Ok(Merged::Clean)
+     };
+     let pairs = [slow.clone(), pair('1', 'b'), pair('1', 'c')];
+ 
+@@ -126,7 +169,7 @@ fn results_arrive_in_finishing_order_not_in_the_order_given() {
+ fn no_merge_starts_once_the_limit_has_passed() {
+     let merge = |_: &Pair| {
+         thread::sleep(SLOW_MERGE);
+-        Ok(MergeOutcome::Clean)
++        Ok(Merged::Clean)
+     };
+     let pairs = [
+         pair('1', 'a'),
+@@ -144,23 +187,20 @@ fn no_merge_starts_once_the_limit_has_passed() {
+ 
+ #[test]
+ fn a_failed_merge_comes_back_as_its_error() {
+-    let merge = |_: &Pair| Err("merge-tree: not something we can merge".to_owned());
++    let merge = |_: &Pair| Err(failed(NotCountedReason::TooSlow));
+     let mut results = Vec::new();
+     let mut on_merged = |_: &Pair, merged| results.push(merged);
+ 
+     merged_in_finishing_order(&[pair('1', 'a')], MERGE_PHASE_LIMIT, &merge, &mut on_merged);
+ 
+-    assert_eq!(
+-        results,
+-        [Err("merge-tree: not something we can merge".to_owned())]
+-    );
++    assert_eq!(results, [Err(failed(NotCountedReason::TooSlow))]);
+ }
+ 
+ #[test]
+-fn a_panicking_merge_comes_back_as_an_error_and_the_others_still_finish() {
++fn a_panicking_merge_comes_back_as_a_git_failure_and_the_others_still_finish() {
+     let merge = |pair: &Pair| {
+         assert_ne!(pair.source, oid('a'), "merge-tree blew up");
+-        Ok(MergeOutcome::Clean)
++        Ok(Merged::Clean)
+     };
+     let mut results = Vec::new();
+     let mut on_merged = |pair: &Pair, merged| results.push((pair.clone(), merged));
+@@ -170,8 +210,12 @@ fn a_panicking_merge_comes_back_as_an_error_and_the_others_still_finish() {
+ 
+     assert_eq!(started, 2);
+     assert_eq!(results.len(), 2);
+-    assert!(results.contains(&(pair('1', 'a'), Err("merge-tree panicked".to_owned()))));
+-    assert!(results.contains(&(pair('1', 'b'), Ok(MergeOutcome::Clean))));
++    let panicked = Failed {
++        why: NotCountedReason::GitFailed,
++        problem: "merge-tree panicked".to_owned(),
++    };
++    assert!(results.contains(&(pair('1', 'a'), Err(panicked))));
++    assert!(results.contains(&(pair('1', 'b'), Ok(Merged::Clean))));
+ }
+ 
+ #[test]
+@@ -196,6 +240,22 @@ fn each_target_is_asked_once_a_target_holding_a_colon_or_of_a_row_without_a_head
+     );
+ }
+ 
++#[test]
++fn a_row_without_a_head_or_with_a_target_holding_a_colon_leaves_with_its_commits_unknown() {
++    let rows = [
++        row(1, "main", Some('a')),
++        row(2, "main:refs/heads/x", Some('b')),
++        row(3, "main", None),
++    ];
++    let mut tally = Tally::default();
++
++    leave_without_commits(&rows, &mut tally);
++
++    let unknown = NotCountedReason::CommitsUnknown;
++    let expected = HashMap::from([(MergeRequestIid(2), unknown), (MergeRequestIid(3), unknown)]);
++    assert_eq!(tally.left, expected);
++}
++
+ #[test]
+ fn a_row_is_paired_only_when_its_target_and_head_ref_are_advertised_and_the_head_ref_is_gitlab_s_head()
+  {
+@@ -213,16 +273,22 @@ fn a_row_is_paired_only_when_its_target_and_head_ref_are_advertised_and_the_head
+         (b"refs/merge-requests/3/head".to_vec(), oid('c')),
+         (b"refs/merge-requests/5/head".to_vec(), oid('f')),
+     ]);
+-    let mut summary = CheckSummary::default();
++    let mut tally = Tally::default();
+ 
+-    let paired = paired_rows(&rows, &advertised, &mut summary);
++    let paired = paired_rows(&rows, &advertised, &mut tally);
+ 
+     let paired: Vec<(u32, Pair)> = paired
+         .into_iter()
+         .map(|(row, pair)| (row.iid.0, pair))
+         .collect();
+     assert_eq!(paired, [(1, pair('1', 'a'))]);
+-    assert_eq!(summary.moving, 1);
++    assert_eq!(tally.summary.moving, 1);
++    let expected = HashMap::from([
++        (MergeRequestIid(2), NotCountedReason::HeadMoved),
++        (MergeRequestIid(3), NotCountedReason::CommitsUnknown),
++        (MergeRequestIid(4), NotCountedReason::CommitsUnknown),
++    ]);
++    assert_eq!(tally.left, expected);
+ }
+ 
+ #[test]
+@@ -250,7 +316,7 @@ fn only_missing_commits_are_fetched_each_by_its_ref_once() {
+ }
+ 
+ #[test]
+-fn after_a_failed_fetch_only_rows_whose_two_commits_are_local_stay() {
++fn after_a_failed_fetch_only_rows_whose_two_commits_are_local_stay_and_the_others_leave() {
+     let rows = [
+         row(1, "main", Some('a')),
+         row(2, "develop", Some('b')),
+@@ -262,15 +328,22 @@ fn after_a_failed_fetch_only_rows_whose_two_commits_are_local_stay() {
+         (&rows[2], pair('1', 'c')),
+     ];
+     let missing = HashSet::from([oid('2'), oid('c')]);
++    let mut tally = Tally::default();
+ 
+-    let local = with_local_commits(paired, &missing);
++    let local = with_local_commits(paired, &missing, &mut tally);
+ 
+     let local: Vec<u32> = local.into_iter().map(|(row, _)| row.iid.0).collect();
+     assert_eq!(local, [1]);
++    let fetch_failed = NotCountedReason::FetchFailed;
++    let expected = HashMap::from([
++        (MergeRequestIid(2), fetch_failed),
++        (MergeRequestIid(3), fetch_failed),
++    ]);
++    assert_eq!(tally.left, expected);
+ }
+ 
+ #[test]
+-fn a_row_is_sent_only_when_the_merge_changes_its_readiness() {
++fn a_row_is_sent_only_when_the_merge_changes_its_readiness_and_a_conflict_with_its_count() {
+     let (sender, sent) = mpsc::channel();
+     let on_checked = |row: CheckedRow| sender.send(row).unwrap();
+     let ready = RowToCheck {
+@@ -278,10 +351,13 @@ fn a_row_is_sent_only_when_the_merge_changes_its_readiness() {
+         ..row(1, "main", Some('a'))
+     };
+ 
+-    send_if_changed(&ready, MergeOutcome::Clean, &on_checked);
+-    send_if_changed(&ready, MergeOutcome::Conflicts, &on_checked);
++    send_if_changed(&ready, &Merged::Clean, &on_checked);
++    send_if_changed(&ready, &Merged::Conflicts { count: counted() }, &on_checked);
+ 
+-    let conflicts = Readiness::Conflicts { also: Vec::new() };
++    let conflicts = Readiness::Conflicts {
++        also: Vec::new(),
++        count: counted(),
++    };
+     let expected = CheckedRow {
+         iid: MergeRequestIid(1),
+         readiness: conflicts,
+@@ -289,6 +365,90 @@ fn a_row_is_sent_only_when_the_merge_changes_its_readiness() {
+     assert_eq!(sent.try_iter().collect::<Vec<_>>(), [expected]);
+ }
+ 
++/// `merge_and_send` with `limit` over three GitLab conflicts: rows 1 and 3 share the pair whose merge conflicts,
++/// row 2's merge times out. The iids sent, the tally and the memory.
++fn merge_phase(limit: Duration) -> (Vec<u32>, Tally, MergedPairs) {
++    let rows = [conflicting_row(1), conflicting_row(2), conflicting_row(3)];
++    let paired: Vec<PairedRow> = vec![
++        (&rows[0], pair('1', 'a')),
++        (&rows[1], pair('1', 'b')),
++        (&rows[2], pair('1', 'a')),
++    ];
++    let merge = |pair: &Pair| {
++        if pair.source == oid('a') {
++            Ok(Merged::Conflicts { count: counted() })
++        } else {
++            Err(failed(NotCountedReason::TooSlow))
++        }
++    };
++    let (sender, sent) = mpsc::channel();
++    let on_checked = |row: CheckedRow| sender.send(row).unwrap();
++    let mut memory = MergedPairs::default();
++    let mut tally = Tally::default();
++
++    merge_and_send(&paired, &merge, limit, &mut memory, &on_checked, &mut tally);
++
++    let sent = sent.try_iter().map(|row| row.iid.0).collect();
++    (sent, tally, memory)
++}
++
++#[test]
++fn a_merged_pair_decides_its_rows_and_is_remembered_and_a_failed_one_s_rows_leave_with_its_reason()
++{
++    let (sent, tally, memory) = merge_phase(MERGE_PHASE_LIMIT);
++
++    assert_eq!(sent, [1, 3]);
++    let decided = HashSet::from([MergeRequestIid(1), MergeRequestIid(3)]);
++    assert_eq!(tally.decided, decided);
++    let too_slow = HashMap::from([(MergeRequestIid(2), NotCountedReason::TooSlow)]);
++    assert_eq!(tally.left, too_slow);
++    assert_eq!(tally.summary.problem.as_deref(), Some("TooSlow"));
++    assert_eq!(tally.summary.merges, 2);
++    let remembered = HashMap::from([(pair('1', 'a'), Merged::Conflicts { count: counted() })]);
++    assert_eq!(memory.outcomes, remembered);
++}
++
++#[test]
++fn the_rows_of_a_pair_not_started_before_the_limit_leave_too_slow() {
++    let (sent, tally, memory) = merge_phase(Duration::ZERO);
++
++    assert!(sent.is_empty(), "{sent:?}");
++    let too_slow = [1, 2, 3].map(|iid| (MergeRequestIid(iid), NotCountedReason::TooSlow));
++    assert_eq!(tally.left, HashMap::from(too_slow));
++    assert_eq!((tally.summary.merges, tally.decided.len()), (0, 0));
++    assert!(memory.outcomes.is_empty());
++}
++
++#[test]
++fn only_the_rows_of_the_pairs_the_limit_kept_from_starting_leave_too_slow() {
++    let rows = [conflicting_row(1), conflicting_row(2), conflicting_row(3)];
++    let paired: Vec<PairedRow> = vec![
++        (&rows[0], pair('1', 'a')),
++        (&rows[1], pair('1', 'b')),
++        (&rows[2], pair('1', 'c')),
++    ];
++    let merge = |_: &Pair| {
++        thread::sleep(SLOW_MERGE);
++        Ok(Merged::Clean)
++    };
++    let mut memory = MergedPairs::default();
++    let mut tally = Tally::default();
++
++    merge_and_send(
++        &paired,
++        &merge,
++        SHORT_LIMIT,
++        &mut memory,
++        &|_| {},
++        &mut tally,
++    );
++
++    let too_slow = HashMap::from([(MergeRequestIid(3), NotCountedReason::TooSlow)]);
++    assert_eq!(tally.left, too_slow);
++    let decided = HashSet::from([MergeRequestIid(1), MergeRequestIid(2)]);
++    assert_eq!(tally.decided, decided);
++}
++
+ #[test]
+ fn the_check_stops_on_a_git_older_than_2_38() {
+     let old = require_merge_tree(GitVersion {
+@@ -300,7 +460,96 @@ fn the_check_stops_on_a_git_older_than_2_38() {
+         minor: 38,
+     });
+ 
+-    let expected = "git 2.37 cannot merge without a checkout (needs 2.38)";
+-    assert_eq!(old, Err(expected.to_owned()));
++    let expected = Failed {
++        why: NotCountedReason::GitTooOld,
++        problem: "git 2.37 cannot merge without a checkout (needs 2.38)".to_owned(),
++    };
++    assert_eq!(old, Err(expected));
+     assert_eq!(first, Ok(()));
+ }
++
++/// The sweep's rows: 1–3 GitLab conflicts, 4 a conflicting draft with discussions, 5 a row GitLab calls mergeable.
++fn sweep_rows() -> Vec<RowToCheck> {
++    let mergeable = RowToCheck {
++        gitlab: GitLabMerge::read(Some("MERGEABLE"), false, false),
++        ..row(5, "main", Some('a'))
++    };
++    let draft = RowToCheck {
++        gitlab: GitLabMerge::read(Some("DISCUSSIONS_NOT_RESOLVED"), true, true),
++        ..row(4, "main", Some('a'))
++    };
++    vec![
++        conflicting_row(1),
++        conflicting_row(2),
++        conflicting_row(3),
++        draft,
++        mergeable,
++    ]
++}
++
++#[test]
++fn the_sweep_sends_each_undecided_gitlab_conflict_with_the_reason_it_left_with() {
++    let reasons = [
++        NotCountedReason::CommitsUnknown,
++        NotCountedReason::HeadMoved,
++        NotCountedReason::FetchFailed,
++        NotCountedReason::GitFailed,
++        NotCountedReason::TooSlow,
++    ];
++    for why in reasons {
++        let left = HashMap::from([(MergeRequestIid(1), why)]);
++
++        let swept = uncounted_rows(&sweep_rows(), &HashSet::new(), &left, None);
++
++        assert_eq!(swept, [uncounted(1, why)], "{why:?}");
++    }
++}
++
++#[test]
++fn the_stop_s_reason_goes_to_the_rows_it_left_unexamined_and_a_reason_found_before_it_wins() {
++    let stops = [
++        NotCountedReason::GitTooOld,
++        NotCountedReason::NoRemote,
++        NotCountedReason::RemoteUnreachable,
++        NotCountedReason::GitFailed,
++    ];
++    let left = HashMap::from([(MergeRequestIid(2), NotCountedReason::CommitsUnknown)]);
++    for stop in stops {
++        let swept = uncounted_rows(&sweep_rows(), &HashSet::new(), &left, Some(stop));
++
++        let mut draft = uncounted(4, stop);
++        draft.readiness = Readiness::Conflicts {
++            also: vec![BlockedReason::Discussions, BlockedReason::Draft],
++            count: ConflictCount::NotCounted { why: stop },
++        };
++        let expected = [
++            uncounted(1, stop),
++            uncounted(2, NotCountedReason::CommitsUnknown),
++            uncounted(3, stop),
++            draft,
++        ];
++        assert_eq!(swept, expected, "{stop:?}");
++    }
++}
++
++#[test]
++fn the_sweep_never_sends_a_decided_row_a_row_gitlab_does_not_call_conflicting_or_a_row_without_a_reason()
++ {
++    let left = HashMap::from([
++        (MergeRequestIid(1), NotCountedReason::TooSlow),
++        (MergeRequestIid(5), NotCountedReason::HeadMoved),
++    ]);
++    let decided = HashSet::from([MergeRequestIid(1), MergeRequestIid(3)]);
++
++    let swept = uncounted_rows(&sweep_rows(), &decided, &left, None);
++    assert_eq!(swept, []);
++
++    let stopped = uncounted_rows(
++        &sweep_rows(),
++        &decided,
++        &left,
++        Some(NotCountedReason::NoRemote),
++    );
++    let iids: Vec<u32> = stopped.iter().map(|row| row.iid.0).collect();
++    assert_eq!(iids, [2, 4]);
++}
+diff --git a/crates/merge-requests/src/conflict_count.rs b/crates/merge-requests/src/conflict_count.rs
+new file mode 100644
+index 0000000..3fbfd28
+--- /dev/null
++++ b/crates/merge-requests/src/conflict_count.rs
+@@ -0,0 +1,182 @@
++use std::collections::HashMap;
++use std::path::Path;
++use std::time::Instant;
++
++use yamt_gitio::{BlobReader, Oid, Repo, Stage, StageEntry};
++use yamt_merge_core::{
++    LineCounts, MAX_TEXT_BYTES, Options, compute_chunks, decode_texts, line_counts,
++};
++
++use crate::page::count;
++use crate::{ConflictCount, NotCountedReason};
++
++const SHOWN_PATHS: usize = 5;
++
++/// The design's §2.1 count of one conflicting merge's stages (stage 2 the target, stage 3 the source), every
++/// read without a fetch; `TooSlow` once `deadline` has passed between two files, `GitFailed` on a read error.
++pub(crate) fn conflict_count(
++    repo: &Repo,
++    stages: &[StageEntry],
++    deadline: Instant,
++) -> ConflictCount {
++    let files = conflicted_files(stages);
++    let paths = files
++        .iter()
++        .take(SHOWN_PATHS)
++        .map(|file| file.path.to_string_lossy().into_owned())
++        .collect();
++    let more_paths = count(files.len().saturating_sub(SHOWN_PATHS));
++    let (text_files, not_text): (Vec<&ConflictedFile>, Vec<&ConflictedFile>) =
++        files.iter().partition(|file| file.may_be_text());
++    match lines_read(repo, &text_files, deadline) {
++        Ok(LinesRead {
++            lines,
++            not_text: unread,
++        }) => ConflictCount::Counted {
++            lines,
++            paths,
++            more_paths,
++            not_text: count(not_text.len()).saturating_add(unread),
++        },
++        Err(why) => ConflictCount::NotCounted { why },
++    }
++}
++
++/// One conflicted path and its stages, as `git merge` would leave them in the index.
++struct ConflictedFile<'a> {
++    path: &'a Path,
++    stages: Vec<&'a StageEntry>,
++}
++
++impl ConflictedFile<'_> {
++    fn stage(&self, stage: Stage) -> Option<&Oid> {
++        let entry = self.stages.iter().find(|entry| entry.stage == stage);
++        entry.map(|entry| &entry.oid)
++    }
++
++    /// The merge window's file rule before any byte is read (`yamt_session` `open.rs`): every stage a regular
++    /// file, a side left, a UTF-8 path.
++    fn may_be_text(&self) -> bool {
++        let has_a_side = self.stage(Stage::Ours).is_some() || self.stage(Stage::Theirs).is_some();
++        let all_regular = self.stages.iter().all(|entry| entry.is_regular_file());
++        has_a_side && all_regular && self.path.to_str().is_some()
++    }
++
++    /// Base (empty when missing), the source and the target, a missing side read as base.
++    fn sides(&self, blobs: &mut BlobReader) -> yamt_gitio::Result<[Vec<u8>; 3]> {
++        let base = match self.stage(Stage::Base) {
++            Some(id) => blobs.read(id)?,
++            None => Vec::new(),
++        };
++        let source = match self.stage(Stage::Theirs) {
++            Some(id) => blobs.read(id)?,
++            None => base.clone(),
++        };
++        let target = match self.stage(Stage::Ours) {
++            Some(id) => blobs.read(id)?,
++            None => base.clone(),
++        };
++        Ok([base, source, target])
++    }
++}
++
++/// `stages` grouped by path, in the order each path first appears.
++fn conflicted_files(stages: &[StageEntry]) -> Vec<ConflictedFile<'_>> {
++    let mut files: Vec<ConflictedFile> = Vec::new();
++    for entry in stages {
++        match files.iter_mut().find(|file| file.path == entry.path) {
++            Some(file) => file.stages.push(entry),
++            None => files.push(ConflictedFile {
++                path: &entry.path,
++                stages: vec![entry],
++            }),
++        }
++    }
++    files
++}
++
++/// The lines of the files read as text, and how many files were not text after all.
++struct LinesRead {
++    lines: LineCounts,
++    not_text: u32,
++}
++
++/// Sizes first, so a side over `MAX_TEXT_BYTES` is never read; then each other file's three sides, one file in
++/// memory at a time, through the window's own chunk call: local = the source, remote = the target.
++fn lines_read(
++    repo: &Repo,
++    files: &[&ConflictedFile],
++    deadline: Instant,
++) -> Result<LinesRead, NotCountedReason> {
++    let mut counted = LinesRead {
++        lines: LineCounts::default(),
++        not_text: 0,
++    };
++    let size_by_id = blob_sizes(repo, files)?;
++    let is_small = |entry: &&StageEntry| {
++        let size = size_by_id.get(&entry.oid);
++        size.is_some_and(|&size| size <= MAX_TEXT_BYTES)
++    };
++    let small: Vec<&&ConflictedFile> = files
++        .iter()
++        .filter(|file| file.stages.iter().all(is_small))
++        .collect();
++    counted.not_text = count(files.len() - small.len());
++    if small.is_empty() {
++        return Ok(counted);
++    }
++    let mut blobs = repo
++        .local_blob_reader()
++        .map_err(|error| read_failed(&error))?;
++    for file in small {
++        let sides = file
++            .sides(&mut blobs)
++            .map_err(|error| read_failed(&error))?;
++        match decode_texts(sides) {
++            Ok([base, local, remote]) => {
++                let chunks = compute_chunks(&base, &local, &remote, &Options::default());
++                add(&mut counted.lines, line_counts(&chunks));
++            }
++            Err(_) => counted.not_text = counted.not_text.saturating_add(1),
++        }
++        if Instant::now() > deadline {
++            return Err(NotCountedReason::TooSlow);
++        }
++    }
++    Ok(counted)
++}
++
++/// Each stage's blob size, from one `cat-file --batch-check` that never fetches; a blob the clone lacks is
++/// `GitFailed`.
++fn blob_sizes(
++    repo: &Repo,
++    files: &[&ConflictedFile],
++) -> Result<HashMap<Oid, usize>, NotCountedReason> {
++    let ids: Vec<Oid> = files
++        .iter()
++        .flat_map(|file| file.stages.iter().map(|entry| entry.oid.clone()))
++        .collect();
++    let sizes = repo
++        .local_blob_sizes(&ids)
++        .map_err(|error| read_failed(&error))?;
++    let mut by_id = HashMap::new();
++    for (id, size) in ids.into_iter().zip(sizes) {
++        let size = size.ok_or(NotCountedReason::GitFailed)?;
++        by_id.insert(id, usize::try_from(size).unwrap_or(usize::MAX));
++    }
++    Ok(by_id)
++}
++
++fn read_failed(error: &yamt_gitio::Error) -> NotCountedReason {
++    tracing::debug!(%error, "the conflict count could not read the merge's stages");
++    NotCountedReason::GitFailed
++}
++
++fn add(total: &mut LineCounts, file: LineCounts) {
++    total.added = total.added.saturating_add(file.added);
++    total.deleted = total.deleted.saturating_add(file.deleted);
++    total.conflicting = total.conflicting.saturating_add(file.conflicting);
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/merge-requests/src/conflict_count/tests.rs b/crates/merge-requests/src/conflict_count/tests.rs
+new file mode 100644
+index 0000000..60cb3b6
+--- /dev/null
++++ b/crates/merge-requests/src/conflict_count/tests.rs
+@@ -0,0 +1,222 @@
++use std::path::PathBuf;
++use std::time::Duration;
++
++use yamt_conflict_repo::{ConflictFile, FileKind, TempDir, diverged_repo};
++use yamt_gitio::MergeOutcome;
++
++use super::*;
++
++const MERGE_TIMEOUT: Duration = Duration::from_secs(30);
++const UNKNOWN_ID: &str = "0123456789abcdef0123456789abcdef01234567";
++
++fn regular<'a>(
++    path: &'a str,
++    base: Option<&'a [u8]>,
++    source: Option<&'a [u8]>,
++    target: Option<&'a [u8]>,
++) -> ConflictFile<'a> {
++    ConflictFile {
++        path,
++        kind: FileKind::Regular,
++        base,
++        local: source,
++        remote: target,
++    }
++}
++
++/// A repository whose `local` is the source and `remote` the target, and the stages of the check's merge of them
++/// (`merge_tree(target, source)`).
++fn merged(files: &[ConflictFile]) -> (TempDir, Repo, Vec<StageEntry>) {
++    let dir = diverged_repo(files).unwrap();
++    let repo = Repo::discover(dir.path()).unwrap();
++    let source = repo.commit_named("local").unwrap().unwrap();
++    let target = repo.commit_named("remote").unwrap().unwrap();
++    let MergeOutcome::Conflicts { stages } =
++        repo.merge_tree(&target, &source, MERGE_TIMEOUT).unwrap()
++    else {
++        panic!("the merge is clean");
++    };
++    (dir, repo, stages)
++}
++
++fn count_of(files: &[ConflictFile]) -> ConflictCount {
++    let (_dir, repo, stages) = merged(files);
++    conflict_count(&repo, &stages, Instant::now() + MERGE_TIMEOUT)
++}
++
++fn lines(added: u32, deleted: u32, conflicting: u32) -> LineCounts {
++    LineCounts {
++        added,
++        deleted,
++        conflicting,
++    }
++}
++
++fn counted(lines: LineCounts, paths: &[&str], more_paths: u32, not_text: u32) -> ConflictCount {
++    ConflictCount::Counted {
++        lines,
++        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
++        more_paths,
++        not_text,
++    }
++}
++
++#[test]
++fn more_than_five_conflicted_paths_name_the_first_five_in_git_s_order_and_count_the_rest() {
++    let names = [
++        "f7.txt", "f1.txt", "f2.txt", "f6.txt", "f3.txt", "f5.txt", "f4.txt",
++    ];
++    let files: Vec<ConflictFile> = names
++        .iter()
++        .map(|name| regular(name, Some(b"base\n"), Some(b"source\n"), Some(b"target\n")))
++        .collect();
++
++    let count = count_of(&files);
++
++    let shown = ["f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt"];
++    assert_eq!(count, counted(lines(0, 0, 14), &shown, 2, 0));
++}
++
++#[cfg(unix)]
++#[test]
++fn a_link_and_a_binary_file_are_listed_as_not_text_and_add_no_lines() {
++    let link = ConflictFile {
++        path: "link",
++        kind: FileKind::Symlink,
++        base: Some(b"base"),
++        local: Some(b"source"),
++        remote: Some(b"target"),
++    };
++    let binary = regular(
++        "logo.bin",
++        Some(b"\0base"),
++        Some(b"\0source"),
++        Some(b"\0target"),
++    );
++
++    let count = count_of(&[link, binary]);
++
++    assert_eq!(count, counted(lines(0, 0, 0), &["link", "logo.bin"], 0, 2));
++}
++
++#[test]
++fn a_side_over_the_size_limit_is_not_text() {
++    let large = "source\n".repeat(MAX_TEXT_BYTES / "source\n".len() + 1);
++    let files = [regular(
++        "large.txt",
++        Some(b"base\n"),
++        Some(large.as_bytes()),
++        Some(b"target\n"),
++    )];
++
++    let count = count_of(&files);
++
++    assert_eq!(count, counted(lines(0, 0, 0), &["large.txt"], 0, 1));
++}
++
++#[test]
++fn a_file_one_side_deleted_counts_the_other_side_s_change_against_base() {
++    let files = [
++        regular(
++            "deleted_by_target.txt",
++            Some(b"a\nb\nc\n"),
++            Some(b"a\nB\nc\n"),
++            None,
++        ),
++        regular(
++            "deleted_by_source.txt",
++            Some(b"a\nb\nc\n"),
++            None,
++            Some(b"a\nb\nC\nD\n"),
++        ),
++    ];
++
++    let count = count_of(&files);
++
++    let paths = ["deleted_by_source.txt", "deleted_by_target.txt"];
++    assert_eq!(count, counted(lines(3, 2, 0), &paths, 0, 0));
++}
++
++#[test]
++fn the_source_is_local_and_the_target_remote_as_in_resolve_s_window() {
++    let base = b"a\nb\nc\nd\ne\nf\ng\n";
++    let source = b"a\nSOURCE\nc\nd\ne\nF1\nF2\ng\n";
++    let target = b"a\nTARGET\nc\nd\ne\nf\ng\n";
++    let files = [regular("card.ts", Some(base), Some(source), Some(target))];
++
++    let count = count_of(&files);
++
++    assert_eq!(count, counted(lines(2, 1, 2), &["card.ts"], 0, 0));
++}
++
++#[test]
++fn a_count_past_its_deadline_is_too_slow() {
++    let files = [regular(
++        "a.txt",
++        Some(b"base\n"),
++        Some(b"source\n"),
++        Some(b"target\n"),
++    )];
++    let (_dir, repo, stages) = merged(&files);
++
++    let count = conflict_count(&repo, &stages, Instant::now());
++
++    let too_slow = ConflictCount::NotCounted {
++        why: NotCountedReason::TooSlow,
++    };
++    assert_eq!(count, too_slow);
++}
++
++#[test]
++fn a_blob_the_repository_lacks_is_a_git_failure() {
++    let files = [regular(
++        "a.txt",
++        Some(b"base\n"),
++        Some(b"source\n"),
++        Some(b"target\n"),
++    )];
++    let (_dir, repo, mut stages) = merged(&files);
++    stages[0].oid = Oid::parse(UNKNOWN_ID).unwrap();
++
++    let count = conflict_count(&repo, &stages, Instant::now() + MERGE_TIMEOUT);
++
++    let git_failed = ConflictCount::NotCounted {
++        why: NotCountedReason::GitFailed,
++    };
++    assert_eq!(count, git_failed);
++}
++
++#[cfg(unix)]
++#[test]
++fn a_path_that_is_not_utf8_is_not_text_and_listed_lossily() {
++    use std::os::unix::ffi::OsStrExt;
++    let files = [regular(
++        "a.txt",
++        Some(b"base\n"),
++        Some(b"source\n"),
++        Some(b"target\n"),
++    )];
++    let (_dir, repo, mut stages) = merged(&files);
++    for entry in &mut stages {
++        entry.path = PathBuf::from(std::ffi::OsStr::from_bytes(b"caf\xe9.txt"));
++    }
++
++    let count = conflict_count(&repo, &stages, Instant::now() + MERGE_TIMEOUT);
++
++    assert_eq!(count, counted(lines(0, 0, 0), &["caf\u{fffd}.txt"], 0, 1));
++}
++
++#[test]
++fn a_conflict_no_file_shows_counts_nothing() {
++    let files = [regular(
++        "a.txt",
++        Some(b"base\n"),
++        Some(b"source\n"),
++        Some(b"target\n"),
++    )];
++    let (_dir, repo, _) = merged(&files);
++
++    let count = conflict_count(&repo, &[], Instant::now());
++
++    assert_eq!(count, counted(lines(0, 0, 0), &[], 0, 0));
++}
+diff --git a/crates/merge-requests/src/lib.rs b/crates/merge-requests/src/lib.rs
+index b9e493d..28366c3 100644
+--- a/crates/merge-requests/src/lib.rs
++++ b/crates/merge-requests/src/lib.rs
+@@ -1,13 +1,14 @@
+ //! The GitLab project's open merge requests for the compare and range windows: found offline, listed through glab,
+-//! each row's conflicts checked by yamt's own merge of GitLab's two commits, each one's changes prepared for a window
+-//! of their own, its page or a failed job's opened in the browser, a failed job's log read, each row's open
+-//! discussions read with every person's note, a discussion's whole thread read and answered, a text previewed as
+-//! GitLab renders it, its assignees and reviewers added and removed, its description read as GitLab renders it, and
+-//! the epics, issues and commits it links to looked up.
++//! each row's conflicts checked and their lines counted by yamt's own merge of GitLab's two commits, each one's
++//! changes prepared for a window of their own, its page or a failed job's opened in the browser, a failed job's log
++//! read, each row's open discussions read with every person's note, a discussion's whole thread read and answered, a
++//! text previewed as GitLab renders it, its assignees and reviewers added and removed, its description read as GitLab
++//! renders it, and the epics, issues and commits it links to looked up.
+ #![forbid(unsafe_code)]
+ #![warn(missing_docs)]
+ 
+ mod check;
++mod conflict_count;
+ mod description;
+ mod detect;
+ mod discussion_thread;
+@@ -76,8 +77,8 @@ pub use picture::{
+ pub use rerequest::{RerequestReply, rerequest_review};
+ pub use resolve::prepare_resolve;
+ pub use row::{
+-    BlockedReason, ChangeSize, CheckedRow, CiStatus, FailedJob, MergeRequestPage, MergeRequestRow,
+-    Pipeline, Readiness,
++    BlockedReason, ChangeSize, CheckedRow, CiStatus, ConflictCount, FailedJob, MergeRequestPage,
++    MergeRequestRow, NotCountedReason, Pipeline, Readiness,
+ };
+ pub use web_page::open_page;
+ pub use yamt_gitio::Glab;
+diff --git a/crates/merge-requests/src/page/tests.rs b/crates/merge-requests/src/page/tests.rs
+index 4cf640a..97dea06 100644
+--- a/crates/merge-requests/src/page/tests.rs
++++ b/crates/merge-requests/src/page/tests.rs
+@@ -2,7 +2,8 @@ use serde_json::{Value, json};
+ 
+ use super::*;
+ use crate::{
+-    BlockedReason, Label, LabelColors, Person, PersonPicture, Readiness, ReviewState, Reviewer,
++    BlockedReason, ConflictCount, Label, LabelColors, NotCountedReason, Person, PersonPicture,
++    Readiness, ReviewState, Reviewer,
+ };
+ 
+ const ORIGIN: &str = "https://gitlab.example";
+@@ -102,9 +103,13 @@ fn row_with(fields: &Value) -> MergeRequestRow {
+     page.rows.into_iter().next().unwrap()
+ }
+ 
++/// GitLab's conflict, its lines not counted until the local check reports.
+ fn conflicts(also: &[BlockedReason]) -> Readiness {
+     Readiness::Conflicts {
+         also: also.to_vec(),
++        count: ConflictCount::NotCounted {
++            why: NotCountedReason::Checking,
++        },
+     }
+ }
+ 
+diff --git a/crates/merge-requests/src/readiness.rs b/crates/merge-requests/src/readiness.rs
+index 9b88436..a99b4c6 100644
+--- a/crates/merge-requests/src/readiness.rs
++++ b/crates/merge-requests/src/readiness.rs
+@@ -1,6 +1,11 @@
+-use yamt_gitio::MergeOutcome;
++use crate::{BlockedReason, ConflictCount, NotCountedReason, Readiness};
+ 
+-use crate::{BlockedReason, Readiness};
++/// What yamt's own merge of a row's two commits found: clean, or conflicts with their count.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub(crate) enum Merged {
++    Clean,
++    Conflicts { count: ConflictCount },
++}
+ 
+ /// What GitLab says of a merge request's merge, read once per row.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -33,14 +38,18 @@ impl GitLabMerge {
+     }
+ 
+     /// GitLab's answer alone: its merge status, unless the merge request conflicts (its `conflicts` flag or a
+-    /// `CONFLICT` status). A conflict comes first, with what else blocks the merge (request rule 2, #1998).
++    /// `CONFLICT` status). A conflict comes first, with what else blocks the merge (request rule 2, #1998), and is
++    /// not counted until the local check reports.
+     pub(crate) fn readiness(&self) -> Readiness {
++        let checking = ConflictCount::NotCounted {
++            why: NotCountedReason::Checking,
++        };
+         if self.conflicts {
+-            return self.conflicting();
++            return self.conflicting(checking);
+         }
+         match &self.status {
+             MergeStatus::Mergeable => Readiness::Ready,
+-            MergeStatus::Conflict => self.conflicting(),
++            MergeStatus::Conflict => self.conflicting(checking),
+             MergeStatus::NeedsRebase => Readiness::NeedsRebase,
+             MergeStatus::Unchecked => Readiness::Checking,
+             MergeStatus::Blocked(reason) => Readiness::Blocked {
+@@ -50,12 +59,12 @@ impl GitLabMerge {
+     }
+ 
+     /// The readiness once yamt merged GitLab's two commits itself (request rules 2 and 3): its own merge decides
+-    /// the conflict, GitLab's `conflicts` flag is not read, and GitLab's status keeps the other blockers. A clean
+-    /// merge GitLab calls conflicting or has not checked is `MergesCleanly`, never `Ready`.
+-    pub(crate) fn readiness_after(&self, merged: MergeOutcome) -> Readiness {
++    /// the conflict and carries its count, GitLab's `conflicts` flag is not read, and GitLab's status keeps the other
++    /// blockers. A clean merge GitLab calls conflicting or has not checked is `MergesCleanly`, never `Ready`.
++    pub(crate) fn readiness_after(&self, merged: &Merged) -> Readiness {
+         match merged {
+-            MergeOutcome::Conflicts => self.conflicting(),
+-            MergeOutcome::Clean => match &self.status {
++            Merged::Conflicts { count } => self.conflicting(count.clone()),
++            Merged::Clean => match &self.status {
+                 MergeStatus::Mergeable => Readiness::Ready,
+                 MergeStatus::Conflict | MergeStatus::Unchecked => Readiness::MergesCleanly,
+                 MergeStatus::NeedsRebase => Readiness::NeedsRebase,
+@@ -66,9 +75,19 @@ impl GitLabMerge {
+         }
+     }
+ 
++    /// GitLab's own conflict with `why` in place of `Checking`; `None` when GitLab's answer is no conflict.
++    pub(crate) fn uncounted(&self, why: NotCountedReason) -> Option<Readiness> {
++        if let Readiness::Conflicts { also, .. } = self.readiness() {
++            let count = ConflictCount::NotCounted { why };
++            Some(Readiness::Conflicts { also, count })
++        } else {
++            None
++        }
++    }
++
+     /// A conflict with the status's blocked reason, then `Draft` for a draft: GitLab never merges one, whatever its
+     /// status says.
+-    fn conflicting(&self) -> Readiness {
++    fn conflicting(&self, count: ConflictCount) -> Readiness {
+         let mut also = match &self.status {
+             MergeStatus::Blocked(reason) => vec![reason.clone()],
+             MergeStatus::Mergeable
+@@ -79,7 +98,7 @@ impl GitLabMerge {
+         if self.draft && !also.contains(&BlockedReason::Draft) {
+             also.push(BlockedReason::Draft);
+         }
+-        Readiness::Conflicts { also }
++        Readiness::Conflicts { also, count }
+     }
+ }
+ 
+@@ -125,7 +144,7 @@ fn blocked_reason(status: &str) -> BlockedReason {
+ mod tests {
+     use super::*;
+     use BlockedReason::{Discussions, Draft};
+-    use MergeOutcome::{Clean, Conflicts};
++    use yamt_merge_core::LineCounts;
+ 
+     fn merge(status: MergeStatus, conflicts: bool, draft: bool) -> GitLabMerge {
+         GitLabMerge {
+@@ -135,9 +154,27 @@ mod tests {
+         }
+     }
+ 
+-    fn conflicts(also: &[BlockedReason]) -> Readiness {
++    fn counted() -> ConflictCount {
++        ConflictCount::Counted {
++            lines: LineCounts {
++                added: 1,
++                deleted: 2,
++                conflicting: 3,
++            },
++            paths: vec!["a.txt".to_owned()],
++            more_paths: 0,
++            not_text: 0,
++        }
++    }
++
++    fn not_counted(why: NotCountedReason) -> ConflictCount {
++        ConflictCount::NotCounted { why }
++    }
++
++    fn conflicts(also: &[BlockedReason], count: ConflictCount) -> Readiness {
+         Readiness::Conflicts {
+             also: also.to_vec(),
++            count,
+         }
+     }
+ 
+@@ -145,42 +182,39 @@ mod tests {
+         Readiness::Blocked { reason }
+     }
+ 
+-    /// Design §2.1's table: each status, then what a local conflict and a local clean merge give, for a row that is
+-    /// not a draft.
+-    fn after_table() -> [(MergeStatus, Readiness, Readiness); 5] {
++    fn local_conflict() -> Merged {
++        Merged::Conflicts { count: counted() }
++    }
++
++    /// Design §2.1's table: each status, then what else a conflict names and what a local clean merge gives, for a
++    /// row that is not a draft.
++    fn after_table() -> [(MergeStatus, Vec<BlockedReason>, Readiness); 5] {
+         [
+-            (MergeStatus::Mergeable, conflicts(&[]), Readiness::Ready),
+-            (
+-                MergeStatus::Conflict,
+-                conflicts(&[]),
+-                Readiness::MergesCleanly,
+-            ),
+-            (
+-                MergeStatus::NeedsRebase,
+-                conflicts(&[]),
+-                Readiness::NeedsRebase,
+-            ),
+-            (
+-                MergeStatus::Unchecked,
+-                conflicts(&[]),
+-                Readiness::MergesCleanly,
+-            ),
++            (MergeStatus::Mergeable, vec![], Readiness::Ready),
++            (MergeStatus::Conflict, vec![], Readiness::MergesCleanly),
++            (MergeStatus::NeedsRebase, vec![], Readiness::NeedsRebase),
++            (MergeStatus::Unchecked, vec![], Readiness::MergesCleanly),
+             (
+                 MergeStatus::Blocked(Discussions),
+-                conflicts(&[Discussions]),
++                vec![Discussions],
+                 blocked(Discussions),
+             ),
+         ]
+     }
+ 
+     #[test]
+-    fn the_local_merge_decides_the_conflict_and_gitlab_s_status_the_rest_whatever_its_conflicts_flag()
++    fn the_local_merge_decides_the_conflict_with_its_count_and_gitlab_s_status_the_rest_whatever_its_conflicts_flag()
+      {
+-        for (status, on_conflicts, on_clean) in after_table() {
++        for (status, also, on_clean) in after_table() {
+             for flag in [false, true] {
+                 let merge = merge(status.clone(), flag, false);
+-                assert_eq!(merge.readiness_after(Conflicts), on_conflicts, "{merge:?}");
+-                assert_eq!(merge.readiness_after(Clean), on_clean, "{merge:?}");
++                let on_conflicts = conflicts(&also, counted());
++                assert_eq!(
++                    merge.readiness_after(&local_conflict()),
++                    on_conflicts,
++                    "{merge:?}"
++                );
++                assert_eq!(merge.readiness_after(&Merged::Clean), on_clean, "{merge:?}");
+             }
+         }
+     }
+@@ -188,46 +222,60 @@ mod tests {
+     #[test]
+     fn a_draft_s_local_conflict_ends_in_draft_once_and_a_clean_draft_keeps_gitlab_s_answer() {
+         let statuses = [
+-            (
+-                MergeStatus::Mergeable,
+-                conflicts(&[Draft]),
+-                Readiness::Ready,
+-            ),
+-            (
+-                MergeStatus::Conflict,
+-                conflicts(&[Draft]),
+-                Readiness::MergesCleanly,
+-            ),
++            (MergeStatus::Mergeable, vec![Draft], Readiness::Ready),
++            (MergeStatus::Conflict, vec![Draft], Readiness::MergesCleanly),
+             (
+                 MergeStatus::NeedsRebase,
+-                conflicts(&[Draft]),
++                vec![Draft],
+                 Readiness::NeedsRebase,
+             ),
+             (
+                 MergeStatus::Unchecked,
+-                conflicts(&[Draft]),
++                vec![Draft],
+                 Readiness::MergesCleanly,
+             ),
+             (
+                 MergeStatus::Blocked(Discussions),
+-                conflicts(&[Discussions, Draft]),
++                vec![Discussions, Draft],
+                 blocked(Discussions),
+             ),
+-            (
+-                MergeStatus::Blocked(Draft),
+-                conflicts(&[Draft]),
+-                blocked(Draft),
+-            ),
++            (MergeStatus::Blocked(Draft), vec![Draft], blocked(Draft)),
+         ];
+-        for (status, on_conflicts, on_clean) in statuses {
++        for (status, also, on_clean) in statuses {
+             for flag in [false, true] {
+                 let merge = merge(status.clone(), flag, true);
+-                assert_eq!(merge.readiness_after(Conflicts), on_conflicts, "{merge:?}");
+-                assert_eq!(merge.readiness_after(Clean), on_clean, "{merge:?}");
++                let on_conflicts = conflicts(&also, counted());
++                assert_eq!(
++                    merge.readiness_after(&local_conflict()),
++                    on_conflicts,
++                    "{merge:?}"
++                );
++                assert_eq!(merge.readiness_after(&Merged::Clean), on_clean, "{merge:?}");
+             }
+         }
+     }
+ 
++    #[test]
++    fn gitlab_s_conflict_waits_for_the_check_and_only_it_is_uncounted_with_the_reason_in_its_place()
++    {
++        let why = NotCountedReason::HeadMoved;
++        for (status, also, _) in after_table() {
++            let flagged = merge(status.clone(), true, false);
++            let checking = conflicts(&also, not_counted(NotCountedReason::Checking));
++            assert_eq!(flagged.readiness(), checking, "{flagged:?}");
++            let uncounted = Some(conflicts(&also, not_counted(why)));
++            assert_eq!(flagged.uncounted(why), uncounted, "{flagged:?}");
++
++            let unflagged = merge(status.clone(), false, false);
++            let gitlab_conflict = status == MergeStatus::Conflict;
++            let expected = gitlab_conflict.then(|| conflicts(&also, not_counted(why)));
++            assert_eq!(unflagged.uncounted(why), expected, "{unflagged:?}");
++        }
++        let draft = merge(MergeStatus::Blocked(Discussions), true, true);
++        let both = conflicts(&[Discussions, Draft], not_counted(why));
++        assert_eq!(draft.uncounted(why), Some(both));
++    }
++
+     #[test]
+     fn a_missing_status_is_unchecked_and_an_unknown_one_blocks_in_gitlab_s_word() {
+         assert_eq!(
+diff --git a/crates/merge-requests/src/row.rs b/crates/merge-requests/src/row.rs
+index c61beaa..ca5456c 100644
+--- a/crates/merge-requests/src/row.rs
++++ b/crates/merge-requests/src/row.rs
+@@ -1,5 +1,6 @@
+ use serde::Serialize;
+ use specta::Type;
++use yamt_merge_core::LineCounts;
+ 
+ use crate::{Label, MergeRequestIid, Person, Reviewer, WebPage};
+ 
+@@ -72,6 +73,8 @@ pub enum Readiness {
+     Conflicts {
+         /// What else blocks it, GitLab's status first, then `Draft`; empty when nothing else is known.
+         also: Vec<BlockedReason>,
++        /// Its lines as the merge window Resolve opens would show them, or why yamt could not count them.
++        count: ConflictCount,
+     },
+     /// Its branch must be rebased first.
+     NeedsRebase,
+@@ -87,6 +90,53 @@ pub enum Readiness {
+     MergesCleanly,
+ }
+ 
++/// A conflicting row's lines, from yamt's own merge of GitLab's two commits (request part C).
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub enum ConflictCount {
++    /// yamt merged and counted it.
++    #[serde(rename_all = "camelCase")]
++    Counted {
++        /// Summed over the conflicted files (`yamt_merge_core::line_counts`), saturating.
++        lines: LineCounts,
++        /// The first `SHOWN_PATHS` (5) conflicted paths, git's order, lossy UTF-8.
++        paths: Vec<String>,
++        /// Conflicted paths beyond `paths`.
++        more_paths: u32,
++        /// Conflicted files whose lines were not counted: the merge window cannot show them as text.
++        not_text: u32,
++    },
++    /// yamt has no count.
++    NotCounted {
++        /// Why.
++        why: NotCountedReason,
++    },
++}
++
++/// Why a conflicting row has no count (design §2.2's table); the window words it.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub enum NotCountedReason {
++    /// GitLab's answer, before the local check reports.
++    Checking,
++    /// git is older than 2.38.
++    GitTooOld,
++    /// No remote of the checkout is the GitLab project.
++    NoRemote,
++    /// The remote could not be reached.
++    RemoteUnreachable,
++    /// GitLab or the remote does not name its latest commit.
++    CommitsUnknown,
++    /// Its branch changed since GitLab last looked.
++    HeadMoved,
++    /// Its commits could not be fetched.
++    FetchFailed,
++    /// git could not merge or read it.
++    GitFailed,
++    /// Merging and counting took too long.
++    TooSlow,
++}
++
+ /// A row's readiness once yamt merged GitLab's two commits itself; sent only when it differs from GitLab's answer.
+ #[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
+ #[serde(rename_all = "camelCase")]
+diff --git a/crates/merge-requests/tests/local_conflicts.rs b/crates/merge-requests/tests/local_conflicts.rs
+index eebaadc..1ff862d 100644
+--- a/crates/merge-requests/tests/local_conflicts.rs
++++ b/crates/merge-requests/tests/local_conflicts.rs
+@@ -5,15 +5,19 @@
+ mod fake_glab;
+ 
+ use std::fs;
+-use std::path::PathBuf;
++use std::path::{Path, PathBuf};
+ use std::process::Command;
+ use std::sync::mpsc;
+ 
+ use yamt_conflict_repo::{TempDir, git_ok};
++use yamt_local_merge::MergeRequestBranches;
++use yamt_merge_core::{LineCounts, line_counts};
+ use yamt_merge_requests::{
+-    BlockedReason, CheckSummary, CheckedRow, GitLabRepository, ListEnd, MergeRequestIid,
+-    MergedPairs, Readiness, check_conflicts, gitlab_repository, list_merge_requests,
++    BlockedReason, CheckSummary, CheckedRow, ConflictCount, GitLabRepository, ListEnd,
++    MergeRequestIid, MergedPairs, NotCountedReason, Readiness, check_conflicts, gitlab_repository,
++    list_merge_requests,
+ };
++use yamt_session::MergeSession;
+ 
+ use fake_glab::{Fake, in_this_repository};
+ 
+@@ -108,25 +112,79 @@ fn checked(iid: u32, readiness: Readiness) -> CheckedRow {
+     }
+ }
+ 
+-fn conflicts(also: &[BlockedReason]) -> Readiness {
++fn conflicts(also: &[BlockedReason], count: ConflictCount) -> Readiness {
+     Readiness::Conflicts {
+         also: also.to_vec(),
++        count,
+     }
+ }
+ 
+-/// The scenario table's "sent after the check" column (`tests/glab/README.md`), by iid.
++fn not_counted(why: NotCountedReason) -> ConflictCount {
++    ConflictCount::NotCounted { why }
++}
++
++fn counted(lines: [u32; 3], paths: &[&str], more_paths: u32, not_text: u32) -> ConflictCount {
++    let [added, deleted, conflicting] = lines;
++    ConflictCount::Counted {
++        lines: LineCounts {
++            added,
++            deleted,
++            conflicting,
++        },
++        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
++        more_paths,
++        not_text,
++    }
++}
++
++/// !40's count (`tests/glab/README.md`): nine conflicted files, `assets/logo.bin` binary.
++fn many_files() -> ConflictCount {
++    let paths = [
++        "assets/logo.bin",
++        "src/board/card.ts",
++        "src/many/f1.ts",
++        "src/many/f2.ts",
++        "src/many/f3.ts",
++    ];
++    counted([1, 1, 16], &paths, 4, 1)
++}
++
++/// !42's and !47's count: `card.ts` alone.
++fn due_dates() -> ConflictCount {
++    counted([0, 0, 4], &["src/board/card.ts"], 0, 0)
++}
++
++/// The scenario table's "sent after the check" column (`tests/glab/README.md`), by iid, with !44 moving.
+ fn table_rows() -> Vec<CheckedRow> {
+     use BlockedReason::{Discussions, Draft};
+     vec![
++        checked(40, conflicts(&[], many_files())),
+         checked(41, Readiness::MergesCleanly),
+-        checked(42, conflicts(&[])),
++        checked(42, conflicts(&[], due_dates())),
+         checked(43, Readiness::MergesCleanly),
++        checked(44, conflicts(&[], not_counted(NotCountedReason::HeadMoved))),
+         checked(45, Readiness::MergesCleanly),
+-        checked(47, conflicts(&[Discussions, Draft])),
++        checked(47, conflicts(&[Discussions, Draft], due_dates())),
+         checked(48, Readiness::MergesCleanly),
++        checked(
++            49,
++            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
++        ),
+     ]
+ }
+ 
++/// `rows` with the row of `iid` replaced by `readiness`.
++fn with_row(rows: Vec<CheckedRow>, iid: u32, readiness: &Readiness) -> Vec<CheckedRow> {
++    let replaced = rows.into_iter().map(|row| {
++        if row.iid == MergeRequestIid(iid) {
++            checked(iid, readiness.clone())
++        } else {
++            row
++        }
++    });
++    replaced.collect()
++}
++
+ #[test]
+ fn the_local_merge_decides_conflicts_and_gitlab_the_rest() {
+     let setup = Setup::new();
+@@ -135,9 +193,9 @@ fn the_local_merge_decides_conflicts_and_gitlab_the_rest() {
+ 
+     assert_eq!(rows, table_rows());
+     let expected = CheckSummary {
+-        rows: 9,
+-        merges: 5,
+-        fetched_refs: 1,
++        rows: 10,
++        merges: 6,
++        fetched_refs: 3,
+         remembered: 0,
+         moving: 1,
+         kept: 1,
+@@ -150,39 +208,38 @@ fn the_local_merge_decides_conflicts_and_gitlab_the_rest() {
+ }
+ 
+ #[test]
+-fn a_head_ref_ahead_of_gitlabs_head_keeps_gitlabs_answer() {
++fn a_head_ref_ahead_of_gitlabs_head_is_not_counted_until_it_is_gitlabs_head() {
+     let setup = Setup::new();
+     let mut memory = MergedPairs::default();
+ 
+     let (rows, summary) = setup.load(&mut memory);
+ 
+-    assert!(
+-        rows.iter().all(|row| row.iid != MergeRequestIid(44)),
+-        "{rows:?}"
+-    );
++    assert_eq!(rows, table_rows());
+     assert_eq!(summary.moving, 1);
+ 
+     setup.move_head_ref(44, FEATURE_CLEAN);
+     let (rows, summary) = setup.load(&mut memory);
+ 
+-    assert_eq!(rows, table_rows());
+-    assert_eq!((summary.moving, summary.remembered), (0, 8));
++    let merged = with_row(table_rows(), 44, &Readiness::MergesCleanly);
++    assert_eq!(rows, merged);
++    assert_eq!((summary.moving, summary.remembered), (0, 9));
+ }
+ 
+ #[test]
+ fn a_second_load_with_the_same_pairs_merges_and_fetches_nothing() {
+     let setup = Setup::new();
+     let mut memory = MergedPairs::default();
+-    setup.load(&mut memory);
++    let (first, _) = setup.load(&mut memory);
+ 
+     let (rows, summary) = setup.load(&mut memory);
+ 
++    assert_eq!(rows, first);
+     assert_eq!(rows, table_rows());
+     let expected = CheckSummary {
+-        rows: 9,
++        rows: 10,
+         merges: 0,
+         fetched_refs: 0,
+-        remembered: 7,
++        remembered: 8,
+         moving: 1,
+         kept: 1,
+         problem: None,
+@@ -204,15 +261,25 @@ fn the_check_leaves_refs_status_head_and_fetch_head_byte_identical() {
+ }
+ 
+ #[test]
+-fn an_unreachable_remote_keeps_every_gitlab_answer() {
++fn an_unreachable_remote_keeps_every_gitlab_answer_and_sends_each_gitlab_conflict_with_why() {
+     let setup = Setup::new();
+     let bare = setup.root().join(BARE);
+     let move_bare_away = || fs::rename(&bare, setup.root().join(".git/moved.git")).unwrap();
+ 
+     let (rows, summary) = setup.load_with(&mut MergedPairs::default(), move_bare_away);
+ 
+-    assert_eq!(rows, []);
+-    assert_eq!((summary.merges, summary.kept), (0, 9));
++    let unreachable = conflicts(&[], not_counted(NotCountedReason::RemoteUnreachable));
++    let expected = [
++        checked(40, unreachable.clone()),
++        checked(41, unreachable.clone()),
++        checked(44, unreachable),
++        checked(
++            49,
++            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
++        ),
++    ];
++    assert_eq!(rows, expected);
++    assert_eq!((summary.merges, summary.kept), (0, 10));
+     let problem = summary.problem.unwrap();
+     let ls_remote_line = format!(
+         "ls-remote: fatal: '{}' does not appear to be a git repository",
+@@ -228,12 +295,85 @@ fn a_failed_fetch_keeps_only_the_rows_that_needed_it() {
+ 
+     let (rows, summary) = setup.load_with(&mut MergedPairs::default(), lose_the_fork_commit);
+ 
+-    let without_45: Vec<CheckedRow> = table_rows()
++    let fetch_failed = conflicts(&[], not_counted(NotCountedReason::FetchFailed));
++    let expected: Vec<CheckedRow> = with_row(table_rows(), 40, &fetch_failed)
+         .into_iter()
+         .filter(|row| row.iid != MergeRequestIid(45))
+         .collect();
+-    assert_eq!(rows, without_45);
+-    assert_eq!((summary.merges, summary.kept), (4, 2));
++    assert_eq!(rows, expected);
++    assert_eq!((summary.merges, summary.kept), (4, 3));
+     let problem = summary.problem.unwrap();
+     assert!(problem.starts_with("fetch: "), "{problem}");
+ }
++
++/// What the merge window Resolve opens shows for merge request `iid`, `branch` into `target`, in a fresh copy of the
++/// scenario: its lines summed over each text file's chunks, its paths, and its files that are not text.
++fn window_count(iid: u32, branch: &str, target: &str) -> (LineCounts, Vec<String>, u32) {
++    let setup = Setup::new();
++    let branches = MergeRequestBranches {
++        iid,
++        remote: "origin".to_owned(),
++        branch: branch.to_owned(),
++        target: target.to_owned(),
++    };
++    let started = yamt_local_merge::start(&setup.root(), &branches).unwrap();
++    assert!(started.conflicts, "{started:?}");
++    window_lines(&setup.root())
++}
++
++fn window_lines(root: &Path) -> (LineCounts, Vec<String>, u32) {
++    let mut session = MergeSession::open(root).unwrap();
++    let mut lines = LineCounts::default();
++    let mut not_text = 0;
++    let files = session.files();
++    for file in &files {
++        if file.unsupported.is_some() {
++            not_text += 1;
++            continue;
++        }
++        let loaded = session.load(&file.path).unwrap();
++        let chunks: Vec<_> = loaded.chunks.into_iter().map(|merge| merge.chunk).collect();
++        let file_lines = line_counts(&chunks);
++        lines.added += file_lines.added;
++        lines.deleted += file_lines.deleted;
++        lines.conflicting += file_lines.conflicting;
++    }
++    let paths = files.into_iter().map(|file| file.path).collect();
++    (lines, paths, not_text)
++}
++
++/// The check's count for `iid` in its first load of a fresh copy of the scenario.
++fn check_count(rows: &[CheckedRow], iid: u32) -> ConflictCount {
++    let row = rows
++        .iter()
++        .find(|row| row.iid == MergeRequestIid(iid))
++        .unwrap();
++    let Readiness::Conflicts { count, .. } = &row.readiness else {
++        panic!("{row:?}");
++    };
++    count.clone()
++}
++
++/// RK80's detector: Resolve itself (`yamt_local_merge::start`), then the merge window's own session, count the same
++/// lines, files and paths as the check.
++#[test]
++fn the_counts_are_those_of_the_window_resolve_opens() {
++    let (rows, _) = Setup::new().load(&mut MergedPairs::default());
++    let resolved = [
++        (40, "feature/many", "release/many"),
++        (42, "feature/due-dates", "main"),
++    ];
++    for (iid, branch, target) in resolved {
++        let (lines, paths, not_text) = window_count(iid, branch, target);
++
++        let shown = paths.iter().take(5).map(String::as_str);
++        let more_paths = u32::try_from(paths.len().saturating_sub(5)).unwrap();
++        let window = counted(
++            [lines.added, lines.deleted, lines.conflicting],
++            &shown.collect::<Vec<_>>(),
++            more_paths,
++            not_text,
++        );
++        assert_eq!(check_count(&rows, iid), window, "!{iid}");
++    }
++}
+diff --git a/scripts/local-conflicts-repo.sh b/scripts/local-conflicts-repo.sh
+index 756ce1e..16442d3 100755
+--- a/scripts/local-conflicts-repo.sh
++++ b/scripts/local-conflicts-repo.sh
+@@ -1,12 +1,15 @@
+ #!/usr/bin/env bash
+ # Usage: scripts/local-conflicts-repo.sh <dir>
+-# Builds the smoke repository of the merge-request list's local conflict check (plan §2 #149): the repository of
+-# scripts/mr-conflict-repo.sh, whose fake GitLab (the bare `.git/fake-gitlab.git`) also holds
+-# `refs/merge-requests/<iid>/head` for !41–!48 of tests/glab/local-conflicts (none for !49; !44's points at
+-# feature/due-dates while GitLab names feature/clean, a push in flight), and !45's head: a commit from a fork, based on
+-# main's tip and adding src/board/colours.ts, made in a throwaway clone and pushed only to that ref, so no branch and
+-# not the checkout holds it. Names and dates are fixed, so the commit ids never change: tests/glab/local-conflicts
+-# uses them. Prints the command that opens the merge-request page. Uses no user or system git config (risk RK19).
++# Builds the smoke repository of the merge-request list's local conflict check (plan §2 #149) and its conflict counts
++# (plan §2 #208): the repository of scripts/mr-conflict-repo.sh, whose fake GitLab (the bare `.git/fake-gitlab.git`)
++# also holds `refs/merge-requests/<iid>/head` for !40–!48 of tests/glab/local-conflicts (none for !49; !44's points at
++# feature/due-dates while GitLab names feature/clean, a push in flight), !45's head: a commit from a fork, based on
++# main's tip and adding src/board/colours.ts, pushed only to that ref, so no branch and not the checkout holds it, and
++# !40's branches `release/many` and `feature/many`, both from main's first commit, which conflict in nine files:
++# card.ts's `return` line (feature/many also changes the `title` line), the seven src/many/f<n>.ts each adds, and
++# assets/logo.bin, binary on both. All made in a throwaway clone and pushed only to the fake GitLab. Names and dates
++# are fixed, so the commit ids never change: tests/glab/local-conflicts uses them. Prints the command that opens the
++# merge-request page. Uses no user or system git config (risk RK19).
+ set -euo pipefail
+ # shellcheck source=scripts/git-sandbox.sh
+ source "$(dirname "$0")/git-sandbox.sh"
+@@ -41,7 +44,26 @@ write src/board/colours.ts 'export const COLOURS = ["red", "green", "blue"] as c
+ commit_at 2026-10-08T10:00:00+02:00 "Card colours"
+ repo_git push -q origin HEAD:refs/merge-requests/45/head
+ 
++# $1: the branch, from main's first commit; $2: what card.ts's label returns; $3: its `title` line; $4: the word in
++# each src/many/f<n>.ts and in assets/logo.bin; $5: the date.
++many_branch() {
++    local n
++    repo_git checkout -q -b "$1" "$first"
++    write src/board/card.ts "export interface Card {\n  id: string;\n  $3\n}\n\nexport function label(card: Card): string {\n  return $2;\n}\n"
++    for n in 1 2 3 4 5 6 7; do
++        write "src/many/f$n.ts" "export const F$n = \"$4\";\n"
++    done
++    write assets/logo.bin "PNG\\0$4\\n"
++    commit_at "$5" "Many files: $4"
++    repo_git push -q origin "$1"
++}
++
++first=$(repo_git rev-list --max-parents=0 HEAD)
++many_branch release/many 'card.title.trim()' 'title: string;' release 2026-10-09T10:00:00+02:00
++many_branch feature/many 'card.title.toUpperCase()' 'title: string; // shown on the card' feature 2026-10-10T10:00:00+02:00
++head_ref 40 feature/many
++
+ root=$(cd "$1" && pwd)
+-echo "local-conflicts-repo: $root is on develop; GitLab holds the head refs of !41–!48, !45's only there."
++echo "local-conflicts-repo: $root is on develop; GitLab holds the head refs of !40–!48, !45's only there."
+ echo "Open its merge-request page with:"
+ echo "cd $root && yamt --diff"
+diff --git a/src-tauri/src/merge_requests/list.rs b/src-tauri/src/merge_requests/list.rs
+index e29adb0..37fef77 100644
+--- a/src-tauri/src/merge_requests/list.rs
++++ b/src-tauri/src/merge_requests/list.rs
+@@ -8,10 +8,10 @@ use yamt_merge_requests::{
+ 
+ use super::{MergeRequestState, NO_PROJECT, offer};
+ 
+-/// One message of a load, in order: every page, then its end, then each row the local conflict check changed. The
+-/// end travels on the channel too: tauri 2.12.1 delivers a channel message of 8 KiB of JSON or more by a later fetch
+-/// (ipc/channel.rs `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`), so a page could reach the window after the command's own
+-/// answer.
++/// One message of a load, in order: every page, then its end, then each row the local conflict check changed, then
++/// each GitLab conflict it could not merge, with why. The end travels on the channel too: tauri 2.12.1 delivers a
++/// channel message of 8 KiB of JSON or more by a later fetch (ipc/channel.rs `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`), so
++/// a page could reach the window after the command's own answer.
+ #[derive(Clone, Debug, serde::Serialize, specta::Type)]
+ #[serde(tag = "kind", rename_all = "camelCase")]
+ pub(crate) enum ListMessage {
+@@ -45,8 +45,9 @@ fn send(channel: &Channel<ListMessage>, message: ListMessage) {
+     }
+ }
+ 
+-/// Sends every page, then the end, then — when the list reached the project — each row the local conflict check
+-/// changed; a `Checked` that does not reach the window is not logged (request rule 8: the check's one line per load).
++/// Sends every page, then the end, then — when the list reached the project — each row the check changed, then each
++/// GitLab conflict it could not merge, with why; a `Checked` that does not reach the window is not logged (request
++/// rule 8: the check's one line per load).
+ pub(super) fn list(state: &MergeRequestState, glab: Option<&Glab>, channel: &Channel<ListMessage>) {
+     let Some(repository) = &state.gitlab else {
+         let end = ListEnd::Failed {
+diff --git a/src-tauri/src/merge_requests/tests.rs b/src-tauri/src/merge_requests/tests.rs
+index b8f2f97..3851559 100644
+--- a/src-tauri/src/merge_requests/tests.rs
++++ b/src-tauri/src/merge_requests/tests.rs
+@@ -212,19 +212,41 @@ mod through_glab {
+         rows
+     }
+ 
+-    /// The scenario `local-conflicts`' rows the check changes (`tests/glab/README.md`).
++    /// The scenario `local-conflicts`' rows the check sends (`tests/glab/README.md`).
+     fn scenario_rows() -> Vec<Value> {
+         let merges_cleanly = json!({ "kind": "mergesCleanly" });
+-        let conflicts = json!({ "kind": "conflicts", "also": [] });
+-        let blocked_conflicts = json!({ "kind": "conflicts", "also": [{ "kind": "discussions" }, { "kind": "draft" }] });
+-        let row = |iid: u32, readiness: &Value| json!({ "iid": iid, "readiness": readiness });
++        let many_files = json!({
++            "kind": "counted",
++            "lines": { "added": 1, "deleted": 1, "conflicting": 16 },
++            "paths": ["assets/logo.bin", "src/board/card.ts", "src/many/f1.ts", "src/many/f2.ts", "src/many/f3.ts"],
++            "morePaths": 4,
++            "notText": 1,
++        });
++        let due_dates = json!({
++            "kind": "counted",
++            "lines": { "added": 0, "deleted": 0, "conflicting": 4 },
++            "paths": ["src/board/card.ts"],
++            "morePaths": 0,
++            "notText": 0,
++        });
++        let not_counted = |why: &str| json!({ "kind": "notCounted", "why": { "kind": why } });
++        let conflicts = |count: Value| json!({ "kind": "conflicts", "also": [], "count": count });
++        let blocked_conflicts = json!({
++            "kind": "conflicts",
++            "also": [{ "kind": "discussions" }, { "kind": "draft" }],
++            "count": due_dates,
++        });
++        let row = |iid: u32, readiness: Value| json!({ "iid": iid, "readiness": readiness });
+         vec![
+-            row(41, &merges_cleanly),
+-            row(42, &conflicts),
+-            row(43, &merges_cleanly),
+-            row(45, &merges_cleanly),
+-            row(47, &blocked_conflicts),
+-            row(48, &merges_cleanly),
++            row(40, conflicts(many_files)),
++            row(41, merges_cleanly.clone()),
++            row(42, conflicts(due_dates)),
++            row(43, merges_cleanly.clone()),
++            row(44, conflicts(not_counted("headMoved"))),
++            row(45, merges_cleanly.clone()),
++            row(47, blocked_conflicts),
++            row(48, merges_cleanly),
++            row(49, conflicts(not_counted("commitsUnknown"))),
+         ]
+     }
+ 
+@@ -341,7 +363,7 @@ mod through_glab {
+             .iter()
+             .map(|message| message["kind"].as_str().unwrap())
+             .collect();
+-        assert_eq!(kinds, ["page", "page", "end"]);
++        assert_eq!(kinds, ["page", "page", "end", "checked"]);
+         assert_eq!(messages[2]["end"], json!({ "kind": "loaded" }));
+         let sent: Vec<Vec<u64>> = messages[..2]
+             .iter()
+@@ -349,6 +371,15 @@ mod through_glab {
+             .collect();
+         assert_eq!(sent, [vec![13, 12, 11], vec![9, 8]]);
+         assert_eq!(messages[0]["page"]["me"], "sam");
++        let commits_unknown = json!({
++            "iid": 11,
++            "readiness": {
++                "kind": "conflicts",
++                "also": [{ "kind": "draft" }],
++                "count": { "kind": "notCounted", "why": { "kind": "commitsUnknown" } },
++            },
++        });
++        assert_eq!(messages[3]["row"], commits_unknown);
+     }
+ 
+     #[test]
+@@ -363,13 +394,13 @@ mod through_glab {
+ 
+         let messages = list(&window);
+ 
+-        let checked = ["checked"; 6];
++        let checked = ["checked"; 9];
+         assert_eq!(
+             kinds(&messages),
+             [["page", "end"].as_slice(), &checked].concat()
+         );
+         let shown: Vec<u64> = iids(&messages[0]["page"]);
+-        assert_eq!(shown, [49, 48, 47, 46, 45, 44, 43, 42, 41]);
++        assert_eq!(shown, [40, 49, 48, 47, 46, 45, 44, 43, 42, 41]);
+         assert_eq!(messages[1]["end"], json!({ "kind": "loaded" }));
+         assert_eq!(checked_rows(&messages), scenario_rows());
+     }
+@@ -388,7 +419,7 @@ mod through_glab {
+ 
+         let messages = list(&window);
+ 
+-        let checked = ["checked"; 6];
++        let checked = ["checked"; 9];
+         assert_eq!(
+             kinds(&messages),
+             [["page", "end"].as_slice(), &checked].concat()
+diff --git a/tests/glab/README.md b/tests/glab/README.md
+index 6add00a..2372206 100644
+--- a/tests/glab/README.md
++++ b/tests/glab/README.md
+@@ -159,19 +159,24 @@ answered: <address or endpoint>            (a picture or a job's log, after its
+   `feature/colours` from the fork, !23 `feature/clean`, !29 `feature/merged`, !30 merged, !33
+   `feature/x:refs/heads/main` and !34 `feature/due-dates` into `main:refs/heads/x`, branch names a fetch refspec
+   would read as a ref to write.
+-- `local-conflicts/` — the list's local conflict check (`crates/merge-requests/tests/local_conflicts.rs`, the
+-  merge-request app tests in `src-tauri/src/merge_requests/tests.rs`) on `scripts/local-conflicts-repo.sh`'s
+-  repository: logged in; `merge-requests/`'s project; user `sam`; one page, the last, from project 1 into `main`
+-  unless said, each `diffHeadSha` a branch tip of `scripts/mr-conflict-repo.sh` and the fake GitLab's
+-  `refs/merge-requests/<iid>/head` the same commit unless said. After the check: !41 (`CONFLICT`, conflicts;
+-  `feature/clean`) merges clean → `mergesCleanly`; !42 (`MERGEABLE`; `feature/due-dates`) → `conflicts`; !43
+-  (`CHECKING`; `feature/merged`) → `mergesCleanly`; !44 (`MERGEABLE`; `feature/clean`, its head ref at
+-  `feature/due-dates`: a push in flight) keeps GitLab's answer (moving); !45 (`UNCHECKED`, from a fork, source
+-  project 2; `c595b71`, the fork's commit, only in the head ref) is fetched → `mergesCleanly`; !46 (`NEED_REBASE`;
+-  `feature/clean`) stays `needsRebase`; !47 (a draft, `DISCUSSIONS_NOT_RESOLVED`; `feature/due-dates`) →
+-  `conflicts { also: [discussions, draft] }`; !48 (`CHECKING`, into `develop`; `feature/clean`) → `mergesCleanly`;
+-  !49 (`PREPARING`, `diffHeadSha` null, no head ref) keeps GitLab's answer. The other recorded pages name
+-  `targetBranch` but no `diffHeadSha`, so their rows are never checked.
++- `local-conflicts/` — the list's local conflict check and its conflict counts
++  (`crates/merge-requests/tests/local_conflicts.rs`, the merge-request app tests in
++  `src-tauri/src/merge_requests/tests.rs`) on `scripts/local-conflicts-repo.sh`'s repository: logged in;
++  `merge-requests/`'s project; user `sam`; one page, the last, from project 1 into `main` unless said, each
++  `diffHeadSha` a branch tip of `scripts/mr-conflict-repo.sh` and the fake GitLab's `refs/merge-requests/<iid>/head`
++  the same commit unless said. After the check: !40 (`CONFLICT`, conflicts; `feature/many` into `release/many`, both
++  only in the fake GitLab, `ae9545a`) is fetched → `conflicts` counted: 1 line added, 1 removed, 16 conflict lines in
++  9 files, the first five `assets/logo.bin`, `src/board/card.ts`, `src/many/f1.ts`, `f2.ts`, `f3.ts` and 4 more, 1
++  not text (`assets/logo.bin`); !41 (`CONFLICT`, conflicts; `feature/clean`) merges clean → `mergesCleanly`; !42
++  (`MERGEABLE`; `feature/due-dates`) → `conflicts` counted: 4 conflict lines in `src/board/card.ts`; !43 (`CHECKING`;
++  `feature/merged`) → `mergesCleanly`; !44 (`CONFLICT`, conflicts; `feature/clean`, its head ref at
++  `feature/due-dates`: a push in flight) → `conflicts`, not counted: `headMoved`; !45 (`UNCHECKED`, from a fork,
++  source project 2; `c595b71`, the fork's commit, only in the head ref) is fetched → `mergesCleanly`; !46
++  (`NEED_REBASE`; `feature/clean`) stays `needsRebase`; !47 (a draft, `DISCUSSIONS_NOT_RESOLVED`;
++  `feature/due-dates`) → `conflicts { also: [discussions, draft] }` counted as !42; !48 (`CHECKING`, into `develop`;
++  `feature/clean`) → `mergesCleanly`; !49 (`PREPARING`, conflicts, `diffHeadSha` null, no head ref) → `conflicts`,
++  not counted: `commitsUnknown`. The other recorded pages name `targetBranch` but no `diffHeadSha`, so their rows are
++  never checked.
+ - `mr-row-details/` — the merge-request rows' people, labels, sizes and the re-request
+   (`crates/merge-requests/{src/page/tests.rs,tests/list.rs,tests/rerequest.rs,tests/picture.rs}`, the picture and
+   re-request app tests in `src-tauri/src/merge_requests/tests/`): logged in; `merge-requests/`'s project; user `sam`;
+diff --git a/tests/glab/local-conflicts/graphql-page-1.json b/tests/glab/local-conflicts/graphql-page-1.json
+index 8fc5bf1..bd3ad6a 100644
+--- a/tests/glab/local-conflicts/graphql-page-1.json
++++ b/tests/glab/local-conflicts/graphql-page-1.json
+@@ -6,6 +6,26 @@
+       "mergeRequests": {
+         "pageInfo": { "hasNextPage": false, "endCursor": null },
+         "nodes": [
++          {
++            "iid": "40",
++            "title": "Many files at once",
++            "createdAt": "2026-11-01T17:00:00Z",
++            "draft": false,
++            "labels": { "nodes": [] },
++            "assignees": { "nodes": [{ "username": "sam", "name": "Sam Doe" }] },
++            "reviewers": { "nodes": [] },
++            "approvedBy": { "nodes": [] },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "headPipeline": null,
++            "detailedMergeStatus": "CONFLICT",
++            "conflicts": true,
++            "diffStats": [{ "additions": 2, "deletions": 2 }],
++            "targetBranch": "release/many",
++            "diffHeadSha": "ae9545a9c3304a0494a759c3a2d55a18f602c537",
++            "sourceProjectId": 1,
++            "targetProjectId": 1
++          },
+           {
+             "iid": "49",
+             "title": "Board search",
+@@ -19,7 +39,7 @@
+             "resolvedDiscussionsCount": 0,
+             "headPipeline": null,
+             "detailedMergeStatus": "PREPARING",
+-            "conflicts": false,
++            "conflicts": true,
+             "diffStats": [],
+             "targetBranch": "main",
+             "diffHeadSha": null,
+@@ -118,8 +138,8 @@
+             "resolvableDiscussionsCount": 0,
+             "resolvedDiscussionsCount": 0,
+             "headPipeline": null,
+-            "detailedMergeStatus": "MERGEABLE",
+-            "conflicts": false,
++            "detailedMergeStatus": "CONFLICT",
++            "conflicts": true,
+             "diffStats": [{ "additions": 1, "deletions": 0 }],
+             "targetBranch": "main",
+             "diffHeadSha": "68075ed9dc8296e9f4c67b6917d879bb0b90d163",

@@ -5,6 +5,7 @@ use std::process::Command;
 
 use crate::blob::{BlobReader, CAT_FILE};
 use crate::entry::{LS_FILES, Oid, index_info, parse_unmerged, path_from_git};
+use crate::objects::refuse_lazy_fetch;
 use crate::program::program_in;
 use crate::run::{Access, GIT_TIMEOUT, git_command, git_command_as_user, run};
 use crate::{Error, Result, StageEntry};
@@ -67,7 +68,7 @@ impl Repo {
 
     pub fn unmerged(&self) -> Result<Vec<StageEntry>> {
         let command = self.command(Access::Read, &[LS_FILES, "-u", "-z"]);
-        parse_unmerged(&run(command, None, GIT_TIMEOUT)?)
+        parse_unmerged(&run(command, None, GIT_TIMEOUT)?, LS_FILES)
     }
 
     pub fn commit_named(&self, name: &str) -> Result<Option<Oid>> {
@@ -152,6 +153,13 @@ impl Repo {
 
     pub fn blob_reader(&self) -> Result<BlobReader> {
         BlobReader::spawn(self.command(Access::Read, &[CAT_FILE, "--batch"]))
+    }
+
+    /// `blob_reader`, failing on a blob the clone lacks (`Error::BlobMissing`) instead of fetching it.
+    pub fn local_blob_reader(&self) -> Result<BlobReader> {
+        let mut command = self.command(Access::Read, &[CAT_FILE, "--batch"]);
+        refuse_lazy_fetch(&mut command);
+        BlobReader::spawn(command)
     }
 
     pub fn restore_stages(&self, entries: &[StageEntry]) -> Result<()> {

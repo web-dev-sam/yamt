@@ -13,7 +13,16 @@ const TYPE_AND_SIZE: &str = "%(objecttype) %(objectsize)";
 impl Repo {
     /// one `git cat-file --batch-check` run over all ids; answers in input order; None = missing; a gitlink id is never asked
     pub fn blob_sizes(&self, oids: &[Oid]) -> Result<Vec<Option<u64>>> {
-        let answers = self.batch_check(oids, TYPE_AND_SIZE, LazyFetch::Allowed)?;
+        self.sizes(oids, LazyFetch::Allowed)
+    }
+
+    /// `blob_sizes`, never fetching from a promisor remote: a blob the clone lacks answers `None`.
+    pub fn local_blob_sizes(&self, oids: &[Oid]) -> Result<Vec<Option<u64>>> {
+        self.sizes(oids, LazyFetch::Refused)
+    }
+
+    fn sizes(&self, oids: &[Oid], lazy_fetch: LazyFetch) -> Result<Vec<Option<u64>>> {
+        let answers = self.batch_check(oids, TYPE_AND_SIZE, lazy_fetch)?;
         answers.iter().map(|answer| blob_size(answer)).collect()
     }
 }

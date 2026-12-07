@@ -8,10 +8,10 @@ use yamt_merge_requests::{
 
 use super::{MergeRequestState, NO_PROJECT, offer};
 
-/// One message of a load, in order: every page, then its end, then each row the local conflict check changed. The
-/// end travels on the channel too: tauri 2.12.1 delivers a channel message of 8 KiB of JSON or more by a later fetch
-/// (ipc/channel.rs `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`), so a page could reach the window after the command's own
-/// answer.
+/// One message of a load, in order: every page, then its end, then each row the local conflict check changed, then
+/// each GitLab conflict it could not merge, with why. The end travels on the channel too: tauri 2.12.1 delivers a
+/// channel message of 8 KiB of JSON or more by a later fetch (ipc/channel.rs `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`), so
+/// a page could reach the window after the command's own answer.
 #[derive(Clone, Debug, serde::Serialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub(crate) enum ListMessage {
@@ -45,8 +45,9 @@ fn send(channel: &Channel<ListMessage>, message: ListMessage) {
     }
 }
 
-/// Sends every page, then the end, then — when the list reached the project — each row the local conflict check
-/// changed; a `Checked` that does not reach the window is not logged (request rule 8: the check's one line per load).
+/// Sends every page, then the end, then — when the list reached the project — each row the check changed, then each
+/// GitLab conflict it could not merge, with why; a `Checked` that does not reach the window is not logged (request
+/// rule 8: the check's one line per load).
 pub(super) fn list(state: &MergeRequestState, glab: Option<&Glab>, channel: &Channel<ListMessage>) {
     let Some(repository) = &state.gitlab else {
         let end = ListEnd::Failed {

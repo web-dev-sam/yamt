@@ -4,9 +4,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use yamt_conflict_repo::{ConflictFile, FileKind, TempDir, diverged_repo, git_ok};
+use yamt_conflict_repo::{ConflictFile, FileKind, TempDir, diverged_repo, git, git_ok};
 use yamt_gitio::{
-    Error, FETCH_TIMEOUT, GitVersion, MergeOutcome, Oid, RemoteRef, Repo, merge_tree_supported,
+    Error, FETCH_TIMEOUT, GitVersion, MergeOutcome, Oid, RemoteRef, Repo, Stage, StageEntry,
+    merge_tree_supported,
 };
 
 const MERGE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -80,7 +81,104 @@ fn merge_tree_is_clean_for_disjoint_changes_and_conflicts_for_the_same_line() {
     );
 
     assert_eq!(clean.unwrap(), MergeOutcome::Clean);
-    assert_eq!(conflicts.unwrap(), MergeOutcome::Conflicts);
+    let conflicts = conflicts.unwrap();
+    assert!(
+        matches!(conflicts, MergeOutcome::Conflicts { .. }),
+        "{conflicts:?}"
+    );
+}
+
+/// One path of each kind of conflict, a path with a space among them.
+const KINDS_OF_CONFLICT: [ConflictFile<'static>; 4] = [
+    ConflictFile {
+        path: "content.txt",
+        kind: FileKind::Regular,
+        base: Some(b"base\n"),
+        local: Some(b"local\n"),
+        remote: Some(b"remote\n"),
+    },
+    ConflictFile {
+        path: "added.txt",
+        kind: FileKind::Regular,
+        base: None,
+        local: Some(b"added locally\n"),
+        remote: Some(b"added remotely\n"),
+    },
+    ConflictFile {
+        path: "deleted.txt",
+        kind: FileKind::Regular,
+        base: Some(b"kept\n"),
+        local: Some(b"changed\n"),
+        remote: None,
+    },
+    ConflictFile {
+        path: "with space.txt",
+        kind: FileKind::Regular,
+        base: Some(b"one\n"),
+        local: Some(b"two\n"),
+        remote: Some(b"three\n"),
+    },
+];
+
+fn stages_of(outcome: MergeOutcome) -> Vec<StageEntry> {
+    match outcome {
+        MergeOutcome::Conflicts { stages } => stages,
+        MergeOutcome::Clean => panic!("expected conflicts"),
+    }
+}
+
+/// The stages `git merge <merged>` leaves on a checkout of `checked_out`, then the merge aborted.
+fn stages_git_merge_leaves(repo: &Repo, checked_out: &str, merged: &str) -> Vec<StageEntry> {
+    let root = repo.root();
+    git_ok(root, &["checkout", "--quiet", checked_out]).unwrap();
+    let merge = git(root, &["merge", "--quiet", merged]).unwrap();
+    assert_eq!(merge.status.code(), Some(1), "{merge:?}");
+    let stages = repo.unmerged().unwrap();
+    git_ok(root, &["merge", "--abort"]).unwrap();
+    stages
+}
+
+/// `stages` with 2 and 3 swapped, in git's order: by path, then by stage.
+fn swapped(stages: Vec<StageEntry>) -> Vec<StageEntry> {
+    let mut swapped: Vec<StageEntry> = stages
+        .into_iter()
+        .map(|entry| StageEntry {
+            stage: match entry.stage {
+                Stage::Base => Stage::Base,
+                Stage::Ours => Stage::Theirs,
+                Stage::Theirs => Stage::Ours,
+            },
+            ..entry
+        })
+        .collect();
+    swapped.sort_by_key(|entry| {
+        let stage_rank = match entry.stage {
+            Stage::Base => 1,
+            Stage::Ours => 2,
+            Stage::Theirs => 3,
+        };
+        (entry.path.clone(), stage_rank)
+    });
+    swapped
+}
+
+#[test]
+fn merge_tree_lists_the_stages_git_merge_leaves() {
+    let dir = diverged_repo(&KINDS_OF_CONFLICT).unwrap();
+    let repo = Repo::discover(dir.path()).unwrap();
+    if !merge_tree_runs(&repo) {
+        return;
+    }
+    let (local, remote) = (commit(&repo, "local"), commit(&repo, "remote"));
+
+    let merged = stages_of(repo.merge_tree(&local, &remote, MERGE_TIMEOUT).unwrap());
+
+    let paths: Vec<&Path> = merged.iter().map(|entry| entry.path.as_path()).collect();
+    assert!(paths.contains(&Path::new("with space.txt")), "{paths:?}");
+    assert_eq!(merged.len(), 10, "{merged:?}");
+    let merged_into_remote = stages_git_merge_leaves(&repo, "remote", "local");
+    assert_eq!(swapped(merged_into_remote), merged);
+    assert_eq!(stages_git_merge_leaves(&repo, "local", "remote"), merged);
 }
 
 /// Also the detector for plan §2 #197 (never `--quiet`): only the plain form writes the merge's objects.
@@ -98,7 +196,10 @@ fn a_merge_leaves_refs_status_index_and_head_alone() {
 
     let merged = repo.merge_tree(&local, &remote, MERGE_TIMEOUT);
 
-    assert_eq!(merged.unwrap(), MergeOutcome::Conflicts);
+    assert!(
+        matches!(merged, Ok(MergeOutcome::Conflicts { .. })),
+        "{merged:?}"
+    );
     assert_eq!(untouched(root), before);
     assert_ne!(text(root, &["count-objects", "-v"]), objects_before);
 }
@@ -180,7 +281,11 @@ fn an_untracked_gitattributes_in_the_working_tree_does_not_clean_a_conflict() {
         return;
     }
 
-    assert_eq!(same_line_outcome(&repo), MergeOutcome::Conflicts);
+    let outcome = same_line_outcome(&repo);
+    assert!(
+        matches!(outcome, MergeOutcome::Conflicts { .. }),
+        "{outcome:?}"
+    );
 }
 
 #[test]
@@ -197,7 +302,11 @@ fn the_users_attributes_file_does_not_clean_a_conflict() {
         return;
     }
 
-    assert_eq!(same_line_outcome(&repo), MergeOutcome::Conflicts);
+    let outcome = same_line_outcome(&repo);
+    assert!(
+        matches!(outcome, MergeOutcome::Conflicts { .. }),
+        "{outcome:?}"
+    );
 }
 
 #[test]
@@ -322,6 +431,19 @@ fn remote_refs_runs_with_no_prompt_of_git_ssh_or_a_credential_manager() {
 }
 
 #[test]
+fn local_blob_sizes_answer_each_blob_in_order_and_an_unknown_one_as_none() {
+    let dir = diverged_repo(&SAME_LINE).unwrap();
+    let blob = |name: &str| Oid::parse(text(dir.path(), &["rev-parse", name]).trim_end()).unwrap();
+    let (local, remote) = (blob("local:a.txt"), blob("remote:a.txt"));
+    let unknown = Oid::parse(UNKNOWN_ID).unwrap();
+    let repo = Repo::discover(dir.path()).unwrap();
+
+    let sizes = repo.local_blob_sizes(&[remote, unknown, local]);
+
+    assert_eq!(sizes.unwrap(), [Some(7), None, Some(6)]);
+}
+
+#[test]
 fn missing_commits_names_unknown_ids_and_non_commits_in_order() {
     let dir = diverged_repo(&SAME_LINE).unwrap();
     let root = dir.path();
@@ -436,4 +558,32 @@ fn blob_sizes_of_a_partial_clone_still_fetches_a_blob_it_lacks() {
 
     assert_eq!(sizes.unwrap(), [Some(7)]);
     assert!(partial.contacted.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn local_blob_sizes_of_a_partial_clone_answers_none_without_fetching() {
+    let partial = partial_clone();
+    let blob = text(&partial.bare, &["rev-parse", "remote:a.txt"]);
+    let blob = Oid::parse(blob.trim_end()).unwrap();
+    let repo = Repo::discover(partial.clone.path()).unwrap();
+
+    let sizes = repo.local_blob_sizes(&[blob]);
+
+    assert_eq!(sizes.unwrap(), [None]);
+    assert!(!partial.contacted.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn local_blob_reader_of_a_partial_clone_fails_without_fetching() {
+    let partial = partial_clone();
+    let blob = text(&partial.bare, &["rev-parse", "remote:a.txt"]);
+    let blob = Oid::parse(blob.trim_end()).unwrap();
+    let repo = Repo::discover(partial.clone.path()).unwrap();
+
+    let read = repo.local_blob_reader().unwrap().read(&blob);
+
+    assert!(matches!(read, Err(Error::BlobMissing { .. })), "{read:?}");
+    assert!(!partial.contacted.exists());
 }

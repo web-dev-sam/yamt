@@ -1,0 +1,3 @@
+just mutants HEAD → 119 mutants tested in 13m: 2 missed, 83 caught, 31 unviable, 3 timeouts
+crates/merge-requests/src/conflict_count.rs:142 replace > with >= in lines_read — equivalent: Instant::now() equals a deadline only within the clock's resolution; no test can tell them apart
+crates/merge-requests/src/check/merges.rs:99 replace < with <= in merged_in_finishing_order — equivalent: moved, unchanged code; elapsed() is never exactly the limit (Duration::ZERO, SHORT_LIMIT tests)

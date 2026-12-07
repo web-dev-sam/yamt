@@ -212,19 +212,41 @@ mod through_glab {
         rows
     }
 
-    /// The scenario `local-conflicts`' rows the check changes (`tests/glab/README.md`).
+    /// The scenario `local-conflicts`' rows the check sends (`tests/glab/README.md`).
     fn scenario_rows() -> Vec<Value> {
         let merges_cleanly = json!({ "kind": "mergesCleanly" });
-        let conflicts = json!({ "kind": "conflicts", "also": [] });
-        let blocked_conflicts = json!({ "kind": "conflicts", "also": [{ "kind": "discussions" }, { "kind": "draft" }] });
-        let row = |iid: u32, readiness: &Value| json!({ "iid": iid, "readiness": readiness });
+        let many_files = json!({
+            "kind": "counted",
+            "lines": { "added": 1, "deleted": 1, "conflicting": 16 },
+            "paths": ["assets/logo.bin", "src/board/card.ts", "src/many/f1.ts", "src/many/f2.ts", "src/many/f3.ts"],
+            "morePaths": 4,
+            "notText": 1,
+        });
+        let due_dates = json!({
+            "kind": "counted",
+            "lines": { "added": 0, "deleted": 0, "conflicting": 4 },
+            "paths": ["src/board/card.ts"],
+            "morePaths": 0,
+            "notText": 0,
+        });
+        let not_counted = |why: &str| json!({ "kind": "notCounted", "why": { "kind": why } });
+        let conflicts = |count: Value| json!({ "kind": "conflicts", "also": [], "count": count });
+        let blocked_conflicts = json!({
+            "kind": "conflicts",
+            "also": [{ "kind": "discussions" }, { "kind": "draft" }],
+            "count": due_dates,
+        });
+        let row = |iid: u32, readiness: Value| json!({ "iid": iid, "readiness": readiness });
         vec![
-            row(41, &merges_cleanly),
-            row(42, &conflicts),
-            row(43, &merges_cleanly),
-            row(45, &merges_cleanly),
-            row(47, &blocked_conflicts),
-            row(48, &merges_cleanly),
+            row(40, conflicts(many_files)),
+            row(41, merges_cleanly.clone()),
+            row(42, conflicts(due_dates)),
+            row(43, merges_cleanly.clone()),
+            row(44, conflicts(not_counted("headMoved"))),
+            row(45, merges_cleanly.clone()),
+            row(47, blocked_conflicts),
+            row(48, merges_cleanly),
+            row(49, conflicts(not_counted("commitsUnknown"))),
         ]
     }
 
@@ -341,7 +363,7 @@ mod through_glab {
             .iter()
             .map(|message| message["kind"].as_str().unwrap())
             .collect();
-        assert_eq!(kinds, ["page", "page", "end"]);
+        assert_eq!(kinds, ["page", "page", "end", "checked"]);
         assert_eq!(messages[2]["end"], json!({ "kind": "loaded" }));
         let sent: Vec<Vec<u64>> = messages[..2]
             .iter()
@@ -349,6 +371,15 @@ mod through_glab {
             .collect();
         assert_eq!(sent, [vec![13, 12, 11], vec![9, 8]]);
         assert_eq!(messages[0]["page"]["me"], "sam");
+        let commits_unknown = json!({
+            "iid": 11,
+            "readiness": {
+                "kind": "conflicts",
+                "also": [{ "kind": "draft" }],
+                "count": { "kind": "notCounted", "why": { "kind": "commitsUnknown" } },
+            },
+        });
+        assert_eq!(messages[3]["row"], commits_unknown);
     }
 
     #[test]
@@ -363,13 +394,13 @@ mod through_glab {
 
         let messages = list(&window);
 
-        let checked = ["checked"; 6];
+        let checked = ["checked"; 9];
         assert_eq!(
             kinds(&messages),
             [["page", "end"].as_slice(), &checked].concat()
         );
         let shown: Vec<u64> = iids(&messages[0]["page"]);
-        assert_eq!(shown, [49, 48, 47, 46, 45, 44, 43, 42, 41]);
+        assert_eq!(shown, [40, 49, 48, 47, 46, 45, 44, 43, 42, 41]);
         assert_eq!(messages[1]["end"], json!({ "kind": "loaded" }));
         assert_eq!(checked_rows(&messages), scenario_rows());
     }
@@ -388,7 +419,7 @@ mod through_glab {
 
         let messages = list(&window);
 
-        let checked = ["checked"; 6];
+        let checked = ["checked"; 9];
         assert_eq!(
             kinds(&messages),
             [["page", "end"].as_slice(), &checked].concat()

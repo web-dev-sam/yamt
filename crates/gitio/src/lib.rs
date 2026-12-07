@@ -5,8 +5,8 @@
 //! fetches a merge request's commits without writing a ref, or its branches into their remote-tracking branches
 //! (`fetch.rs`); creates, checks out, moves and deletes a branch and starts a merge (`branch.rs`); pushes a branch
 //! (`push.rs`); lists a remote's refs (`ls_remote.rs`), finds which commits the object store lacks (`objects.rs`) and
-//! tells whether two commits merge cleanly without a worktree (`merge_tree.rs`); runs glab, GitLab's command line,
-//! the same way, and reads the HTTP answer `glab api --include` prints (`glab/http.rs`).
+//! merges two commits without a worktree, answering clean or the stages left conflicted (`merge_tree.rs`); runs
+//! glab, GitLab's command line, the same way, and reads the HTTP answer `glab api --include` prints (`glab/http.rs`).
 #![forbid(unsafe_code)]
 
 mod abort_continue;

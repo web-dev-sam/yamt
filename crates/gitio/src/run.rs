@@ -103,7 +103,7 @@ pub(crate) fn run_to_success(command: Command) -> Result<Vec<u8>> {
     Ok(finished.stdout)
 }
 
-fn failure(args: Vec<String>, finished: &Finished) -> Error {
+pub(crate) fn failure(args: Vec<String>, finished: &Finished) -> Error {
     Error::GitFailed {
         args,
         status: finished.status.code(),
@@ -134,20 +134,29 @@ pub(crate) fn run_accepting(
     accepts: fn(ExitStatus) -> bool,
 ) -> Result<Vec<u8>> {
     let args = argv(&command);
-    tracing::debug!(?args, "running git");
-    let finished = match run_with_deadline(command, stdin, timeout)? {
-        Waited::Exited(finished) => finished,
-        Waited::TimedOut => {
-            return Err(Error::Timeout {
-                args,
-                after: timeout,
-            });
-        }
-    };
+    let finished = finished_within(command, &args, stdin, timeout)?;
     if !accepts(finished.status) {
         return Err(failure(args, &finished));
     }
     Ok(finished.stdout)
+}
+
+/// `run_with_deadline` of `command`, whose argv is `args`, logged; killed at `timeout` → `Error::Timeout`, any exit
+/// → what it printed.
+pub(crate) fn finished_within(
+    command: Command,
+    args: &[String],
+    stdin: Option<Vec<u8>>,
+    timeout: Duration,
+) -> Result<Finished> {
+    tracing::debug!(?args, "running git");
+    match run_with_deadline(command, stdin, timeout)? {
+        Waited::Exited(finished) => Ok(finished),
+        Waited::TimedOut => Err(Error::Timeout {
+            args: args.to_vec(),
+            after: timeout,
+        }),
+    }
 }
 
 /// Runs `command` with stdin closed, or given `stdin` written and closed, and kills it at `timeout`. A failed

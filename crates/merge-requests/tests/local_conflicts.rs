@@ -5,15 +5,19 @@
 mod fake_glab;
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc;
 
 use yamt_conflict_repo::{TempDir, git_ok};
+use yamt_local_merge::MergeRequestBranches;
+use yamt_merge_core::{LineCounts, line_counts};
 use yamt_merge_requests::{
-    BlockedReason, CheckSummary, CheckedRow, GitLabRepository, ListEnd, MergeRequestIid,
-    MergedPairs, Readiness, check_conflicts, gitlab_repository, list_merge_requests,
+    BlockedReason, CheckSummary, CheckedRow, ConflictCount, GitLabRepository, ListEnd,
+    MergeRequestIid, MergedPairs, NotCountedReason, Readiness, check_conflicts, gitlab_repository,
+    list_merge_requests,
 };
+use yamt_session::MergeSession;
 
 use fake_glab::{Fake, in_this_repository};
 
@@ -108,23 +112,77 @@ fn checked(iid: u32, readiness: Readiness) -> CheckedRow {
     }
 }
 
-fn conflicts(also: &[BlockedReason]) -> Readiness {
+fn conflicts(also: &[BlockedReason], count: ConflictCount) -> Readiness {
     Readiness::Conflicts {
         also: also.to_vec(),
+        count,
     }
 }
 
-/// The scenario table's "sent after the check" column (`tests/glab/README.md`), by iid.
+fn not_counted(why: NotCountedReason) -> ConflictCount {
+    ConflictCount::NotCounted { why }
+}
+
+fn counted(lines: [u32; 3], paths: &[&str], more_paths: u32, not_text: u32) -> ConflictCount {
+    let [added, deleted, conflicting] = lines;
+    ConflictCount::Counted {
+        lines: LineCounts {
+            added,
+            deleted,
+            conflicting,
+        },
+        paths: paths.iter().map(|path| (*path).to_owned()).collect(),
+        more_paths,
+        not_text,
+    }
+}
+
+/// !40's count (`tests/glab/README.md`): nine conflicted files, `assets/logo.bin` binary.
+fn many_files() -> ConflictCount {
+    let paths = [
+        "assets/logo.bin",
+        "src/board/card.ts",
+        "src/many/f1.ts",
+        "src/many/f2.ts",
+        "src/many/f3.ts",
+    ];
+    counted([1, 1, 16], &paths, 4, 1)
+}
+
+/// !42's and !47's count: `card.ts` alone.
+fn due_dates() -> ConflictCount {
+    counted([0, 0, 4], &["src/board/card.ts"], 0, 0)
+}
+
+/// The scenario table's "sent after the check" column (`tests/glab/README.md`), by iid, with !44 moving.
 fn table_rows() -> Vec<CheckedRow> {
     use BlockedReason::{Discussions, Draft};
     vec![
+        checked(40, conflicts(&[], many_files())),
         checked(41, Readiness::MergesCleanly),
-        checked(42, conflicts(&[])),
+        checked(42, conflicts(&[], due_dates())),
         checked(43, Readiness::MergesCleanly),
+        checked(44, conflicts(&[], not_counted(NotCountedReason::HeadMoved))),
         checked(45, Readiness::MergesCleanly),
-        checked(47, conflicts(&[Discussions, Draft])),
+        checked(47, conflicts(&[Discussions, Draft], due_dates())),
         checked(48, Readiness::MergesCleanly),
+        checked(
+            49,
+            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
+        ),
     ]
+}
+
+/// `rows` with the row of `iid` replaced by `readiness`.
+fn with_row(rows: Vec<CheckedRow>, iid: u32, readiness: &Readiness) -> Vec<CheckedRow> {
+    let replaced = rows.into_iter().map(|row| {
+        if row.iid == MergeRequestIid(iid) {
+            checked(iid, readiness.clone())
+        } else {
+            row
+        }
+    });
+    replaced.collect()
 }
 
 #[test]
@@ -135,9 +193,9 @@ fn the_local_merge_decides_conflicts_and_gitlab_the_rest() {
 
     assert_eq!(rows, table_rows());
     let expected = CheckSummary {
-        rows: 9,
-        merges: 5,
-        fetched_refs: 1,
+        rows: 10,
+        merges: 6,
+        fetched_refs: 3,
         remembered: 0,
         moving: 1,
         kept: 1,
@@ -150,39 +208,38 @@ fn the_local_merge_decides_conflicts_and_gitlab_the_rest() {
 }
 
 #[test]
-fn a_head_ref_ahead_of_gitlabs_head_keeps_gitlabs_answer() {
+fn a_head_ref_ahead_of_gitlabs_head_is_not_counted_until_it_is_gitlabs_head() {
     let setup = Setup::new();
     let mut memory = MergedPairs::default();
 
     let (rows, summary) = setup.load(&mut memory);
 
-    assert!(
-        rows.iter().all(|row| row.iid != MergeRequestIid(44)),
-        "{rows:?}"
-    );
+    assert_eq!(rows, table_rows());
     assert_eq!(summary.moving, 1);
 
     setup.move_head_ref(44, FEATURE_CLEAN);
     let (rows, summary) = setup.load(&mut memory);
 
-    assert_eq!(rows, table_rows());
-    assert_eq!((summary.moving, summary.remembered), (0, 8));
+    let merged = with_row(table_rows(), 44, &Readiness::MergesCleanly);
+    assert_eq!(rows, merged);
+    assert_eq!((summary.moving, summary.remembered), (0, 9));
 }
 
 #[test]
 fn a_second_load_with_the_same_pairs_merges_and_fetches_nothing() {
     let setup = Setup::new();
     let mut memory = MergedPairs::default();
-    setup.load(&mut memory);
+    let (first, _) = setup.load(&mut memory);
 
     let (rows, summary) = setup.load(&mut memory);
 
+    assert_eq!(rows, first);
     assert_eq!(rows, table_rows());
     let expected = CheckSummary {
-        rows: 9,
+        rows: 10,
         merges: 0,
         fetched_refs: 0,
-        remembered: 7,
+        remembered: 8,
         moving: 1,
         kept: 1,
         problem: None,
@@ -204,15 +261,25 @@ fn the_check_leaves_refs_status_head_and_fetch_head_byte_identical() {
 }
 
 #[test]
-fn an_unreachable_remote_keeps_every_gitlab_answer() {
+fn an_unreachable_remote_keeps_every_gitlab_answer_and_sends_each_gitlab_conflict_with_why() {
     let setup = Setup::new();
     let bare = setup.root().join(BARE);
     let move_bare_away = || fs::rename(&bare, setup.root().join(".git/moved.git")).unwrap();
 
     let (rows, summary) = setup.load_with(&mut MergedPairs::default(), move_bare_away);
 
-    assert_eq!(rows, []);
-    assert_eq!((summary.merges, summary.kept), (0, 9));
+    let unreachable = conflicts(&[], not_counted(NotCountedReason::RemoteUnreachable));
+    let expected = [
+        checked(40, unreachable.clone()),
+        checked(41, unreachable.clone()),
+        checked(44, unreachable),
+        checked(
+            49,
+            conflicts(&[], not_counted(NotCountedReason::CommitsUnknown)),
+        ),
+    ];
+    assert_eq!(rows, expected);
+    assert_eq!((summary.merges, summary.kept), (0, 10));
     let problem = summary.problem.unwrap();
     let ls_remote_line = format!(
         "ls-remote: fatal: '{}' does not appear to be a git repository",
@@ -228,12 +295,85 @@ fn a_failed_fetch_keeps_only_the_rows_that_needed_it() {
 
     let (rows, summary) = setup.load_with(&mut MergedPairs::default(), lose_the_fork_commit);
 
-    let without_45: Vec<CheckedRow> = table_rows()
+    let fetch_failed = conflicts(&[], not_counted(NotCountedReason::FetchFailed));
+    let expected: Vec<CheckedRow> = with_row(table_rows(), 40, &fetch_failed)
         .into_iter()
         .filter(|row| row.iid != MergeRequestIid(45))
         .collect();
-    assert_eq!(rows, without_45);
-    assert_eq!((summary.merges, summary.kept), (4, 2));
+    assert_eq!(rows, expected);
+    assert_eq!((summary.merges, summary.kept), (4, 3));
     let problem = summary.problem.unwrap();
     assert!(problem.starts_with("fetch: "), "{problem}");
+}
+
+/// What the merge window Resolve opens shows for merge request `iid`, `branch` into `target`, in a fresh copy of the
+/// scenario: its lines summed over each text file's chunks, its paths, and its files that are not text.
+fn window_count(iid: u32, branch: &str, target: &str) -> (LineCounts, Vec<String>, u32) {
+    let setup = Setup::new();
+    let branches = MergeRequestBranches {
+        iid,
+        remote: "origin".to_owned(),
+        branch: branch.to_owned(),
+        target: target.to_owned(),
+    };
+    let started = yamt_local_merge::start(&setup.root(), &branches).unwrap();
+    assert!(started.conflicts, "{started:?}");
+    window_lines(&setup.root())
+}
+
+fn window_lines(root: &Path) -> (LineCounts, Vec<String>, u32) {
+    let mut session = MergeSession::open(root).unwrap();
+    let mut lines = LineCounts::default();
+    let mut not_text = 0;
+    let files = session.files();
+    for file in &files {
+        if file.unsupported.is_some() {
+            not_text += 1;
+            continue;
+        }
+        let loaded = session.load(&file.path).unwrap();
+        let chunks: Vec<_> = loaded.chunks.into_iter().map(|merge| merge.chunk).collect();
+        let file_lines = line_counts(&chunks);
+        lines.added += file_lines.added;
+        lines.deleted += file_lines.deleted;
+        lines.conflicting += file_lines.conflicting;
+    }
+    let paths = files.into_iter().map(|file| file.path).collect();
+    (lines, paths, not_text)
+}
+
+/// The check's count for `iid` in its first load of a fresh copy of the scenario.
+fn check_count(rows: &[CheckedRow], iid: u32) -> ConflictCount {
+    let row = rows
+        .iter()
+        .find(|row| row.iid == MergeRequestIid(iid))
+        .unwrap();
+    let Readiness::Conflicts { count, .. } = &row.readiness else {
+        panic!("{row:?}");
+    };
+    count.clone()
+}
+
+/// RK80's detector: Resolve itself (`yamt_local_merge::start`), then the merge window's own session, count the same
+/// lines, files and paths as the check.
+#[test]
+fn the_counts_are_those_of_the_window_resolve_opens() {
+    let (rows, _) = Setup::new().load(&mut MergedPairs::default());
+    let resolved = [
+        (40, "feature/many", "release/many"),
+        (42, "feature/due-dates", "main"),
+    ];
+    for (iid, branch, target) in resolved {
+        let (lines, paths, not_text) = window_count(iid, branch, target);
+
+        let shown = paths.iter().take(5).map(String::as_str);
+        let more_paths = u32::try_from(paths.len().saturating_sub(5)).unwrap();
+        let window = counted(
+            [lines.added, lines.deleted, lines.conflicting],
+            &shown.collect::<Vec<_>>(),
+            more_paths,
+            not_text,
+        );
+        assert_eq!(check_count(&rows, iid), window, "!{iid}");
+    }
 }

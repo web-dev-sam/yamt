@@ -1,13 +1,14 @@
 //! The GitLab project's open merge requests for the compare and range windows: found offline, listed through glab,
-//! each row's conflicts checked by yamt's own merge of GitLab's two commits, each one's changes prepared for a window
-//! of their own, its page or a failed job's opened in the browser, a failed job's log read, each row's open
-//! discussions read with every person's note, a discussion's whole thread read and answered, a text previewed as
-//! GitLab renders it, its assignees and reviewers added and removed, its description read as GitLab renders it, and
-//! the epics, issues and commits it links to looked up.
+//! each row's conflicts checked and their lines counted by yamt's own merge of GitLab's two commits, each one's
+//! changes prepared for a window of their own, its page or a failed job's opened in the browser, a failed job's log
+//! read, each row's open discussions read with every person's note, a discussion's whole thread read and answered, a
+//! text previewed as GitLab renders it, its assignees and reviewers added and removed, its description read as GitLab
+//! renders it, and the epics, issues and commits it links to looked up.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
 mod check;
+mod conflict_count;
 mod description;
 mod detect;
 mod discussion_thread;
@@ -76,8 +77,8 @@ pub use picture::{
 pub use rerequest::{RerequestReply, rerequest_review};
 pub use resolve::prepare_resolve;
 pub use row::{
-    BlockedReason, ChangeSize, CheckedRow, CiStatus, FailedJob, MergeRequestPage, MergeRequestRow,
-    Pipeline, Readiness,
+    BlockedReason, ChangeSize, CheckedRow, CiStatus, ConflictCount, FailedJob, MergeRequestPage,
+    MergeRequestRow, NotCountedReason, Pipeline, Readiness,
 };
 pub use web_page::open_page;
 pub use yamt_gitio::Glab;

@@ -65,18 +65,29 @@ pub struct StageEntry {
     pub path: PathBuf,
 }
 
+impl StageEntry {
+    /// A regular file (mode type bits `0o100000`), not a link or a submodule.
+    #[must_use]
+    pub fn is_regular_file(&self) -> bool {
+        self.mode & FILE_TYPE_BITS == REGULAR_FILE
+    }
+}
+
 pub(crate) const LS_FILES: &str = "ls-files";
 const OCTAL: u32 = 8;
+/// git's object modes (git `cache.h` `S_IFMT`, `S_IFREG`): the type bits and a regular file's.
+const FILE_TYPE_BITS: u32 = 0o170_000;
+const REGULAR_FILE: u32 = 0o100_000;
 
-// git-ls-files(1) `-z`: records `<mode> SP <oid> SP <stage> TAB <path> NUL`, path unquoted.
-pub(crate) fn parse_unmerged(output: &[u8]) -> Result<Vec<StageEntry>> {
+// git-ls-files(1) `-z`: records `<mode> SP <oid> SP <stage> TAB <path> NUL`, path unquoted; `command` printed them.
+pub(crate) fn parse_unmerged(output: &[u8], command: &'static str) -> Result<Vec<StageEntry>> {
     let mut entries = Vec::new();
     for record in output.split(|&byte| byte == b'\0') {
         if record.is_empty() {
             continue;
         }
         let entry = parse_record(record).ok_or_else(|| Error::UnexpectedOutput {
-            command: LS_FILES,
+            command,
             output: String::from_utf8_lossy(record).into_owned(),
         })?;
         entries.push(entry);
@@ -168,7 +179,7 @@ mod tests {
     #[test]
     fn ls_files_record_parses_into_stage_entry() {
         let output = format!("100644 {OID} 2\tdir/a b.txt\0");
-        let entries = parse_unmerged(output.as_bytes()).unwrap();
+        let entries = parse_unmerged(output.as_bytes(), LS_FILES).unwrap();
         let expected = StageEntry {
             mode: 0o100_644,
             oid: Oid::parse(OID).unwrap(),
@@ -181,7 +192,7 @@ mod tests {
     #[test]
     fn stage_zero_record_is_unexpected_output() {
         let output = format!("100644 {OID} 0\ta.txt\0");
-        let error = parse_unmerged(output.as_bytes()).unwrap_err();
+        let error = parse_unmerged(output.as_bytes(), LS_FILES).unwrap_err();
         assert!(matches!(
             error,
             Error::UnexpectedOutput {
@@ -195,5 +206,21 @@ mod tests {
     fn oid_rejects_uppercase_and_wrong_length() {
         assert!(Oid::parse(&OID.to_uppercase()).is_err());
         assert!(Oid::parse(&OID[1..]).is_err());
+    }
+
+    #[test]
+    fn only_a_regular_file_s_mode_is_a_regular_file() {
+        let entry = |mode| StageEntry {
+            mode,
+            oid: Oid::parse(OID).unwrap(),
+            stage: Stage::Base,
+            path: PathBuf::from("a"),
+        };
+        for mode in [0o100_644, 0o100_755] {
+            assert!(entry(mode).is_regular_file(), "{mode:o}");
+        }
+        for mode in [0o120_000, 0o160_000, 0o040_000] {
+            assert!(!entry(mode).is_regular_file(), "{mode:o}");
+        }
     }
 }

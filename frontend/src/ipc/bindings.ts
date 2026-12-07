@@ -318,6 +318,23 @@ export type Comparison = {
 	differences: Difference[],
 };
 
+/**  A conflicting row's lines, from yamt's own merge of GitLab's two commits (request part C). */
+export type ConflictCount = 
+/**  yamt merged and counted it. */
+{ kind: "counted"; 
+/**  Summed over the conflicted files (`yamt_merge_core::line_counts`), saturating. */
+lines: LineCounts; 
+/**  The first `SHOWN_PATHS` (5) conflicted paths, git's order, lossy UTF-8. */
+paths: string[]; 
+/**  Conflicted paths beyond `paths`. */
+morePaths: number; 
+/**  Conflicted files whose lines were not counted: the merge window cannot show them as text. */
+notText: number } | 
+/**  yamt has no count. */
+{ kind: "notCounted"; 
+/**  Why. */
+why: NotCountedReason };
+
 /**  What continuing an unfinished merge yamt started did (plan §2 #143); nothing in git changes. */
 export type ContinueMergeReply = { kind: "opened"; branch: string; target: string } | { kind: "alreadyOpen" } | { kind: "ended" } | { kind: "windowFailed"; message: string };
 
@@ -923,6 +940,16 @@ export type LineChange = {
 	right: LineRange<RightLine>,
 };
 
+/**  One file's lines as the merge window shows its chunks: a change's lines added and deleted, a conflict's lines. */
+export type LineCounts = {
+	/**  Lines a non-conflict chunk brings: its changed side's lines (`BothSame`: once). */
+	added: number,
+	/**  Lines a non-conflict chunk replaces: its base lines. */
+	deleted: number,
+	/**  Lines inside conflict chunks, both versions together: local plus remote. */
+	conflicting: number,
+};
+
 /**  The lines `start .. start + len` of one text; built from a length, so it cannot be inverted. */
 export type LineRange<L> = {
 	/**  First line of the range, or the insertion point when the range is empty. */
@@ -1011,10 +1038,10 @@ detail: string } |
 message: string };
 
 /**
- *  One message of a load, in order: every page, then its end, then each row the local conflict check changed. The
- *  end travels on the channel too: tauri 2.12.1 delivers a channel message of 8 KiB of JSON or more by a later fetch
- *  (ipc/channel.rs `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`), so a page could reach the window after the command's own
- *  answer.
+ *  One message of a load, in order: every page, then its end, then each row the local conflict check changed, then
+ *  each GitLab conflict it could not merge, with why. The end travels on the channel too: tauri 2.12.1 delivers a
+ *  channel message of 8 KiB of JSON or more by a later fetch (ipc/channel.rs `MAX_JSON_DIRECT_EXECUTE_THRESHOLD`), so
+ *  a page could reach the window after the command's own answer.
  */
 export type ListMessage = { kind: "page"; page: MergeRequestPage } | { kind: "end"; end: ListEnd } | { kind: "checked"; row: CheckedRow };
 
@@ -1214,6 +1241,27 @@ export type Middle = { kind: "Stages"; text: string } | { kind: "Disk"; text: st
 
 /**  0-based line of the middle pane's starting text. */
 export type MiddleLine = number;
+
+/**  Why a conflicting row has no count (design §2.2's table); the window words it. */
+export type NotCountedReason = 
+/**  GitLab's answer, before the local check reports. */
+{ kind: "checking" } | 
+/**  git is older than 2.38. */
+{ kind: "gitTooOld" } | 
+/**  No remote of the checkout is the GitLab project. */
+{ kind: "noRemote" } | 
+/**  The remote could not be reached. */
+{ kind: "remoteUnreachable" } | 
+/**  GitLab or the remote does not name its latest commit. */
+{ kind: "commitsUnknown" } | 
+/**  Its branch changed since GitLab last looked. */
+{ kind: "headMoved" } | 
+/**  Its commits could not be fetched. */
+{ kind: "fetchFailed" } | 
+/**  git could not merge or read it. */
+{ kind: "gitFailed" } | 
+/**  Merging and counting took too long. */
+{ kind: "tooSlow" };
 
 /**  Why posting is disabled: GitLab's diff is not the window's, or GitLab could not be asked. */
 export type NotLinedUp = 
@@ -1568,7 +1616,9 @@ export type Readiness =
 /**  Its branch conflicts with its target. */
 { kind: "conflicts"; 
 /**  What else blocks it, GitLab's status first, then `Draft`; empty when nothing else is known. */
-also: BlockedReason[] } | 
+also: BlockedReason[]; 
+/**  Its lines as the merge window Resolve opens would show them, or why yamt could not count them. */
+count: ConflictCount } | 
 /**  Its branch must be rebased first. */
 { kind: "needsRebase" } | 
 /**  GitLab still checks whether it can be merged. */

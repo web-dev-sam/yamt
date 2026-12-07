@@ -1,7 +1,12 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc;
+use std::thread;
 
+use yamt_merge_core::LineCounts;
+
+use super::merges::{MERGES_AT_ONCE, merged_in_finishing_order};
 use super::*;
-use crate::Readiness;
+use crate::{BlockedReason, ConflictCount, Readiness};
 
 /// Far above a thread's start-up, far below a test's patience.
 const SLOW_MERGE: Duration = Duration::from_millis(150);
@@ -29,14 +34,52 @@ fn row(iid: u32, target_branch: &str, head: Option<char>) -> RowToCheck {
     }
 }
 
+/// A row GitLab calls conflicting.
+fn conflicting_row(iid: u32) -> RowToCheck {
+    RowToCheck {
+        gitlab: GitLabMerge::read(Some("CONFLICT"), true, false),
+        ..row(iid, "main", Some('a'))
+    }
+}
+
+fn counted() -> ConflictCount {
+    ConflictCount::Counted {
+        lines: LineCounts {
+            added: 1,
+            deleted: 1,
+            conflicting: 4,
+        },
+        paths: vec!["a.txt".to_owned()],
+        more_paths: 0,
+        not_text: 0,
+    }
+}
+
+fn uncounted(iid: u32, why: NotCountedReason) -> CheckedRow {
+    CheckedRow {
+        iid: MergeRequestIid(iid),
+        readiness: Readiness::Conflicts {
+            also: Vec::new(),
+            count: ConflictCount::NotCounted { why },
+        },
+    }
+}
+
+fn failed(why: NotCountedReason) -> Failed {
+    Failed {
+        why,
+        problem: format!("{why:?}"),
+    }
+}
+
 /// The pairs `on_merged` got, in its order, and how many merges started.
 fn scheduled(
     pairs: &[Pair],
     limit: Duration,
-    merge: &(dyn Fn(&Pair) -> Result<MergeOutcome, String> + Sync),
-) -> (Vec<Pair>, u32) {
+    merge: &(dyn Fn(&Pair) -> Result<Merged, Failed> + Sync),
+) -> (Vec<Pair>, usize) {
     let mut finished = Vec::new();
-    let mut on_merged = |pair: &Pair, _: Result<MergeOutcome, String>| finished.push(pair.clone());
+    let mut on_merged = |pair: &Pair, _: Result<Merged, Failed>| finished.push(pair.clone());
     let started = merged_in_finishing_order(pairs, limit, merge, &mut on_merged);
     (finished, started)
 }
@@ -95,11 +138,11 @@ fn merges_run_two_at_a_time_and_every_result_comes_back_with_its_pair() {
 }
 
 /// What the fake merges of the scheduler tests answer: a conflict for the source `a`.
-fn outcome_of(pair: &Pair) -> MergeOutcome {
+fn outcome_of(pair: &Pair) -> Merged {
     if pair.source == oid('a') {
-        MergeOutcome::Conflicts
+        Merged::Conflicts { count: counted() }
     } else {
-        MergeOutcome::Clean
+        Merged::Clean
     }
 }
 
@@ -112,7 +155,7 @@ fn results_arrive_in_finishing_order_not_in_the_order_given() {
         } else {
             QUICK_MERGE
         });
-        Ok(MergeOutcome::Clean)
+        Ok(Merged::Clean)
     };
     let pairs = [slow.clone(), pair('1', 'b'), pair('1', 'c')];
 
@@ -126,7 +169,7 @@ fn results_arrive_in_finishing_order_not_in_the_order_given() {
 fn no_merge_starts_once_the_limit_has_passed() {
     let merge = |_: &Pair| {
         thread::sleep(SLOW_MERGE);
-        Ok(MergeOutcome::Clean)
+        Ok(Merged::Clean)
     };
     let pairs = [
         pair('1', 'a'),
@@ -144,23 +187,20 @@ fn no_merge_starts_once_the_limit_has_passed() {
 
 #[test]
 fn a_failed_merge_comes_back_as_its_error() {
-    let merge = |_: &Pair| Err("merge-tree: not something we can merge".to_owned());
+    let merge = |_: &Pair| Err(failed(NotCountedReason::TooSlow));
     let mut results = Vec::new();
     let mut on_merged = |_: &Pair, merged| results.push(merged);
 
     merged_in_finishing_order(&[pair('1', 'a')], MERGE_PHASE_LIMIT, &merge, &mut on_merged);
 
-    assert_eq!(
-        results,
-        [Err("merge-tree: not something we can merge".to_owned())]
-    );
+    assert_eq!(results, [Err(failed(NotCountedReason::TooSlow))]);
 }
 
 #[test]
-fn a_panicking_merge_comes_back_as_an_error_and_the_others_still_finish() {
+fn a_panicking_merge_comes_back_as_a_git_failure_and_the_others_still_finish() {
     let merge = |pair: &Pair| {
         assert_ne!(pair.source, oid('a'), "merge-tree blew up");
-        Ok(MergeOutcome::Clean)
+        Ok(Merged::Clean)
     };
     let mut results = Vec::new();
     let mut on_merged = |pair: &Pair, merged| results.push((pair.clone(), merged));
@@ -170,8 +210,12 @@ fn a_panicking_merge_comes_back_as_an_error_and_the_others_still_finish() {
 
     assert_eq!(started, 2);
     assert_eq!(results.len(), 2);
-    assert!(results.contains(&(pair('1', 'a'), Err("merge-tree panicked".to_owned()))));
-    assert!(results.contains(&(pair('1', 'b'), Ok(MergeOutcome::Clean))));
+    let panicked = Failed {
+        why: NotCountedReason::GitFailed,
+        problem: "merge-tree panicked".to_owned(),
+    };
+    assert!(results.contains(&(pair('1', 'a'), Err(panicked))));
+    assert!(results.contains(&(pair('1', 'b'), Ok(Merged::Clean))));
 }
 
 #[test]
@@ -197,6 +241,22 @@ fn each_target_is_asked_once_a_target_holding_a_colon_or_of_a_row_without_a_head
 }
 
 #[test]
+fn a_row_without_a_head_or_with_a_target_holding_a_colon_leaves_with_its_commits_unknown() {
+    let rows = [
+        row(1, "main", Some('a')),
+        row(2, "main:refs/heads/x", Some('b')),
+        row(3, "main", None),
+    ];
+    let mut tally = Tally::default();
+
+    leave_without_commits(&rows, &mut tally);
+
+    let unknown = NotCountedReason::CommitsUnknown;
+    let expected = HashMap::from([(MergeRequestIid(2), unknown), (MergeRequestIid(3), unknown)]);
+    assert_eq!(tally.left, expected);
+}
+
+#[test]
 fn a_row_is_paired_only_when_its_target_and_head_ref_are_advertised_and_the_head_ref_is_gitlab_s_head()
  {
     let rows = [
@@ -213,16 +273,22 @@ fn a_row_is_paired_only_when_its_target_and_head_ref_are_advertised_and_the_head
         (b"refs/merge-requests/3/head".to_vec(), oid('c')),
         (b"refs/merge-requests/5/head".to_vec(), oid('f')),
     ]);
-    let mut summary = CheckSummary::default();
+    let mut tally = Tally::default();
 
-    let paired = paired_rows(&rows, &advertised, &mut summary);
+    let paired = paired_rows(&rows, &advertised, &mut tally);
 
     let paired: Vec<(u32, Pair)> = paired
         .into_iter()
         .map(|(row, pair)| (row.iid.0, pair))
         .collect();
     assert_eq!(paired, [(1, pair('1', 'a'))]);
-    assert_eq!(summary.moving, 1);
+    assert_eq!(tally.summary.moving, 1);
+    let expected = HashMap::from([
+        (MergeRequestIid(2), NotCountedReason::HeadMoved),
+        (MergeRequestIid(3), NotCountedReason::CommitsUnknown),
+        (MergeRequestIid(4), NotCountedReason::CommitsUnknown),
+    ]);
+    assert_eq!(tally.left, expected);
 }
 
 #[test]
@@ -250,7 +316,7 @@ fn only_missing_commits_are_fetched_each_by_its_ref_once() {
 }
 
 #[test]
-fn after_a_failed_fetch_only_rows_whose_two_commits_are_local_stay() {
+fn after_a_failed_fetch_only_rows_whose_two_commits_are_local_stay_and_the_others_leave() {
     let rows = [
         row(1, "main", Some('a')),
         row(2, "develop", Some('b')),
@@ -262,15 +328,22 @@ fn after_a_failed_fetch_only_rows_whose_two_commits_are_local_stay() {
         (&rows[2], pair('1', 'c')),
     ];
     let missing = HashSet::from([oid('2'), oid('c')]);
+    let mut tally = Tally::default();
 
-    let local = with_local_commits(paired, &missing);
+    let local = with_local_commits(paired, &missing, &mut tally);
 
     let local: Vec<u32> = local.into_iter().map(|(row, _)| row.iid.0).collect();
     assert_eq!(local, [1]);
+    let fetch_failed = NotCountedReason::FetchFailed;
+    let expected = HashMap::from([
+        (MergeRequestIid(2), fetch_failed),
+        (MergeRequestIid(3), fetch_failed),
+    ]);
+    assert_eq!(tally.left, expected);
 }
 
 #[test]
-fn a_row_is_sent_only_when_the_merge_changes_its_readiness() {
+fn a_row_is_sent_only_when_the_merge_changes_its_readiness_and_a_conflict_with_its_count() {
     let (sender, sent) = mpsc::channel();
     let on_checked = |row: CheckedRow| sender.send(row).unwrap();
     let ready = RowToCheck {
@@ -278,15 +351,102 @@ fn a_row_is_sent_only_when_the_merge_changes_its_readiness() {
         ..row(1, "main", Some('a'))
     };
 
-    send_if_changed(&ready, MergeOutcome::Clean, &on_checked);
-    send_if_changed(&ready, MergeOutcome::Conflicts, &on_checked);
+    send_if_changed(&ready, &Merged::Clean, &on_checked);
+    send_if_changed(&ready, &Merged::Conflicts { count: counted() }, &on_checked);
 
-    let conflicts = Readiness::Conflicts { also: Vec::new() };
+    let conflicts = Readiness::Conflicts {
+        also: Vec::new(),
+        count: counted(),
+    };
     let expected = CheckedRow {
         iid: MergeRequestIid(1),
         readiness: conflicts,
     };
     assert_eq!(sent.try_iter().collect::<Vec<_>>(), [expected]);
+}
+
+/// `merge_and_send` with `limit` over three GitLab conflicts: rows 1 and 3 share the pair whose merge conflicts,
+/// row 2's merge times out. The iids sent, the tally and the memory.
+fn merge_phase(limit: Duration) -> (Vec<u32>, Tally, MergedPairs) {
+    let rows = [conflicting_row(1), conflicting_row(2), conflicting_row(3)];
+    let paired: Vec<PairedRow> = vec![
+        (&rows[0], pair('1', 'a')),
+        (&rows[1], pair('1', 'b')),
+        (&rows[2], pair('1', 'a')),
+    ];
+    let merge = |pair: &Pair| {
+        if pair.source == oid('a') {
+            Ok(Merged::Conflicts { count: counted() })
+        } else {
+            Err(failed(NotCountedReason::TooSlow))
+        }
+    };
+    let (sender, sent) = mpsc::channel();
+    let on_checked = |row: CheckedRow| sender.send(row).unwrap();
+    let mut memory = MergedPairs::default();
+    let mut tally = Tally::default();
+
+    merge_and_send(&paired, &merge, limit, &mut memory, &on_checked, &mut tally);
+
+    let sent = sent.try_iter().map(|row| row.iid.0).collect();
+    (sent, tally, memory)
+}
+
+#[test]
+fn a_merged_pair_decides_its_rows_and_is_remembered_and_a_failed_one_s_rows_leave_with_its_reason()
+{
+    let (sent, tally, memory) = merge_phase(MERGE_PHASE_LIMIT);
+
+    assert_eq!(sent, [1, 3]);
+    let decided = HashSet::from([MergeRequestIid(1), MergeRequestIid(3)]);
+    assert_eq!(tally.decided, decided);
+    let too_slow = HashMap::from([(MergeRequestIid(2), NotCountedReason::TooSlow)]);
+    assert_eq!(tally.left, too_slow);
+    assert_eq!(tally.summary.problem.as_deref(), Some("TooSlow"));
+    assert_eq!(tally.summary.merges, 2);
+    let remembered = HashMap::from([(pair('1', 'a'), Merged::Conflicts { count: counted() })]);
+    assert_eq!(memory.outcomes, remembered);
+}
+
+#[test]
+fn the_rows_of_a_pair_not_started_before_the_limit_leave_too_slow() {
+    let (sent, tally, memory) = merge_phase(Duration::ZERO);
+
+    assert!(sent.is_empty(), "{sent:?}");
+    let too_slow = [1, 2, 3].map(|iid| (MergeRequestIid(iid), NotCountedReason::TooSlow));
+    assert_eq!(tally.left, HashMap::from(too_slow));
+    assert_eq!((tally.summary.merges, tally.decided.len()), (0, 0));
+    assert!(memory.outcomes.is_empty());
+}
+
+#[test]
+fn only_the_rows_of_the_pairs_the_limit_kept_from_starting_leave_too_slow() {
+    let rows = [conflicting_row(1), conflicting_row(2), conflicting_row(3)];
+    let paired: Vec<PairedRow> = vec![
+        (&rows[0], pair('1', 'a')),
+        (&rows[1], pair('1', 'b')),
+        (&rows[2], pair('1', 'c')),
+    ];
+    let merge = |_: &Pair| {
+        thread::sleep(SLOW_MERGE);
+        Ok(Merged::Clean)
+    };
+    let mut memory = MergedPairs::default();
+    let mut tally = Tally::default();
+
+    merge_and_send(
+        &paired,
+        &merge,
+        SHORT_LIMIT,
+        &mut memory,
+        &|_| {},
+        &mut tally,
+    );
+
+    let too_slow = HashMap::from([(MergeRequestIid(3), NotCountedReason::TooSlow)]);
+    assert_eq!(tally.left, too_slow);
+    let decided = HashSet::from([MergeRequestIid(1), MergeRequestIid(2)]);
+    assert_eq!(tally.decided, decided);
 }
 
 #[test]
@@ -300,7 +460,96 @@ fn the_check_stops_on_a_git_older_than_2_38() {
         minor: 38,
     });
 
-    let expected = "git 2.37 cannot merge without a checkout (needs 2.38)";
-    assert_eq!(old, Err(expected.to_owned()));
+    let expected = Failed {
+        why: NotCountedReason::GitTooOld,
+        problem: "git 2.37 cannot merge without a checkout (needs 2.38)".to_owned(),
+    };
+    assert_eq!(old, Err(expected));
     assert_eq!(first, Ok(()));
+}
+
+/// The sweep's rows: 1–3 GitLab conflicts, 4 a conflicting draft with discussions, 5 a row GitLab calls mergeable.
+fn sweep_rows() -> Vec<RowToCheck> {
+    let mergeable = RowToCheck {
+        gitlab: GitLabMerge::read(Some("MERGEABLE"), false, false),
+        ..row(5, "main", Some('a'))
+    };
+    let draft = RowToCheck {
+        gitlab: GitLabMerge::read(Some("DISCUSSIONS_NOT_RESOLVED"), true, true),
+        ..row(4, "main", Some('a'))
+    };
+    vec![
+        conflicting_row(1),
+        conflicting_row(2),
+        conflicting_row(3),
+        draft,
+        mergeable,
+    ]
+}
+
+#[test]
+fn the_sweep_sends_each_undecided_gitlab_conflict_with_the_reason_it_left_with() {
+    let reasons = [
+        NotCountedReason::CommitsUnknown,
+        NotCountedReason::HeadMoved,
+        NotCountedReason::FetchFailed,
+        NotCountedReason::GitFailed,
+        NotCountedReason::TooSlow,
+    ];
+    for why in reasons {
+        let left = HashMap::from([(MergeRequestIid(1), why)]);
+
+        let swept = uncounted_rows(&sweep_rows(), &HashSet::new(), &left, None);
+
+        assert_eq!(swept, [uncounted(1, why)], "{why:?}");
+    }
+}
+
+#[test]
+fn the_stop_s_reason_goes_to_the_rows_it_left_unexamined_and_a_reason_found_before_it_wins() {
+    let stops = [
+        NotCountedReason::GitTooOld,
+        NotCountedReason::NoRemote,
+        NotCountedReason::RemoteUnreachable,
+        NotCountedReason::GitFailed,
+    ];
+    let left = HashMap::from([(MergeRequestIid(2), NotCountedReason::CommitsUnknown)]);
+    for stop in stops {
+        let swept = uncounted_rows(&sweep_rows(), &HashSet::new(), &left, Some(stop));
+
+        let mut draft = uncounted(4, stop);
+        draft.readiness = Readiness::Conflicts {
+            also: vec![BlockedReason::Discussions, BlockedReason::Draft],
+            count: ConflictCount::NotCounted { why: stop },
+        };
+        let expected = [
+            uncounted(1, stop),
+            uncounted(2, NotCountedReason::CommitsUnknown),
+            uncounted(3, stop),
+            draft,
+        ];
+        assert_eq!(swept, expected, "{stop:?}");
+    }
+}
+
+#[test]
+fn the_sweep_never_sends_a_decided_row_a_row_gitlab_does_not_call_conflicting_or_a_row_without_a_reason()
+ {
+    let left = HashMap::from([
+        (MergeRequestIid(1), NotCountedReason::TooSlow),
+        (MergeRequestIid(5), NotCountedReason::HeadMoved),
+    ]);
+    let decided = HashSet::from([MergeRequestIid(1), MergeRequestIid(3)]);
+
+    let swept = uncounted_rows(&sweep_rows(), &decided, &left, None);
+    assert_eq!(swept, []);
+
+    let stopped = uncounted_rows(
+        &sweep_rows(),
+        &decided,
+        &left,
+        Some(NotCountedReason::NoRemote),
+    );
+    let iids: Vec<u32> = stopped.iter().map(|row| row.iid.0).collect();
+    assert_eq!(iids, [2, 4]);
 }
