@@ -9,7 +9,11 @@ import {
 } from "../index";
 
 const FREE: LocalMerge = { kind: "free" };
-const CONFLICTS: Readiness = { kind: "conflicts", also: [] };
+const CONFLICTS: Readiness = {
+  kind: "conflicts",
+  also: [],
+  count: { kind: "notCounted", why: { kind: "checking" } },
+};
 
 function row(iid: number, readiness: Readiness = CONFLICTS, fromFork = false): ActionRow {
   return { iid, readiness, fromFork };
@@ -22,7 +26,7 @@ function merging(iid: number, windowOpen = false): LocalMerge {
 test.each<Readiness>([
   { kind: "ready" },
   { kind: "blocked", reason: { kind: "draft" } },
-  { kind: "conflicts", also: [] },
+  CONFLICTS,
 ])("the merging row offers Continue whatever GitLab now says (%j)", (readiness) => {
   const continued: RowAction = {
     kind: "continue",
@@ -89,7 +93,10 @@ test("a running Resolve shows as running", () => {
 });
 
 test("a conflicting row with nothing in the way offers Resolve enabled", () => {
-  expect(rowAction(row(12, { kind: "conflicts", also: [{ kind: "draft" }] }), FREE, false)).toEqual(
-    { kind: "resolve", label: "Resolve conflicts of !12", state: { kind: "enabled" } },
-  );
+  const draft: Readiness = { ...CONFLICTS, also: [{ kind: "draft" }] };
+  expect(rowAction(row(12, draft), FREE, false)).toEqual({
+    kind: "resolve",
+    label: "Resolve conflicts of !12",
+    state: { kind: "enabled" },
+  });
 });

@@ -223,7 +223,7 @@ test("slow sends its pages a second apart", async () => {
   expect(await listing).toEqual({ ok: true, value: { kind: "loaded" } });
 });
 
-test("?mr=local sends its three checked rows 1,000 ms after its end, and ?mr=list none (catches results sent before GitLab's list ends)", async () => {
+test("?mr=local sends its three checked rows 1,000 ms after its end, !638's with its count, and ?mr=list none (catches results sent before GitLab's list ends)", async () => {
   vi.useFakeTimers();
   const checked: CheckedRow[] = [];
   const listChecked: CheckedRow[] = [];
@@ -246,7 +246,20 @@ test("?mr=local sends its three checked rows 1,000 ms after its end, and ?mr=lis
   await vi.advanceTimersByTimeAsync(1);
   expect(checked).toEqual([
     { iid: iid(640), readiness: { kind: "mergesCleanly" } },
-    { iid: iid(638), readiness: { kind: "conflicts", also: [] } },
+    {
+      iid: iid(638),
+      readiness: {
+        kind: "conflicts",
+        also: [],
+        count: {
+          kind: "counted",
+          lines: { added: 0, deleted: 0, conflicting: 4 },
+          paths: ["src/board/card.ts"],
+          morePaths: 0,
+          notText: 0,
+        },
+      },
+    },
     { iid: iid(635), readiness: { kind: "mergesCleanly" } },
   ]);
   await vi.advanceTimersByTimeAsync(10_000);

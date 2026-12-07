@@ -277,6 +277,11 @@ function iids(rows: readonly MergeRequestRow[]): number[] {
 }
 
 const CLEAN: CheckedRow["readiness"] = { kind: "mergesCleanly" };
+const CONFLICTING: CheckedRow["readiness"] = {
+  kind: "conflicts",
+  also: [],
+  count: { kind: "notCounted", why: { kind: "checking" } },
+};
 
 function checkedRow(value: number, readiness: CheckedRow["readiness"] = CLEAN): CheckedRow {
   return { iid: iid(value), readiness };
@@ -771,15 +776,26 @@ test("a first load's checked row changes that row's readiness, also with the pag
   const live = rig();
   await loaded(live);
   const others = live.slice.rows.value.filter((row) => row.iid !== 640);
-  expect(readinessOf(live, 640)).toEqual({ kind: "conflicts", also: [] });
+  expect(readinessOf(live, 640)).toEqual(CONFLICTING);
 
   loadAt(live, 0).check(checkedRow(640));
   expect(readinessOf(live, 640)).toEqual(CLEAN);
   expect(live.slice.rows.value.filter((row) => row.iid !== 640)).toEqual(others);
 
   live.slice.close();
-  loadAt(live, 0).check(checkedRow(638, { kind: "conflicts", also: [] }));
-  expect(readinessOf(live, 638)).toEqual({ kind: "conflicts", also: [] });
+  const counted: CheckedRow["readiness"] = {
+    kind: "conflicts",
+    also: [],
+    count: {
+      kind: "counted",
+      lines: { added: 0, deleted: 0, conflicting: 4 },
+      paths: ["src/board/card.ts"],
+      morePaths: 0,
+      notText: 0,
+    },
+  };
+  loadAt(live, 0).check(checkedRow(638, counted));
+  expect(readinessOf(live, 638)).toEqual(counted);
   expect(live.problems).toEqual([]);
 });
 
@@ -791,7 +807,7 @@ test("a refresh's checked row arriving while it is buffered lands in the swapped
   const reload = loadAt(live, 1);
   reload.send({ me: "sam", rows: ROWS });
   reload.check(checkedRow(640));
-  expect(readinessOf(live, 640)).toEqual({ kind: "conflicts", also: [] });
+  expect(readinessOf(live, 640)).toEqual(CONFLICTING);
 
   reload.end(LOADED);
   await reloading;
@@ -813,7 +829,7 @@ test("an older load's checked row lands while its rows are shown and is dropped 
   loadAt(live, 1).end(LOADED);
   await reloading;
   loadAt(live, 0).check(checkedRow(635));
-  expect(readinessOf(live, 640)).toEqual({ kind: "conflicts", also: [] });
+  expect(readinessOf(live, 640)).toEqual(CONFLICTING);
   expect(readinessOf(live, 635)).toEqual({ kind: "checking" });
   expect(live.problems).toEqual([]);
 });
@@ -835,7 +851,7 @@ test.each<SourceResult<ListEnd>>([
     await reloading;
     reload.check(checkedRow(635));
 
-    expect(readinessOf(live, 640)).toEqual({ kind: "conflicts", also: [] });
+    expect(readinessOf(live, 640)).toEqual(CONFLICTING);
     expect(readinessOf(live, 635)).toEqual({ kind: "checking" });
   },
 );

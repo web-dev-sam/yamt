@@ -137,11 +137,27 @@ export const OPEN_REPLIES: Readonly<Record<number, Generated.OpenReply>> = {
 };
 
 const READINESS: readonly Generated.Readiness[] = [
-  { kind: "conflicts", also: [] },
-  { kind: "conflicts", also: [] },
+  { kind: "conflicts", also: [], count: { kind: "notCounted", why: { kind: "checking" } } },
+  { kind: "conflicts", also: [], count: { kind: "notCounted", why: { kind: "headMoved" } } },
   { kind: "ready" },
   { kind: "needsRebase" },
-  { kind: "conflicts", also: [{ kind: "discussions" }] },
+  {
+    kind: "conflicts",
+    also: [{ kind: "discussions" }],
+    count: {
+      kind: "counted",
+      lines: { added: 12, deleted: 3, conflicting: 8 },
+      paths: [
+        "src/board/card.ts",
+        "src/board/column.ts",
+        "src/board/lane.ts",
+        "src/api/tasks.ts",
+        "docs/board.md",
+      ],
+      morePaths: 2,
+      notText: 1,
+    },
+  },
   { kind: "checking" },
   { kind: "blocked", reason: { kind: "pipelineMustPass" } },
   { kind: "blocked", reason: { kind: "other", status: "MERGE_TRAIN_STUCK" } },
@@ -150,7 +166,20 @@ const READINESS: readonly Generated.Readiness[] = [
 /** What yamt's own merge says, for rows whose GitLab readiness it changes. */
 export const LOCAL_CHECKED: readonly Generated.CheckedRow[] = [
   { iid: NEWEST_IID, readiness: { kind: "mergesCleanly" } },
-  { iid: FETCH_FAILS_IID, readiness: { kind: "conflicts", also: [] } },
+  {
+    iid: FETCH_FAILS_IID,
+    readiness: {
+      kind: "conflicts",
+      also: [],
+      count: {
+        kind: "counted",
+        lines: { added: 0, deleted: 0, conflicting: 4 },
+        paths: ["src/board/card.ts"],
+        morePaths: 0,
+        notText: 0,
+      },
+    },
+  },
   { iid: CHECKING_IID, readiness: { kind: "mergesCleanly" } },
 ];
 
@@ -217,7 +246,7 @@ function readiness(index: number, draft: boolean): Generated.Readiness {
     return cycle;
   }
   if (cycle.kind === "conflicts") {
-    return { kind: "conflicts", also: [...cycle.also, { kind: "draft" }] };
+    return { ...cycle, also: [...cycle.also, { kind: "draft" }] };
   }
   return { kind: "blocked", reason: { kind: "draft" } };
 }

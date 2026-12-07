@@ -15,15 +15,38 @@ function rowOf(rows: readonly Generated.MergeRequestRow[], iid: number): Generat
   return found;
 }
 
-test("the readiness cycle holds each of its eight positions, a fork's conflict second and a draft's blocker last (catches a page script finding no row in a state)", () => {
+const COUNTED_636: Generated.ConflictCount = {
+  kind: "counted",
+  lines: { added: 12, deleted: 3, conflicting: 8 },
+  paths: [
+    "src/board/card.ts",
+    "src/board/column.ts",
+    "src/board/lane.ts",
+    "src/api/tasks.ts",
+    "docs/board.md",
+  ],
+  morePaths: 2,
+  notText: 1,
+};
+
+test("the readiness cycle holds each of its eight positions with their conflict counts, a fork's conflict second and a draft's blocker last, its count kept (catches a page script finding no row in a state)", () => {
   const rows = fixtureRows(0, LISTED);
-  expect(rowOf(rows, 640).readiness).toEqual({ kind: "conflicts", also: [] });
-  expect(rowOf(rows, 639).readiness).toEqual({ kind: "conflicts", also: [] });
+  expect(rowOf(rows, 640).readiness).toEqual({
+    kind: "conflicts",
+    also: [],
+    count: { kind: "notCounted", why: { kind: "checking" } },
+  });
+  expect(rowOf(rows, 639).readiness).toEqual({
+    kind: "conflicts",
+    also: [],
+    count: { kind: "notCounted", why: { kind: "headMoved" } },
+  });
   expect(rowOf(rows, 638).readiness).toEqual({ kind: "ready" });
   expect(rowOf(rows, 637).readiness).toEqual({ kind: "needsRebase" });
   expect(rowOf(rows, 636).readiness).toEqual({
     kind: "conflicts",
     also: [{ kind: "discussions" }],
+    count: COUNTED_636,
   });
   expect(rowOf(rows, 635).readiness).toEqual({ kind: "checking" });
   expect(rowOf(rows, 626).readiness).toEqual({
@@ -34,6 +57,7 @@ test("the readiness cycle holds each of its eight positions, a fork's conflict s
   expect(rowOf(rows, 620).readiness).toEqual({
     kind: "conflicts",
     also: [{ kind: "discussions" }, { kind: "draft" }],
+    count: COUNTED_636,
   });
   expect(rowOf(rows, 633).readiness).toEqual({
     kind: "blocked",

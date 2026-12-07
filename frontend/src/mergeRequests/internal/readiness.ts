@@ -1,3 +1,5 @@
+import { counted } from "./size";
+
 type NamedReason =
   | "draft"
   | "discussions"
@@ -21,9 +23,44 @@ export type BlockedReason =
   | { readonly kind: NamedReason }
   | { readonly kind: "other"; readonly status: string };
 
+type NotCountedReason = {
+  readonly kind:
+    | "checking"
+    | "gitTooOld"
+    | "noRemote"
+    | "remoteUnreachable"
+    | "commitsUnknown"
+    | "headMoved"
+    | "fetchFailed"
+    | "gitFailed"
+    | "tooSlow";
+};
+
+type LineCounts = {
+  readonly added: number;
+  readonly deleted: number;
+  readonly conflicting: number;
+};
+
+type CountedConflicts = {
+  readonly kind: "counted";
+  readonly lines: LineCounts;
+  readonly paths: readonly string[];
+  readonly morePaths: number;
+  readonly notText: number;
+};
+
+type ConflictCount =
+  | CountedConflicts
+  | { readonly kind: "notCounted"; readonly why: NotCountedReason };
+
 export type Readiness =
   | { readonly kind: "ready" }
-  | { readonly kind: "conflicts"; readonly also: readonly BlockedReason[] }
+  | {
+      readonly kind: "conflicts";
+      readonly also: readonly BlockedReason[];
+      readonly count: ConflictCount;
+    }
   | { readonly kind: "needsRebase" }
   | { readonly kind: "checking" }
   | { readonly kind: "blocked"; readonly reason: BlockedReason }
@@ -66,8 +103,49 @@ const ICONS: Readonly<Record<Readiness["kind"], ReadinessIcon>> = {
   mergesCleanly: "circle-dashed-check",
 };
 
+const NOT_COUNTED = "yamt could not count its lines: ";
+
+const NOT_COUNTED_TEXTS: Readonly<Record<NotCountedReason["kind"], string>> = {
+  checking: "yamt is still merging it to count its lines",
+  gitTooOld: `${NOT_COUNTED}git 2.38 or newer is needed`,
+  noRemote: `${NOT_COUNTED}no remote of this checkout is the GitLab project`,
+  remoteUnreachable: `${NOT_COUNTED}the remote could not be reached`,
+  commitsUnknown: `${NOT_COUNTED}GitLab or the remote does not name its latest commit`,
+  headMoved: `${NOT_COUNTED}its branch changed since GitLab last looked`,
+  fetchFailed: `${NOT_COUNTED}its commits could not be fetched`,
+  gitFailed: `${NOT_COUNTED}git could not merge or read it`,
+  tooSlow: `${NOT_COUNTED}merging and counting took too long`,
+};
+
 function reasonText(reason: BlockedReason): string {
   return reason.kind === "other" ? `GitLab says "${reason.status}"` : REASON_TEXTS[reason.kind];
+}
+
+function countedLines(count: CountedConflicts): string[] {
+  const files = count.paths.length + count.morePaths;
+  if (files === 0) {
+    return ["git names no conflicting file"];
+  }
+  const { added, deleted, conflicting } = count.lines;
+  return [
+    `To resolve: ${counted(added, "line added", "lines added")}, ${deleted} removed, ${counted(conflicting, "conflict line", "conflict lines")}`,
+    `${counted(files, "conflicting file", "conflicting files")}:`,
+    ...count.paths,
+    ...(count.morePaths > 0 ? [`and ${count.morePaths} more`] : []),
+    ...(count.notText > 0
+      ? [`${counted(count.notText, "file not counted", "files not counted")}: not text`]
+      : []),
+  ];
+}
+
+function conflictsText(also: readonly BlockedReason[], count: ConflictCount): string {
+  const first =
+    also.length === 0
+      ? "Has conflicts"
+      : `Has conflicts. Also blocked: ${also.map(reasonText).join("; ")}`;
+  const lines =
+    count.kind === "counted" ? countedLines(count) : [NOT_COUNTED_TEXTS[count.why.kind]];
+  return [first, ...lines].join("\n");
 }
 
 export function readinessText(readiness: Readiness): string {
@@ -75,9 +153,7 @@ export function readinessText(readiness: Readiness): string {
     case "ready":
       return "Ready to merge";
     case "conflicts":
-      return readiness.also.length === 0
-        ? "Has conflicts"
-        : `Has conflicts. Also blocked: ${readiness.also.map(reasonText).join("; ")}`;
+      return conflictsText(readiness.also, readiness.count);
     case "needsRebase":
       return "Needs a rebase";
     case "checking":

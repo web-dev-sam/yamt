@@ -48,7 +48,17 @@ const ROW: Generated.MergeRequestRow = {
   },
   page: "https://gitlab.example/taskboard/taskboard/-/merge_requests/13",
   size: { additions: 120, deletions: 40, files: 6 },
-  readiness: { kind: "conflicts", also: [{ kind: "pipelineMustPass" }, { kind: "draft" }] },
+  readiness: {
+    kind: "conflicts",
+    also: [{ kind: "pipelineMustPass" }, { kind: "draft" }],
+    count: {
+      kind: "counted",
+      lines: { added: 2, deleted: 1, conflicting: 6 },
+      paths: ["src/board/card.ts"],
+      morePaths: 0,
+      notText: 0,
+    },
+  },
   fromFork: true,
 };
 
