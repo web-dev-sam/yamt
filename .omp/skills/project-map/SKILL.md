@@ -5,7 +5,7 @@ description: Where things live in yamt, which module may depend on which, who ow
 
 # yamt — project map
 
-Verified against commit: `41f41039` (the terminal's merge request, plan §2 #205, #206: `--diff=!<iid>`/`--mr=<iid>` open its changes window through `range.rs` `run_merge_request` and `merge_request_lookup.rs`; `--unreviewed` prints its unreviewed paths through `unreviewed.rs`, `yamt_merge_requests::merge_request_changes` and `yamt_reviewed::unreviewed_paths`, both lock-free; `args/window.rs`, `window.rs` `yamt_folder`, test-only `fake_gitlab.rs`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
+Verified against commit: `c81d81bd` (the merge-request list fixes, plan §2 #207, #208: Clear filters empties the search through `mergeRequestsSearch.ts`; a row's reply and a refused open are toasts, `mergeRequestToasts.ts` the only writer, `MergeRequestToasts.vue`; the conflict hover's counts from the local check's `conflict_count.rs` and `check/merges.rs` over merge-core's `text.rs` `decode_texts` and `count.rs` `line_counts`, carried by `Readiness::Conflicts { count }` and remembered in `MergedPairs`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
 
 ## Core visions (ranked; lower number wins a conflict)
 
@@ -33,7 +33,7 @@ updates the matching row; the docs keeper does it once per feature (`skill://orc
 merge-core ◄── session ◄── cli   (cli also uses merge-core directly)
 gitio      ◄──┘        ◄── src-tauri ─generates─► ipc/bindings.ts
 merge-core ◄── compare ◄── src-tauri   (settings, lsp-host ◄── src-tauri too)
-gitio, range ◄── merge-requests ◄── src-tauri   (range, review, agent ◄── src-tauri too; §2 of architecture)
+gitio, range ◄── merge-requests ◄── src-tauri   (merge-core too: the conflict count; range, review, agent ◄── src-tauri too; §2 of architecture)
 gitio, range ◄── reviewed ◄── src-tauri   (merge-core too: the since view's differences)
 gitio ◄── local-merge ◄── src-tauri
 ipc ◄── editor ◄── ui ◄── main.ts      (ui reaches editor only through useMergeController and, for the compare root, useCompareController; ui also imports ipc: types, logger, source)

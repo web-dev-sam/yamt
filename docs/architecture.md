@@ -112,8 +112,8 @@ graph LR
 The range window adds (plan §2 #104, #109, #110, #117, #195): `gitio, merge-core ◄── range ◄── review ◄── src-tauri`;
 `gitio, merge-core, range ◄── reviewed ◄── src-tauri`;
 `pipe ◄── lsp-host`; `gitio, pipe, range ◄── agent ◄── src-tauri`; `settings` gains the `agent` entry. The
-merge-request page adds (plan §2 #129): `gitio, range ◄── merge-requests ◄── src-tauri` (`review` only as its
-dev-dependency); resolving a merge request's conflicts adds `gitio ◄── local-merge ◄── src-tauri` (§3.10). In the window:
+merge-request page adds (plan §2 #129): `gitio, range ◄── merge-requests ◄── src-tauri`, `merge-core` too for the conflict count (#208; `review`, `session` and `local-merge` only as its
+dev-dependencies); resolving a merge request's conflicts adds `gitio ◄── local-merge ◄── src-tauri` (§3.10). In the window:
 `jsonrpc/` imports no `src/` module; `lsp/` and `agent/` reach it only through `jsonrpc/index.ts`; `agent/` imports only
 the `ipc/` and `jsonrpc/` indexes and is built only in `main.ts`; the range root (`Range*.vue`, `range*.ts`, the AI views)
 never imports the merge or compare roots or `lsp/` (PM9); `mergeRequests/` (the page's pure core) imports no other `src/`
@@ -252,6 +252,18 @@ an insertion point); `LeftLine`/`RightLine` are line spaces of their own. Proper
 0)`); the line-text generators are shared with the word tests (`tests/texts/`). Measured (release): two 8 MiB texts
 with 50 scattered edits 0.10 s, every line different 1.0 s.
 
+**Text rule and line counts** (plan §2 #208; `text.rs`, `count.rs`): `pub fn is_binary(bytes) -> bool` (a NUL in the
+first 8000 bytes, git's `FIRST_FEW_BYTES`) and `pub fn decode_texts(sides: [Vec<u8>; 3]) -> Result<[String; 3],
+WhyNotText>` (`Binary` when any side is, else `TooLarge` when any is over `MAX_TEXT_BYTES` 8 MiB, else `NonUtf8`; the
+order of the sides kept) are the one text rule of the merge window (session maps it, §3.3) and of the conflict count
+(§3.9). `pub fn line_counts(chunks: &[Chunk]) -> LineCounts` counts one file as the merge window shows its chunks:
+`LineCounts { added, deleted, conflicting }` (Serialize + Type, crosses the IPC); a `LocalOnly`/`RemoteOnly`/`BothSame`
+chunk adds its changed side's lines (`BothSame` once) to `added` and its base lines to `deleted`, a `Conflict` chunk
+`local.len + remote.len` to `conflicting`; every sum saturates (`LineCounts::saturating_add`, the one sum, also used
+across files). Property-tested in `tests/counts.rs`: swapping local and remote changes nothing, three equal sides count
+nothing, `local == remote` has no conflict lines, and without conflicts `added − deleted` is
+`apply_non_conflicting`'s line delta (the triple generator `tests/texts/triple.rs` is shared with the word tests).
+
 ### 3.2 `gitio` — subprocess only
 
 ```rust
@@ -260,12 +272,14 @@ pub struct Repo { root: PathBuf, git: PathBuf /* resolved `git` */ }
 pub struct Oid(String);                    // 40 or 64 hex chars; Oid::parse, as_str; Hash (a key of yamt-merge-requests' `MergedPairs`)
 pub enum Stage { Base, Local, Remote }     // index stages 1, 2, 3 — no stage 0 or 4 can be built
 pub struct StageEntry { pub mode: u32, pub oid: Oid, pub stage: Stage, pub path: PathBuf }
+impl StageEntry { pub fn is_regular_file(&self) -> bool; }   // mode type bits 0o100000 (git S_IFREG): not a link or a submodule
 
 impl Repo {
     pub fn discover(cwd: &Path) -> Result<Repo>;                 // rev-parse --show-toplevel
     pub fn root(&self) -> &Path;
     pub fn unmerged(&self) -> Result<Vec<StageEntry>>;            // ls-files -u -z
     pub fn blob_reader(&self) -> Result<BlobReader>;              // cat-file --batch, long-lived
+    pub fn local_blob_reader(&self) -> Result<BlobReader>;        // the same with GIT_NO_LAZY_FETCH=1: a blob a partial clone lacks → Error::BlobMissing, never fetched (the conflict count, #208)
     pub fn restore_stages(&self, entries: &[StageEntry]) -> Result<()>; // update-index -z --index-info
     pub fn checkout_merge(&self, path: &Path) -> Result<()>;      // checkout -m -- <path>
     pub fn add_paths(&self, paths: &[&Path]) -> Result<()>;       // add -- <paths> (one call for a batch)
@@ -299,7 +313,8 @@ impl Repo {
     // the local conflict check (plan §2 #149, #197; ls_remote.rs, objects.rs, merge_tree.rs)
     pub fn remote_refs(&self, remote: &str, patterns: &[&str], timeout: Duration) -> Result<Vec<RemoteRef>, String>; // ls-remote --refs --end-of-options <remote> <patterns> through `stdout_without_prompts`: RemoteRef { name: Vec<u8>, id: Oid }, git's order; nothing fetched or written; Err as fetch_without_refs, or "git ls-remote printed …"
     pub fn missing_commits(&self, ids: &[Oid]) -> Result<Vec<Oid>>; // one cat-file --batch-check (`batch_check`, `%(objecttype)`): the ids missing or not a commit, input order; no lazy fetch
-    pub fn merge_tree(&self, first: &Oid, second: &Oid, timeout: Duration) -> Result<MergeOutcome>; // -c attr.tree=<first> -c core.attributesFile= merge-tree --write-tree <first> <second> with GIT_ATTR_NOSYSTEM=1 (never --quiet: git 2.50.1 answered clean for a real conflict): attributes from <first>'s tree only, never the worktree, global or system file ($GIT_DIR/info/attributes still applies; git < 2.43 ignores attr.tree); exit 0 Clean, exit 1 with empty stderr Conflicts (git also exits 1 for a commit it cannot find, with stderr), else GitFailed; killed at `timeout` → Timeout; Access::Write, leaves unreferenced objects; no index, worktree or ref; no lazy fetch
+    pub fn merge_tree(&self, first: &Oid, second: &Oid, timeout: Duration) -> Result<MergeOutcome>; // -c attr.tree=<first> -c core.attributesFile= merge-tree --write-tree -z --no-messages <first> <second> with GIT_ATTR_NOSYSTEM=1 (never --quiet: git 2.50.1 answered clean for a real conflict): attributes from <first>'s tree only, never the worktree, global or system file ($GIT_DIR/info/attributes still applies; git < 2.43 ignores attr.tree); exit 0 Clean, exit 1 with empty stderr Conflicts with the stages it lists after the tree id (`entry.rs` `parse_unmerged`, `ls-files -u -z`'s records; git also exits 1 for a commit it cannot find, with stderr), else GitFailed; output not in that shape → UnexpectedOutput; killed at `timeout` → Timeout (`run.rs` `finished_within`); Access::Write, leaves unreferenced objects; no index, worktree or ref; no lazy fetch
+    pub fn local_blob_sizes(&self, ids: &[Oid]) -> Result<Vec<Option<u64>>>; // `blob_sizes` with LazyFetch::Refused: a blob the clone lacks → None, never fetched (the conflict count, #208)
     // the merge of a merge request in the user's checkout (plan §2 #138–#143; fetch.rs, branch.rs, push.rs): every network run goes through `fetch.rs` `run_without_prompts`
     pub fn fetch_branches(&self, remote: &str, branches: &[&str], timeout: Duration) -> Result<(), String>; // the same fetch with +refs/heads/<b>:refs/remotes/<remote>/<b> per branch: writes those remote-tracking refs only; the caller refuses a name holding ':'
     pub fn git_path(&self, name: &str) -> Result<PathBuf>;          // rev-parse --git-path <name>
@@ -319,8 +334,8 @@ pub enum Operation { Merge { merging }, SquashMerge { merging }, Rebase(Rebase {
 impl Stop { pub fn id(&self) -> StopId; }                          // the stop's identity: the operation's kind, its ids and HEAD, never progress or the todo (`rebase --edit-todo` is the same stop)
 impl BlobReader { pub fn read(&mut self, oid: &Oid) -> Result<Vec<u8>>; }
 pub fn merge_tree_supported(version: GitVersion) -> bool;          // --write-tree exists from 2.38 (FIRST_WITH_WRITE_TREE)
-pub enum MergeOutcome { Clean, Conflicts }                         // what `MergedPairs` remembers per pair
-// objects.rs: `batch_check(ids, fields, LazyFetch)` (pub(crate)) is the one `cat-file --batch-check='%(objectname) <fields>' --buffer` runner, answers in input order (`blob_sizes` with `%(objecttype) %(objectsize)` and LazyFetch::Allowed, `missing_commits` with LazyFetch::Refused); `refuse_lazy_fetch` sets GIT_NO_LAZY_FETCH=1 (git 2.45+; an older git ignores it and fetches), used by `missing_commits` and `merge_tree`
+pub enum MergeOutcome { Clean, Conflicts { stages: Vec<StageEntry> } } // stages: every conflicted stage in git's order (by path), <first>'s side as stage 2, as `git merge` would leave them in the index; empty for a conflict no file shows (a directory rename, git-merge-tree(1) "MISTAKES TO AVOID")
+// objects.rs: `batch_check(ids, fields, LazyFetch)` (pub(crate)) is the one `cat-file --batch-check='%(objectname) <fields>' --buffer` runner, answers in input order (`blob_sizes` with `%(objecttype) %(objectsize)` and LazyFetch::Allowed, `local_blob_sizes` the same with LazyFetch::Refused, `missing_commits` with LazyFetch::Refused); `refuse_lazy_fetch` sets GIT_NO_LAZY_FETCH=1 (git 2.45+; an older git ignores it and fetches), used by `missing_commits`, `merge_tree`, `local_blob_sizes` and `local_blob_reader`
 impl Glab {                                                         // glab.rs: PATH lookup (`find`), GLAB_TIMEOUT 20 s per call, NO_COLOR, GIT_TERMINAL_PROMPT=0
     pub fn get(&self, cwd: &Path, args: &[&str]) -> Result<Vec<u8>, String>; // stdout; Err = glab's last stderr line, its exit words or TIMED_OUT
     pub fn post(&self, cwd: &Path, args: &[&str], body: Vec<u8>) -> Result<Vec<u8>, String>; // the same with `body` on stdin; one failure rule with `get` (`printed_or_failure`)
@@ -549,7 +564,7 @@ M0 acceptance lives here: `just golden` (`golden run`) passes, the `git merge-fi
   merge-request and failed-job pages (`row_pages`) added to `pages` and its uploaded pictures offered to `pictures` before it is sent (`merge_requests/list.rs` `forward_page`
   through `offer(state, pages, pictures)`, one of the two writer paths of `pages` with `offer_described` (below): `pages` and the pictures' shelf locked one after the other, never together); then, when the list reached
   the project (`Listed::to_check` is `Some`), it runs `check_conflicts` under `merged` and sends each row the check
-  changed as `ListMessage::Checked { row: CheckedRow }` (a send failure is not logged: the check logs one line per
+  changed as `ListMessage::Checked { row: CheckedRow }`, then each GitLab conflict it could not merge, with why (a send failure is not logged: the check logs one line per
   load); the command answers only after the check; async
   `open_merge_request(iid) -> OpenReply` (`prepare_open`, then `second_window::start_range`); `open_page(page) -> PageOpened`
   opens only a page in `pages` (else `NotOffered`, warning "a GitLab page this window was never sent"). Resolving a merge request's conflicts in this checkout (plan §2
@@ -973,9 +988,9 @@ Plan §2 #93, #97. Package `yamt-compare`; depends on `merge-core` only among `y
   `start.totals`, the file rows' `+a −r` colours. Fixture mode's `?heading=mergeRequest|fork|hiddenFork|unnamed`
   replaces the shown case's heading only; an unknown value logs `range.fixture_heading_miss` and keeps it.
 
-### 3.9 `merge-requests` — the GitLab project's open merge requests (plan §2 #128–#139, #149, #151–#153, #158, #162, #169, #171–#173, #176, #179–#184, #187, #193)
+### 3.9 `merge-requests` — the GitLab project's open merge requests (plan §2 #128–#139, #149, #151–#153, #158, #162, #169, #171–#173, #176, #179–#184, #187, #193, #208)
 
-Package `yamt-merge-requests`; depends on `gitio` and `range` among `yamt-*` (may use `merge-core`), never on tauri
+Package `yamt-merge-requests`; depends on `gitio`, `range` and `merge-core` among `yamt-*` (`yamt-session` and `yamt-local-merge` only as dev-dependencies, for RK80's test), never on tauri
 (`scripts/arch-check.sh`); one `Mutex`, `project.rs` `Remembered` (the login's project, below); besides it, the one
 memory across loads is the run's `MergedPairs`, held by the shell and
 lent to `check_conflicts` (plan §2 #149). Every glab call goes through `Glab::get`/`Glab::post`/`Glab::send`/`Glab::auth_status`
@@ -1021,10 +1036,14 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   shown: ShownIssue { title, closed, parent: LinkedParent { reference, title, page } | null } | null }`, `LinkedCommit {
   reference, page, title: string | null }` (`shown`/`title` null: GitLab did not show it, "Not found or no access"),
   `Readiness` `ready` | `conflicts { also:
-  BlockedReason[] }` | `needsRebase` | `checking` | `blocked { reason }` | `mergesCleanly` (yamt's own merge is clean
-  while GitLab still checks or keeps a conflict), `BlockedReason` (GitLab's
+  BlockedReason[], count: ConflictCount }` | `needsRebase` | `checking` | `blocked { reason }` | `mergesCleanly` (yamt's own merge is clean
+  while GitLab still checks or keeps a conflict), `ConflictCount` (#208) `counted { lines: LineCounts, paths (the first
+  `SHOWN_PATHS` 5 conflicted paths, git's order, lossy UTF-8), morePaths, notText }` | `notCounted { why:
+  NotCountedReason }` (`checking` — GitLab's answer before the check reports — | `gitTooOld` | `noRemote` |
+  `remoteUnreachable` | `commitsUnknown` | `headMoved` | `fetchFailed` | `gitFailed` | `tooSlow`), `LineCounts`
+  merge-core's (§3.1), `BlockedReason` (GitLab's
   `DetailedMergeStatus` in yamt's words: `draft`, `discussions`, `approvals`, `pipelineMustPass`, …, `other { status
-  }`), `MergeRequestPage { me, rows }`, `CheckedRow { iid, readiness }` (a row the local check changed), `ListEnd` `loaded` | `cut { limit }` |
+  }`), `MergeRequestPage { me, rows }`, `CheckedRow { iid, readiness }` (a row the local check changed, or a GitLab conflict it could not count, with why), `ListEnd` `loaded` | `cut { limit }` |
   `glabMissing` | `notLoggedIn { detail }` | `failed { message }`, `OpenReply` `opened` | `alreadyOpen` | `preparing` |
   `notOpen` | `noRemote` | `fetchFailed` | `missingCommit` | `startFailed` | `glabMissing` | `notLoggedIn` | `failed`,
   `PageOpened` `opened` | `notOffered` | `failed`, `ResolveRefusal` `notOpen` | `fromFork` | `noRemote { project }` |
@@ -1074,24 +1093,41 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   row with its `RowToCheck`). `readiness.rs` `GitLabMerge::read(status, conflicts, draft)` keeps GitLab's answer once
   per row; `readiness()` folds the status and the `conflicts` flag into one state: a conflict (the flag or `CONFLICT`)
   comes first, with the status's blocked reason and then `draft` for a draft in `also`; else the status alone
-  (`merge_status`: unknown → `blocked { other }` with a warning, none → `checking`); `readiness_after(MergeOutcome)`
-  lets yamt's merge decide the conflict instead of the flag (`Conflicts` → `conflicts { also }`; `Clean` → `ready` for
-  `MERGEABLE`, `mergesCleanly` for `CONFLICT` or not yet checked, else the status's own state). `is_from_fork`: a
+  (`merge_status`: unknown → `blocked { other }` with a warning, none → `checking`); GitLab's conflict carries `count:
+  notCounted { checking }`. `readiness_after(&Merged)` (`Merged` `Clean` | `Conflicts { count }`, what `MergedPairs`
+  keeps per pair) lets yamt's merge decide the conflict instead of the flag (`Conflicts` → `conflicts { also, count }`;
+  `Clean` → `ready` for `MERGEABLE`, `mergesCleanly` for `CONFLICT` or not yet checked, else the status's own state);
+  `uncounted(why)` is GitLab's own conflict with `why` in place of `checking`, none when GitLab answers no conflict.
+  `is_from_fork`: a
   `sourceProjectId` other than the target's, or null.
-- **The local conflict check** (`check.rs`, #149): `check_conflicts(repository, &ConflictCheck, &mut MergedPairs,
-  on_checked) -> CheckSummary`, on the calling thread: no row with a head → nothing runs; `Repo::version` →
-  `merge_tree_supported` (false → stop, "git X.Y cannot merge without a checkout (needs 2.38)"; `require_merge_tree`); `remote_for`
-  (none → stop, "no remote of the repository names the project <path>"); one `Repo::remote_refs` of `refs/heads/<t>`
+- **The local conflict check** (`check.rs`, `check/merges.rs`, `conflict_count.rs`, #149, #208): `check_conflicts(repository, &ConflictCheck, &mut MergedPairs,
+  on_checked) -> CheckSummary`, on the calling thread: no row with a head → nothing runs; a row without `diffHeadSha`
+  or whose target holds `:` leaves with `commitsUnknown` before git runs (`leave_without_commits`); `Repo::version` →
+  `merge_tree_supported` (false → stop `gitTooOld`, "git X.Y cannot merge without a checkout (needs 2.38)"; `require_merge_tree`; `version` failing → `gitFailed`); `remote_for`
+  (none → stop `noRemote`, "no remote of the repository names the project <path>"); one `Repo::remote_refs` of `refs/heads/<t>`
   per distinct target (`open.rs` `branch_ref`, a target holding `:` left out) and `refs/merge-requests/*/head`
-  (`REMOTE_REFS_TIMEOUT` 20 s; a failure stops, "ls-remote: …"); per row with a head: a ref not advertised → kept,
-  `refs/merge-requests/<iid>/head` (`head_ref`) other than `diffHeadSha` → moving, kept; else the pair (target tip,
-  `diffHeadSha`). A pair in `MergedPairs` is decided at once (remembered); the others' commits go through one
-  `Repo::missing_commits` and at most one `fetch_without_refs` of the refs whose commits are missing (`FETCH_TIMEOUT`;
-  a failure, "fetch: …", drops only the rows that needed it); then each distinct pair's `Repo::merge_tree`
-  (`MERGE_TIMEOUT` 10 s), `MERGES_AT_ONCE` 2 at a time in scoped threads, none started after `MERGE_PHASE_LIMIT` 60 s,
-  a panic caught as a failed merge; each outcome goes into `MergedPairs` (never cleared) and each row of the pair
-  whose `readiness_after` differs from `readiness()` goes to `on_checked` as a `CheckedRow`, in finishing order.
-  Writes no ref, no `FETCH_HEAD`, no index, no working tree; one log line per load (`CheckSummary`: rows, merges,
+  (`REMOTE_REFS_TIMEOUT` 20 s; a failure stops `remoteUnreachable`, "ls-remote: …"); per row with a head: a ref not advertised → kept, `commitsUnknown`;
+  `refs/merge-requests/<iid>/head` (`head_ref`) other than `diffHeadSha` → moving, kept, `headMoved`; else the pair (target tip,
+  `diffHeadSha`). A pair in `MergedPairs` is decided at once (remembered, its count with it); the others' commits go through one
+  `Repo::missing_commits` (a failure stops `gitFailed`) and at most one `fetch_without_refs` of the refs whose commits are missing (`FETCH_TIMEOUT`;
+  a failure, "fetch: …", drops only the rows that needed it, `fetchFailed`); then `merge_and_send` (`check/merges.rs`):
+  each distinct pair's `merged` — `Repo::merge_tree` (`MERGE_TIMEOUT` 10 s; timed out → `tooSlow`, another failure →
+  `gitFailed`) and, on conflicts, `conflict_count` by the same deadline from the merge's start —, `MERGES_AT_ONCE` 2 at
+  a time in scoped threads (`merged_in_finishing_order`), none started after `MERGE_PHASE_LIMIT` 60 s (their rows
+  `tooSlow`), a panic caught as a failed merge; each `Merged` goes into `MergedPairs` (never cleared) and each row of
+  the pair whose `readiness_after` differs from `readiness()` goes to `on_checked` as a `CheckedRow`, in finishing order
+  (a counted conflict always differs from GitLab's `checking`). When the check ends, the reasons' sweep
+  (`uncounted_rows`): each row GitLab calls conflicting that no local merge decided goes to `on_checked` through
+  `uncounted` with the reason recorded where it left the check, else the stop's reason (a row's own reason found
+  before the stop wins). The count (`conflict_count.rs`, RK80): the stages grouped by path in git's order; the first
+  `SHOWN_PATHS` 5 paths named, the rest `morePaths`; a path with a link or submodule stage, without either side, or not
+  UTF-8 is `notText` unread (`may_be_text`, the merge window's file rule); one `local_blob_sizes` over the rest's
+  stages (a blob the clone lacks → `gitFailed`), a file with a side over `MAX_TEXT_BYTES` `notText` unread; then one
+  `local_blob_reader`, one file's three sides in memory at a time (a missing base empty, a missing side = base),
+  merge-core's `decode_texts` (not text → `notText`), `compute_chunks(base, source, target, &Options::default())` — the
+  source as local, the window's own call — and `line_counts`, summed by `LineCounts::saturating_add`; a read error →
+  `gitFailed`, the deadline passed between two files → `tooSlow`.
+  Writes no ref, no `FETCH_HEAD`, no index, no working tree, fetches no blob; one log line per load (`CheckSummary`: rows, merges,
   fetched refs, remembered, moving, kept, the first problem; `warn` with a problem, else `info`).
 - **Opening** (`open.rs`, `remote.rs`, #132, #206): `merge_request_changes(repository, glab, iid)`: glab, logged in, the
   project, then the details query asked afresh (`state title sourceBranch targetBranch sourceProjectId targetProjectId
@@ -1464,7 +1500,7 @@ export type TabList = { tabs: { id: TabId; name: string; language: TabLanguage; 
 export type CompareStart = { list: TabList; column_limit: number };
 export type TabTexts = { left: string; right: string; comparison: Comparison };
 // the merge-request page (plan §2 #128-#143, #149, #151-#153; the compare and range windows): MergeRequestIid = number, WebPage = string, GravatarAddress = string
-export type ListMessage = { kind: "page"; page: MergeRequestPage } | { kind: "end"; end: ListEnd } | { kind: "checked"; row: CheckedRow }; // every page, then one end, then each row the local check changed, on the load's Channel
+export type ListMessage = { kind: "page"; page: MergeRequestPage } | { kind: "end"; end: ListEnd } | { kind: "checked"; row: CheckedRow }; // every page, then one end, then each row the local check changed and each GitLab conflict it could not merge, with why, on the load's Channel
 export type GitLabProject = { kind: "none" } | { kind: "found"; repository: string };
 export type MergeRequestRow = { iid: MergeRequestIid; title: string; createdAt: string; draft: boolean; author: Person | null; assignees: Person[]; reviewers: Reviewer[]; labels: Label[]; openDiscussions: number; approvedBy: Person[]; mayRerequest: boolean; pipeline: Pipeline | null; page: WebPage | null; size: ChangeSize | null; readiness: Readiness; fromFork: boolean };
 export type Person = { username: string; name: string; picture: PersonPicture };
@@ -1488,8 +1524,11 @@ export type MarkdownPreviewReply = { kind: "read"; preview: Description } | { ki
 export type ImageSize = { kind: "width"; width: ImageLength } | { kind: "height"; height: ImageLength } | { kind: "both"; width: ImageLength; height: ImageLength }; export type ImageLength = { kind: "pixels"; value: number } | { kind: "percent"; value: number }; // #184: DescriptionInline image's `size`
 export type DiscussionDetails = "full" | "lazy" | "off"; // StoredSettings.discussionDetails (#163)
 export type ChangeSize = { additions: number; deletions: number; files: number };
-export type Readiness = { kind: "ready" } | { kind: "conflicts"; also: BlockedReason[] } | { kind: "needsRebase" } | { kind: "checking" } | { kind: "blocked"; reason: BlockedReason } | { kind: "mergesCleanly" };
-export type CheckedRow = { iid: MergeRequestIid; readiness: Readiness }; // sent only when yamt's own merge changes GitLab's answer
+export type Readiness = { kind: "ready" } | { kind: "conflicts"; also: BlockedReason[]; count: ConflictCount } | { kind: "needsRebase" } | { kind: "checking" } | { kind: "blocked"; reason: BlockedReason } | { kind: "mergesCleanly" };
+export type ConflictCount = { kind: "counted"; lines: LineCounts; paths: string[]; morePaths: number; notText: number } | { kind: "notCounted"; why: NotCountedReason }; // #208: counted as the merge window Resolve opens would show; paths ≤ 5, git's order
+export type LineCounts = { added: number; deleted: number; conflicting: number }; // merge-core's, summed over the conflicted files in Rust
+export type NotCountedReason = { kind: "checking" } | { kind: "gitTooOld" } | { kind: "noRemote" } | { kind: "remoteUnreachable" } | { kind: "commitsUnknown" } | { kind: "headMoved" } | { kind: "fetchFailed" } | { kind: "gitFailed" } | { kind: "tooSlow" }; // checking: GitLab's answer before the check reports
+export type CheckedRow = { iid: MergeRequestIid; readiness: Readiness }; // a row yamt's own merge changed, or a GitLab conflict the check could not count, with why
 export type ResolveReply = { kind: "started"; started: Started } | { kind: "windowFailed"; started: Started; message: string } | { kind: "refused"; refusal: Refusal } | { kind: "gitLabRefused"; refusal: ResolveRefusal }; // Started = { branch; target; conflicts }
 export type ContinueMergeReply = { kind: "opened"; branch: string; target: string } | { kind: "alreadyOpen" } | { kind: "ended" } | { kind: "windowFailed"; message: string };
 export type LocalMerge = { kind: "free" } | { kind: "merging"; iid: number; windowOpen: boolean };
@@ -1716,7 +1755,7 @@ PICTURE_SCHEME)` (`PICTURE_SCHEME` = `"yamt-picture"`, Rust's `merge_requests/pi
 the CSP also admits `http://yamt-picture.localhost`, the form `convertFileSrc` gives on Windows). `createFixtureMergeRequests(log, search)` (`ipc/fixtureMergeRequests.ts` over
 `ipc/fixtureMergeRequestData.ts`): `?mr=<script>` (`list`, `local`, `slow`, `many`, `empty`, `noGlab`, `loggedOut`, `timeout`,
 `refused`, `pageFails`) scripts GitLab's answers (`local`: `list`'s rows and end, then 1,000 ms later `LOCAL_CHECKED`:
-!640 and !635 `mergesCleanly`, !638 `conflicts`; each row's page `<ORIGIN>/-/merge_requests/<iid>`; `openPage` logs
+!640 and !635 `mergesCleanly`, !638 `conflicts` counted — 4 conflict lines in `src/board/card.ts` —; the readiness cycle's conflicts carry counts: !640 `notCounted` `checking`, !639 `headMoved`, !636 `counted` 12 added, 3 deleted, 8 conflicting, five paths, 2 more, 1 not text, a draft its cycle entry's count; each row's page `<ORIGIN>/-/merge_requests/<iid>`; `openPage` logs
 `mergeRequests.fixture_page`; `askGitLabAgain` logs `mergeRequests.fixture_ask_again` and answers at once; readiness by `index % 8`, size `null` when `index % 5 == 4` and +0 −0 on !635; `hasDescription` false on every 7th row from index 2 (`NO_DESCRIPTION_EVERY`, `NO_DESCRIPTION_AT`); every row an author, review
 states cycling requested, reviewed, approved, changes requested, `approvedBy` the first `index % 4` people, three
 reviewers on every 8th row from index 2; pictures only `data:` addresses (`fixtureUploadedPicture` stands in for the
@@ -2396,7 +2435,7 @@ listener `escapePressed` only closes an open filter menu, and every other Escape
 own; the filter bar holds, first, `MergeRequestSearch.vue` (the search
 field, below) then three `MergeRequestFilter.vue` checklists, with "Load fully" the review-mode button and, in review
 mode, its sort icon (below), and the Draft
-`ChoiceButtons`; the list scrolls inside, one `MergeRequestRow.vue` per shown row with its open-changes sentence. A
+`ChoiceButtons`; the list scrolls inside, one `MergeRequestRow.vue` per shown row (a row's replies are toasts, below). A
 row with a page opens it on a click anywhere but its controls (CI, people, labels, due date, the action and
 open-changes buttons), which stop the click; its
 title is a button (`openPageTitle`: "Open !N on GitLab: <title>") for the keyboard; a page-less row is plain. Both a
@@ -2429,9 +2468,15 @@ focused on mount. The box saves only
 on Enter, a day click or a footer button, never on blur, and closes on a save, Escape, a click or a scroll outside,
 focus back on the opener); the open discussions (`MergeRequestDiscussions.vue`, below); the approvals (`approversText` as the tooltip, one name per line); the CI box;
 `MergeRequestReadiness.vue` (the Lucide icon of `readinessIcon`, `circle-dashed-check` for `mergesCleanly`; tooltip and
-accessible name `readinessText`); the row's one action (`rowAction`: Resolve on a conflicts row, Continue on the merging row
-whatever its readiness, disabled while its window is open, a fork or another unfinished merge disabling Resolve) with
-its reply line (`rowReplyText` in `ui/mergeRequestRowReplyText.ts`, `role="status"`, the error colour only for refusals); the open-changes button.
+accessible name `readinessText`, one fact per line: a conflict's line 1 "Has conflicts", with ". Also blocked: …" when
+GitLab names more, then its count — "To resolve: N lines added, N removed, N conflict lines", "N conflicting files:",
+each path, "and N more" and "N files not counted: not text" (these two only above 0; singulars through `size.ts`
+`counted`), or "git names no conflicting file" when it names none — or one `NOT_COUNTED_TEXTS` line ("yamt is still
+merging it to count its lines" while `checking`, else "yamt could not count its lines: " and the reason); the line
+counts arrive summed from Rust; the window adds only `paths.length + morePaths` for the files' total (`readiness.ts`
+`countedLines`), plan §2 #208); the row's one action (`rowAction`: Resolve on a conflicts row, Continue on the merging row
+whatever its readiness, disabled while its window is open, a fork or another unfinished merge disabling Resolve; its
+reply a toast, below); the open-changes button (a refusal a toast too).
 `MergeRequestsView.vue` passes `localMerge`, each row's `actions` entry, due date and re-request asks, and re-reads
 the local merge on the window's `focus` (plan §2 #138, #143). Shown rows (`ui/mergeRequestsShown.ts` `shownOf`, spread
 into the slice: the remembered filters, `shownRows` = `datedFirst(searched(filtered(…)))` or, in review mode,
@@ -2444,6 +2489,17 @@ search or order) — stays shown when a filter or the search would drop it, and 
 before (`keptInPlace`, over the `shown` computed's previous value); the other rows fill the rest in the new order
 (request rule 9, plan §2 #189). A discussions box whose row can no longer render (`MergeRequestDiscussions.vue`
 `boxed` turns false) closes, so its hold ends.
+
+**Toasts** (plan §2 #207; request `docs/slices/request-mr-list-fixes.md` B): a Resolve/Continue reply (`rowReplyText`
+in `ui/mergeRequestRowReplyText.ts`) and a refused open (`openReplyText`) are toasts of the window, never lines under
+the row. `ui/mergeRequestToasts.ts` `createToasts(rows)` holds them (§5.1): `show({ iid, text, refused })` titles the
+toast from the loaded row with that iid (empty when it is no longer listed), drops that merge request's earlier toast
+and appends the new one (newest last), keeps the last `MOST_TOASTS` 4 and closes a success after `SUCCESS_SHOWN_MS`
+8 s; `dismiss(id)` closes one. The row actions reach it through their `replied(iid, reply)` dep (`mergeRequests.ts`
+`repliesOf`; `mergeRequestActions.ts` imports no words), `openChanges` (`ui/mergeRequestsPages.ts`) through
+`toasts.show`. `MergeRequestToasts.vue`, after the list in the View, is a `fixed` bottom-right `<ol>` over the list:
+per toast `!iid` (`mergeRequestReference`) and the truncated title, the window's dismiss × (`DISMISS_LABEL`), then the
+words; a refusal `role="alert"` with the error border and colour and no timer, a success `role="status"`.
 
 **People** (plan §2 #169, #170, RK64, RK65; request `docs/slices/request-mr-people.md`): on a row with `mayRerequest`
 `MergeRequestPeople.vue`'s box always shows both groups ("None" when one is empty; a row with nobody opens the box from
@@ -2695,7 +2751,7 @@ A row is shown when it passes the filters AND matches the search (core `searched
 contains the trimmed text in any case, or any number in the text equals its iid — a number is a run of ASCII digits
 with no letter or digit beside it, so `!630`, `#630`, `MR 630 fix` and a pasted `…/merge_requests/630` name 630,
 `v2`/`abc123` name nothing, `0042` names 42 —; blank text matches every row. The checklists' counts ignore the search;
-Clear filters keeps it. Escape in the field with text empties it (and calls `preventDefault`); in an empty field it
+Clear filters (the slice's one `clearAll`, `ui/mergeRequestsSearch.ts` `searchOf`) empties it with the filters, focus not moved, and shows while a filter is set or the search has text (`clearable`, plan §2 #207). Escape in the field with text empties it (and calls `preventDefault`); in an empty field it
 does nothing (Escape never leaves the page); the × (`Clear search`, shown only with text) empties it and keeps the focus in
 the field. The text is kept across Refresh, emptied by `show`, never stored.
 
@@ -2762,7 +2818,7 @@ The pure core is `frontend/src/mergeRequests/` (`index.ts` the only surface; fra
 "DD.MM.YYYY, HH:MM" local, `timeTitle` the list age's tooltip, `HH:MM` alone on now's local day), `calendar` (`monthGrid`, `addDays`, `addMonths`, `movedDay`, `monthCaption`, `dayName`),
 `people` (`peopleStack`, `initials`, `pictureHue`,
 `reviewDone`, `reviewStateText`, `authorText`, `approversText`), `labels` (`labelsShown`, `moreText`), `summary`, `search` (`searched`), `relativeTime` (`createdAgo`), `ciBox`, `stored`
-(`filtersFrom`/`storedFilters`, the remembered form, `not:` for an excluded value, `review` a fifth key only while on; RK55, RK62), `size` (`sizeParts`, `sizeTitle`), `readiness` (`readinessText`,
+(`filtersFrom`/`storedFilters`, the remembered form, `not:` for an excluded value, `review` a fifth key only while on; RK55, RK62), `size` (`sizeParts`, `sizeTitle`, `counted`), `readiness` (`readinessText`,
 `readinessIcon`, `rechecked`: a checked row's readiness put into the rows), `rowAction`, and the job log (`jobLog`:
 `jobLogView(raw)` → styled `LogLine`s by GitLab's job-page rules and the shown `text`, `hitPlaces`; `sgr`: `penAfter`,
 GitLab's SGR code table; `ansiColours`: `AnsiColour`, `basicColour` 256 → nearest of 16 on xterm's palette;

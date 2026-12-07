@@ -1,4 +1,5 @@
 just mutants HEAD (stryker, 3 files: readiness.ts, size.ts, fixtureMergeRequestData.ts): 257 killed, 199 survived, 4 no coverage; size.ts 100%
-readiness.ts:106-117 NOT_COUNTED_TEXTS strings — equivalent: static module mutants the vitest runner never re-evaluates (#732). Blanking tooSlow by hand failed its test.each case; reverted.
-fixtureMergeRequestData.ts:140-160 READINESS counts — equivalent: static table (#732); unchanged lines 142-143 survive too. Changing !639's count by hand failed the cycle test; reverted.
-fixtureMergeRequestData.ts:167-183 LOCAL_CHECKED !638 — equivalent: static table (#732). Changing conflicting 4→0 by hand failed the ?mr=local test; reverted.
+readiness.ts:106-117 NOT_COUNTED_TEXTS strings — gate-covered (#732): static module mutants the runner never re-evaluates; killed under web-test by readiness.test.ts's nine-reason test.each (blanking tooSlow by hand failed it).
+fixtureMergeRequestData.ts:140-160 READINESS counts — gate-covered (#732): static table; killed under web-test by fixtureMergeRequestData.test.ts's readiness cycle test (changing !639's count by hand failed it).
+fixtureMergeRequestData.ts:167-183 LOCAL_CHECKED !638 — gate-covered (#732): static table; killed under web-test by fixtureMergeRequests.test.ts's ?mr=local test (conflicting 4→0 by hand failed it).
+The other survivors are static-table mutants of the same #732 kind and mutants on lines this patch did not change (relabelled by the orchestrator, #2646).

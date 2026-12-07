@@ -1,13 +1,12 @@
 {
-  "MrConflictCountsCore": {
+  "MrListFixesDocs": {
     "owned": [
-      "crates/merge-core/src/lib.rs",
-      "crates/merge-core/src/text.rs",
-      "crates/merge-core/src/count.rs",
-      "crates/merge-core/tests/counts.rs",
-      "crates/merge-core/AGENTS.md",
-      "crates/session/src/decode.rs",
-      "crates/session/AGENTS.md"
+      "docs/architecture.md",
+      "docs/plan.md",
+      "CHANGELOG.md",
+      ".omp/skills/project-map/**",
+      ".omp/skills/ipc-contract/SKILL.md",
+      ".omp/skills/risk-register/**"
     ]
   }
 }

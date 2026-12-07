@@ -17,7 +17,7 @@ committed, beside its reviewers. **Final pass** once the docs keeper has named `
 then B–D.
 
 **Non-goals:** the owner's playground check (below, for the orchestrator to hand on); fixing anything (VF1); `just
-mutants` (VF7); parts A and B (their own verification).
+mutants` (VF7).
 
 ## Contract
 
@@ -33,7 +33,7 @@ paths one per line; "and N more"; "N file(s) not counted: not text"; "yamt is st
 **A. Gate (final pass only).** `just check` → pass, or the failing recipe and its first 30 lines.
 
 **B. WebKit fixture.** `just app-session start-fixture --name cc --diff --mr list --size 1600x1000`; open the
-merge-request page; `read` the conflict icon's label of !636 (nine lines: counts, "7 conflicting files:", five paths,
+merge-request page; `read` the conflict icon's label of !636 (ten lines: line 1, the counts, "7 conflicting files:", five paths,
 "and 2 more", "1 file not counted: not text") and !639 ("yamt could not count its lines: its branch changed since
 GitLab last looked"); hover !636's icon, `shot` the tooltip in dark and in light (no clipped line, no overflow past
 the window's edge); `stop --name cc`. Then `--mr local`: !640's label at once and after 1.5 s, !638's after (brief
@@ -52,6 +52,13 @@ the four snapshots byte-identical to before (RK52: counting reads only).
 toolbar counts the conflicts whose lines the hover summed (`ui/summaryLabel.ts`; "2 conflicts" if the check slice's
 measurement in `tests/glab/README.md` confirms the design's 4 conflict lines as two 1+1 blocks). Abort the merge from
 the merge window; `git -C <scratch>/cc status --porcelain` empty afterwards.
+
+**E. Parts A and B (WebKit fixture, final pass only).** Request `docs/slices/request-mr-list-fixes.md` parts A, B
+"Acceptance": `just app-session start-fixture --name ab --diff --mr list --open-mr --size 1280x800`; set the Ready
+filter and type a search text → Clear filters empties both (summary back to all rows); search text alone → the
+button shows and empties it. Resolve !624 (the fixture's refusal) → a bottom-right toast naming `!624`, error colour,
+nothing under the row; × closes it; Resolve !624 twice → one toast; Show Diff on three more rows plus a success
+(Resolve !640) → four toasts, the oldest dropped; the success toast gone after 8 s. Shots dark and light.
 
 ## Acceptance
 
