@@ -1,9 +1,5 @@
 {
-  "MrToastTiming": {
-    "owned": [
-      "frontend/src/ui/mergeRequestToasts.ts",
-      "frontend/src/ui/mergeRequestToasts.test.ts",
-      "frontend/src/ui/AGENTS.md"
-    ]
+  "MrToastTimingFinal": {
+    "owned": []
   }
 }

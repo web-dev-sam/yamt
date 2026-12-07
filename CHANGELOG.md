@@ -20,7 +20,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the search has text.
 - The messages of Resolve conflicts, Continue and a refused Show Diff no longer stay as a line under the merge
   request. They appear as toasts in the bottom-right corner, naming the merge request, with a × to close them. A
-  refusal stays until closed; any other message closes itself after 8 seconds. A newer message for the same merge
+  refusal closes itself after 5 seconds, any other message after 2 seconds. A newer message for the same merge
   request replaces its toast, and at most four are shown.
 
 ## [0.7.6] - 2026-12-03
