@@ -1,1 +1,22 @@
-{}
+{
+  "MrListFixesWeb": {
+    "owned": [
+      "frontend/src/ui/MergeRequestsView.vue",
+      "frontend/src/ui/MergeRequestRow.vue",
+      "frontend/src/ui/mergeRequests.ts",
+      "frontend/src/ui/mergeRequests.test.ts",
+      "frontend/src/ui/mergeRequestActions.ts",
+      "frontend/src/ui/mergeRequestActions.test.ts",
+      "frontend/src/ui/mergeRequestsPages.ts",
+      "frontend/src/ui/mergeRequestsText.ts",
+      "frontend/src/ui/mergeRequestsText.test.ts",
+      "frontend/src/ui/mergeRequestRowReplyText.ts",
+      "frontend/src/ui/mergeRequestRowReplyText.test.ts",
+      "frontend/src/ui/MergeRequestsPage.test.ts",
+      "frontend/src/ui/mergeRequestToasts.ts",
+      "frontend/src/ui/mergeRequestToasts.test.ts",
+      "frontend/src/ui/MergeRequestToasts.vue",
+      "frontend/src/ui/AGENTS.md"
+    ]
+  }
+}
