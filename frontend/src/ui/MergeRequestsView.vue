@@ -6,7 +6,7 @@ import MessagesSquare from "~icons/lucide/messages-square";
 import RefreshCw from "~icons/lucide/refresh-cw";
 import X from "~icons/lucide/x";
 
-import { filterLabel, isFiltered, type ListFilter, type ReviewFor } from "../mergeRequests";
+import { filterLabel, type ListFilter, type ReviewFor } from "../mergeRequests";
 import { RETRY } from "./aiText";
 import ChoiceButtons from "./ChoiceButtons.vue";
 import { returnFocus } from "./focusReturn";
@@ -32,6 +32,7 @@ import {
   PERSON_VIEW_TIP,
   REFRESH,
 } from "./mergeRequestsText";
+import MergeRequestToasts from "./MergeRequestToasts.vue";
 import { DISMISS_LABEL } from "./searchText";
 import { BACK } from "./serverText";
 import { vTooltip } from "./tooltip";
@@ -70,6 +71,8 @@ const {
   reviewSort,
   description,
   personView,
+  clearable,
+  toasts,
 } = requests;
 const back = useTemplateRef<HTMLButtonElement>("back");
 const list = useTemplateRef<HTMLUListElement>("list");
@@ -93,7 +96,6 @@ const waiting = computed(() => loading.value && rows.value.length === 0);
 const empty = computed(
   () => listing.value.kind === "done" && failure.value === null && rows.value.length === 0,
 );
-const filtered = computed(() => isFiltered(filters.value));
 const nowMs = computed(() => now.value.getTime());
 const viewShown = computed(() => personView.value !== null);
 
@@ -240,7 +242,7 @@ function listShownAgain(shown: boolean): void {
         </button>
       </span>
       <button
-        v-if="filtered"
+        v-if="clearable"
         type="button"
         class="rounded px-2 py-1 text-primary hover:bg-hover"
         @click="requests.clearAll"
@@ -325,5 +327,6 @@ function listShownAgain(shown: boolean): void {
       :shown="description"
       :asking="asking"
     />
+    <MergeRequestToasts :toasts="toasts" @dismiss="requests.dismissToast" />
   </section>
 </template>

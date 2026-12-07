@@ -170,3 +170,29 @@ test("escape_with_a_question_open_is_the_questions", async () => {
     "label",
   ]);
 });
+
+test("a refused Resolve is a toast naming its merge request, not a line under the row", async () => {
+  const refusing = iid(624);
+  slice.show();
+  await vi.advanceTimersByTimeAsync(0);
+  const resolving = slice.resolve(refusing);
+  await vi.runAllTimersAsync();
+  await resolving;
+  const [toast] = slice.toasts.value;
+  if (toast === undefined) {
+    throw new Error("the fixture refuses Resolve on !624");
+  }
+  expect(toast.refused).toBe(true);
+
+  const html = await renderToString(
+    createSSRApp({ render: () => h(MergeRequestsView, { asking: false }) }),
+  );
+  const text = toast.text.replaceAll("'", "&#39;");
+  const toasts = html.slice(html.lastIndexOf("<ol"));
+  expect(html.split(text)).toHaveLength(2);
+  expect(toasts).toContain('role="alert"');
+  expect(toasts).toContain("!624");
+  expect(toasts).toContain(toast.title);
+  expect(toasts).toContain(text);
+  expect(toasts).toContain("text-problem-error");
+});

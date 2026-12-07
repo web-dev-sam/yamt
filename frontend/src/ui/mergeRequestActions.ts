@@ -14,9 +14,7 @@ export type RowReply =
   | { readonly kind: "resolve"; readonly reply: ResolveReply }
   | { readonly kind: "continue"; readonly reply: ContinueMergeReply };
 
-export type RowActing =
-  | { readonly kind: "running" }
-  | { readonly kind: "replied"; readonly reply: RowReply };
+export type RowActing = { readonly kind: "running" };
 
 export type RowActions = {
   readonly actions: Readonly<ShallowRef<ReadonlyMap<MergeRequestIid, RowActing>>>;
@@ -29,6 +27,7 @@ export type RowActions = {
 type Deps = {
   readonly source: MergeRequestSource;
   readonly report: (problem: Problem) => void;
+  readonly replied: (iid: MergeRequestIid, reply: RowReply) => void;
 };
 
 type State = Deps & {
@@ -111,12 +110,12 @@ async function act(state: State, kind: RowReply["kind"], iid: MergeRequestIid): 
     return;
   }
   const outcome = await attempt(() => asked(state.source, kind, iid));
+  setRow(state.actions, iid, null);
   if (!outcome.ok) {
-    setRow(state.actions, iid, null);
     state.report({ action: "mergeRequests", step: kind, cause: outcome.cause });
     return;
   }
-  setRow(state.actions, iid, { kind: "replied", reply: outcome.value });
+  state.replied(iid, outcome.value);
   await checkLocalMerge(state);
 }
 

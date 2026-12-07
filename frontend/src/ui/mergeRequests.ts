@@ -8,9 +8,9 @@ import type {
   MergeRequestRow,
   MergeRequestSource,
 } from "../ipc";
-import type { CalendarDay } from "../mergeRequests";
+import { isFiltered, type CalendarDay } from "../mergeRequests";
 import { RECHECK_PAUSE_MS } from "./glab";
-import { createRowActions, type RowActions } from "./mergeRequestActions";
+import type { RowActions } from "./mergeRequestActions";
 import { createDescriptions, type Descriptions } from "./mergeRequestDescriptions";
 import {
   createDiscussions,
@@ -30,11 +30,12 @@ import {
 import { createPersonView, type PersonView } from "./mergeRequestPersonView";
 import { createRerequests, type Rerequests } from "./mergeRequestRerequests";
 import { loadList, type ListLoad, type ListState } from "./mergeRequestsList";
-import { pagesOf, type Opening, type Pages } from "./mergeRequestsPages";
+import { pagesOf, pageState, type Opening, type PageState, type Pages } from "./mergeRequestsPages";
 import { createRefreshes, type Refreshes } from "./mergeRequestsRefresh";
 import { shownOf, type Shown } from "./mergeRequestsShown";
 import { listFailureText } from "./mergeRequestsText";
 import { createThreads, type Threads } from "./mergeRequestThread";
+import type { Toast } from "./mergeRequestToasts";
 import { attempt, type Problem } from "./problem";
 import type { Screen } from "./screen";
 
@@ -71,12 +72,15 @@ export type MergeRequests = RowActions &
     readonly listedAt: Readonly<ShallowRef<number | null>>;
     readonly failure: ComputedRef<string | null>;
     readonly search: Readonly<ShallowRef<string>>;
+    readonly clearable: ComputedRef<boolean>;
+    readonly toasts: Readonly<ShallowRef<readonly Toast[]>>;
     readonly dueDates: ComputedRef<ReadonlyMap<MergeRequestIid, CalendarDay>>;
     readonly openings: Readonly<ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>>;
     findProject(): Promise<void>;
     show(): void;
     close(): void;
     setSearch(text: string): void;
+    dismissToast(id: number): void;
     setDueDate(iid: MergeRequestIid, day: CalendarDay | null): void;
   };
 
@@ -89,14 +93,12 @@ type Deps = {
 };
 
 type State = Deps &
-  ListState & {
+  ListState &
+  PageState & {
     readonly project: ShallowRef<GitLabProject>;
     readonly repository: ComputedRef<string | null>;
-    readonly openings: ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>;
     readonly search: ShallowRef<string>;
-    readonly pageProblem: ShallowRef<string | null>;
     readonly dueDates: DueDates;
-    readonly rowActions: RowActions;
     readonly discussionQueue: DiscussionQueue;
     readonly linkQueue: LinkQueue;
     readonly threads: Threads;
@@ -183,10 +185,8 @@ function createState(deps: Deps): State {
     search: shallowRef(""),
     listing: shallowRef<ListLoad>({ kind: "notLoaded" }),
     listedAt: shallowRef<number | null>(null),
-    openings: shallowRef<ReadonlyMap<MergeRequestIid, Opening>>(new Map()),
-    pageProblem: shallowRef<string | null>(null),
+    ...pageState(deps, () => rows.value),
     dueDates: createDueDates(repository, deps.storage),
-    rowActions: createRowActions(deps),
     ...discussingOf(
       deps,
       () => rows.value,
@@ -217,6 +217,22 @@ function dueDatesOf({ dueDates }: State): Pick<MergeRequests, "dueDates" | "setD
   };
 }
 
+type SearchPart = Pick<MergeRequests, "search" | "setSearch" | "clearAll" | "clearable">;
+
+function searchOf({ search }: State, shown: Shown): SearchPart {
+  return {
+    search,
+    setSearch: (text) => {
+      search.value = text;
+    },
+    clearAll: () => {
+      shown.clearAll();
+      search.value = "";
+    },
+    clearable: computed(() => isFiltered(shown.filters.value) || search.value !== ""),
+  };
+}
+
 function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" | "close"> {
   return {
     show: () => {
@@ -242,7 +258,7 @@ function personViewOf(state: State, shown: Shown): PersonView {
 
 export function createMergeRequests(deps: Deps): MergeRequests {
   const state = createState(deps);
-  const { me, rows, search } = state;
+  const { me, rows } = state;
   const people = peopleOf(state);
   const shown = shownOf({ ...state, openPeopleBoxes: people.openPeopleBoxes }, state.storage);
   const view = personViewOf(state, shown);
@@ -257,14 +273,13 @@ export function createMergeRequests(deps: Deps): MergeRequests {
     ),
     ...shown,
     ...view,
-    search,
-    setSearch: (text) => {
-      search.value = text;
-    },
+    ...searchOf(state, shown),
     ...dueDatesOf(state),
     openings: state.openings,
     findProject: () => findProject(state),
     ...pagesOf(state),
+    toasts: state.toasts.toasts,
+    dismissToast: state.toasts.dismiss,
     ...screensOf(state, view),
     ...createRefreshes(state),
     ...state.rowActions,

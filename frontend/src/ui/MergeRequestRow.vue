@@ -28,7 +28,6 @@ import MergeRequestLinks from "./MergeRequestLinks.vue";
 import MergeRequestPeople from "./MergeRequestPeople.vue";
 import MergeRequestPicture from "./MergeRequestPicture.vue";
 import MergeRequestReadiness from "./MergeRequestReadiness.vue";
-import { rowReplyText } from "./mergeRequestRowReplyText";
 import type { Opening, RerequestAsk } from "./mergeRequests";
 import { useMergeRequests } from "./mergeRequestsStore";
 import {
@@ -36,7 +35,6 @@ import {
   mergeRequestReference,
   openChangesTitle,
   openPageTitle,
-  openReplyText,
   type PageKind,
 } from "./mergeRequestsText";
 import { vTooltip } from "./tooltip";
@@ -75,9 +73,6 @@ const approvals = computed(() => ({
 const openTitle = computed(() => openChangesTitle());
 const pageTitle = computed(() => openPageTitle(props.row.iid, props.row.title));
 const fetching = computed(() => props.opening?.kind === "fetching");
-const refusal = computed(() =>
-  props.opening?.kind === "refused" ? openReplyText(props.opening.reply, props.row.iid) : null,
-);
 const size = computed(() =>
   props.row.size === null
     ? null
@@ -90,9 +85,6 @@ const actionHover = computed(() =>
   action.value.kind !== "none" && action.value.state.kind === "disabled"
     ? action.value.state.hover
     : null,
-);
-const reply = computed(() =>
-  props.acting?.kind === "replied" ? rowReplyText(props.acting.reply, props.row.iid) : null,
 );
 const describing = computed(() => description.value?.row.iid === props.row.iid);
 
@@ -253,11 +245,5 @@ function act(): void {
         </button>
       </span>
     </div>
-    <p v-if="refusal !== null" role="status" class="text-problem-error">
-      {{ refusal }}
-    </p>
-    <p v-if="reply !== null" role="status" :class="{ 'text-problem-error': reply.refused }">
-      {{ reply.text }}
-    </p>
   </li>
 </template>

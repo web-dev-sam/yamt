@@ -36,6 +36,7 @@ import {
 import { RECHECK_PAUSE_MS } from "./glab";
 import type { RowActing } from "./mergeRequestActions";
 import { SEARCH_PAUSE_MS } from "./mergeRequestPeople";
+import { rowReplyText } from "./mergeRequestRowReplyText";
 import {
   createMergeRequests,
   type ListLoad,
@@ -44,7 +45,8 @@ import {
 } from "./mergeRequests";
 import type { ReviewSort } from "./mergeRequestsShown";
 import { registerMergeRequests, useMergeRequests, windowMergeRequests } from "./mergeRequestsStore";
-import type { PageKind } from "./mergeRequestsText";
+import { openReplyText, type PageKind } from "./mergeRequestsText";
+import type { Toast } from "./mergeRequestToasts";
 import type { MergeRequestStep, Problem } from "./problem";
 import type { Screen } from "./screen";
 
@@ -943,8 +945,17 @@ test("a reviewer choice counts reviewers, not assignees", async () => {
   expect(none?.count).toBe(ROWS.filter((row) => row.reviewers.length === 0).length);
 });
 
-test("opening shows fetching, then nothing once opened or the refusal (catches the row staying busy)", async () => {
+function titleOf(value: number): string {
+  return ROWS.find((row) => row.iid === value)?.title ?? "";
+}
+
+function shownToasts(live: Rig): Omit<Toast, "id">[] {
+  return live.slice.toasts.value.map(({ id: _id, ...toast }) => toast);
+}
+
+test("opening shows fetching, then nothing in the row; a refusal is a toast (catches the row staying busy)", async () => {
   const live = rig();
+  await loaded(live);
   const [first, second] = [iid(640), iid(639)];
 
   const opening = live.slice.openChanges(first);
@@ -957,17 +968,22 @@ test("opening shows fetching, then nothing once opened or the refusal (catches t
   live.opens[0]?.answer({ ok: true, value: { kind: "opened" } });
   live.opens[1]?.answer({ ok: true, value: { kind: "alreadyOpen" } });
   await Promise.all([opening, refusing]);
-  expect(live.slice.openings.value.has(first)).toBe(false);
-  expect(live.slice.openings.value.get(second)).toEqual({
-    kind: "refused",
-    reply: { kind: "alreadyOpen" },
-  });
+  expect(live.slice.openings.value.size).toBe(0);
+  expect(shownToasts(live)).toEqual([
+    {
+      iid: second,
+      title: titleOf(639),
+      text: openReplyText({ kind: "alreadyOpen" }, second),
+      refused: true,
+    },
+  ]);
 
   const again = live.slice.openChanges(second);
   expect(live.slice.openings.value.get(second)).toEqual({ kind: "fetching" });
   live.opens[2]?.answer({ ok: true, value: { kind: "opened" } });
   await again;
   expect(live.slice.openings.value.has(second)).toBe(false);
+  expect(shownToasts(live)).toHaveLength(1);
 });
 
 test("a failed open call is reported and clears the row's state", async () => {
@@ -978,6 +994,7 @@ test("a failed open call is reported and clears the row's state", async () => {
   await opening;
   expect(live.problems).toEqual([{ action: "mergeRequests", step: "open", cause: STOPPED }]);
   expect(live.slice.openings.value.has(asked)).toBe(false);
+  expect(live.slice.toasts.value).toEqual([]);
 });
 
 test.each<[PageKind, string, PageOpened, string | null]>([
@@ -1111,8 +1128,9 @@ function askedAt<T>(asked: readonly Asked<T>[], index: number): Asked<T> {
   return found;
 }
 
-test("a resolve runs, then holds its reply, and the local merge is read after the reply (catches a stale Resolve after a start)", async () => {
+test("a resolve runs, then frees the row with its reply as a toast, and the local merge is read after the reply (catches a stale Resolve after a start)", async () => {
   const live = rig();
+  await loaded(live);
   live.localMerges.push(MERGING_640);
   const asked = iid(640);
   const resolving = live.slice.resolve(asked);
@@ -1122,13 +1140,19 @@ test("a resolve runs, then holds its reply, and the local merge is read after th
 
   askedAt(live.resolves, 0).answer({ ok: true, value: STARTED_640 });
   await resolving;
-  const replied: RowActing = { kind: "replied", reply: { kind: "resolve", reply: STARTED_640 } };
-  expect(live.slice.actions.value.get(asked)).toEqual(replied);
+  expect(live.slice.actions.value.has(asked)).toBe(false);
+  expect(shownToasts(live)).toEqual([
+    {
+      iid: asked,
+      title: titleOf(640),
+      ...rowReplyText({ kind: "resolve", reply: STARTED_640 }, asked),
+    },
+  ]);
   expect(live.slice.localMerge.value).toEqual(MERGING_640);
   expect(live.resolves.map((each) => each.iid)).toEqual([asked]);
 });
 
-test("a continue runs, then holds its reply, and the local merge is read after the reply", async () => {
+test("a continue runs, then frees the row with its reply as a toast, and the local merge is read after the reply", async () => {
   const live = rig();
   const open: LocalMerge = { ...MERGING_640, windowOpen: true };
   live.localMerges.push(open);
@@ -1143,10 +1167,10 @@ test("a continue runs, then holds its reply, and the local merge is read after t
   };
   askedAt(live.continues, 0).answer({ ok: true, value: opened });
   await continuing;
-  expect(live.slice.actions.value.get(asked)).toEqual({
-    kind: "replied",
-    reply: { kind: "continue", reply: opened },
-  });
+  expect(live.slice.actions.value.has(asked)).toBe(false);
+  expect(shownToasts(live)).toEqual([
+    { iid: asked, title: "", ...rowReplyText({ kind: "continue", reply: opened }, asked) },
+  ]);
   expect(live.slice.localMerge.value).toEqual(open);
   expect(live.continues.map((each) => each.iid)).toEqual([asked]);
 });
@@ -1162,21 +1186,19 @@ test("a second click while the row runs sends nothing; another row runs beside i
   expect(live.continues).toEqual([]);
 
   askedAt(live.resolves, 0).answer({ ok: true, value: STARTED_640 });
-  askedAt(live.resolves, 1).answer({
-    ok: true,
-    value: { kind: "refused", refusal: { kind: "alreadyMerging", iid: 640 } },
-  });
+  const refused: ResolveReply = {
+    kind: "refused",
+    refusal: { kind: "alreadyMerging", iid: 640 },
+  };
+  askedAt(live.resolves, 1).answer({ ok: true, value: refused });
   await Promise.all([resolving, other]);
-  expect(live.slice.actions.value.get(second)).toEqual({
-    kind: "replied",
-    reply: {
-      kind: "resolve",
-      reply: { kind: "refused", refusal: { kind: "alreadyMerging", iid: 640 } },
-    },
-  });
+  expect(live.slice.toasts.value.map((toast) => [toast.iid, toast.refused])).toEqual([
+    [first, false],
+    [second, true],
+  ]);
 });
 
-test("the next click replaces the row's reply with running", async () => {
+test("the next click runs the row again and its reply replaces the row's toast", async () => {
   const live = rig();
   const asked = iid(640);
   const resolving = live.slice.resolve(asked);
@@ -1186,10 +1208,13 @@ test("the next click replaces the row's reply with running", async () => {
   expect(live.slice.actions.value.get(asked)).toEqual({ kind: "running" });
   askedAt(live.continues, 0).answer({ ok: true, value: { kind: "ended" } });
   await continuing;
-  expect(live.slice.actions.value.get(asked)).toEqual({
-    kind: "replied",
-    reply: { kind: "continue", reply: { kind: "ended" } },
-  });
+  expect(shownToasts(live)).toEqual([
+    {
+      iid: asked,
+      title: "",
+      ...rowReplyText({ kind: "continue", reply: { kind: "ended" } }, asked),
+    },
+  ]);
 });
 
 test.each(["resolve", "continue"] as const)(
@@ -1207,6 +1232,7 @@ test.each(["resolve", "continue"] as const)(
     await acting;
     expect(live.problems).toEqual([{ action: "mergeRequests", step, cause: STOPPED }]);
     expect(live.slice.actions.value.has(asked)).toBe(false);
+    expect(live.slice.toasts.value).toEqual([]);
     expect(live.slice.localMerge.value).toEqual(FREE);
   },
 );
@@ -1571,11 +1597,13 @@ test("the search narrows the shown rows and the summary, never the checklist cou
   expect(live.slice.shownRows.value).toHaveLength(40);
 });
 
-test("a row is shown only when it passes the filters and matches the search; Clear filters keeps the search (catches search OR filters)", async () => {
+test("a row is shown only when it passes the filters and matches the search; Clear filters empties both (catches search OR filters, a kept search)", async () => {
   const live = rig();
   await live.slice.findProject();
   await loaded(live);
+  expect(live.slice.clearable.value).toBe(false);
   live.slice.click("label", { kind: "label", title: "frontend" }, false);
+  expect(live.slice.clearable.value).toBe(true);
   const frontend = iids(live.slice.shownRows.value);
   const outside = ROWS.find((row) => !frontend.includes(row.iid));
   const inside = frontend[0];
@@ -1587,9 +1615,20 @@ test("a row is shown only when it passes the filters and matches the search; Cle
   expect(iids(live.slice.shownRows.value)).toEqual([inside]);
 
   live.slice.clearAll();
-  expect(live.slice.search.value).toBe(`!${inside} !${outside.iid}`);
-  const both = ROWS.filter((row) => row.iid === inside || row.iid === outside.iid);
-  expect(iids(live.slice.shownRows.value)).toEqual(iids(both));
+  expect(live.slice.search.value).toBe("");
+  expect(live.slice.filters.value.label).toEqual([]);
+  expect(live.slice.shownRows.value).toHaveLength(ROWS.length);
+  expect(live.slice.clearable.value).toBe(false);
+});
+
+test("a search text alone offers Clear filters, which empties it (catches the button reading the filters only)", async () => {
+  const live = rig();
+  await loaded(live);
+  live.slice.setSearch("640");
+  expect(live.slice.clearable.value).toBe(true);
+  live.slice.clearAll();
+  expect([live.slice.search.value, live.slice.clearable.value]).toEqual(["", false]);
+  expect(live.slice.shownRows.value).toHaveLength(ROWS.length);
 });
 
 test("searched rows keep dated rows first (catches the search dropping the due-date order)", async () => {

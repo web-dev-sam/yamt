@@ -1,0 +1,5 @@
+just mutants HEAD: 269 killed, 5 survived, 2 no-cov (97.46%); Toasts.ts 40/2, mergeRequests.ts 112/2, Pages.ts 41/0, Actions.ts 76/1/2nc
+frontend/src/ui/mergeRequestToasts.ts:34 timers.delete(id) removed — equivalent: only an entry for a timer that already fired or was cleared would stay in the private map; clearTimeout on it does nothing, so no behaviour can be observed.
+frontend/src/ui/mergeRequestToasts.ts:44 shownCount += 1 → -= 1 — equivalent: ids count down instead of up but stay unique; nothing orders by id.
+frontend/src/ui/mergeRequests.ts:146 (stale check) and :202 (viewReplaced?.()) — on unchanged lines, not mine.
+frontend/src/ui/mergeRequestActions.ts:52 (exhaustive default, no coverage) and :91 (useAskedRow watch) — on unchanged lines, not mine.

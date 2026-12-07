@@ -1,0 +1,862 @@
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 6245d7a..b4bfb8a 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -58,7 +58,7 @@ Themes (plan §2 #102): `useThemeAttribute` (`settingsStore.ts`, every root) is
+ 
+ Search (plan §2 #127): one `searching.ts` `createSearching` per window store (`store.ts` `search` + `liveResults` from `mergeSearch.ts`, `rangeStore.ts` `search` from `rangeSearch.ts`), the only writer of the query, case, filters and closed groups; the runner in `searchRun.ts` writes only `results` and `running` (full runs by generation, each with its own `Working` matcher, ranks and results, 8 ms slices, one-file re-runs by `changed` after `SEARCH_PAUSE_MS`, stale replies dropped per path; `onFullRun` lets `searching.ts` open every group and count `fullRuns`, one per new search). The merge source's `loadFile` replies go through `landed` with the stop they were sent in (`currentStop`). Matching and rows are `search/`'s only. `SideColumn.vue` holds the left column's width and handle (`usePanelWidth`, "File list width"), its visibility and the islands' overlap between the shown panel and list, with `SearchPanel.vue` (box, Match Case, pane toggles from `searchIcons.ts`, summary words in `searchText.ts`, `SearchResults.vue`'s virtual list, `overflow-x-hidden`: WebKitGTK's overlay scrollbar would take the clicks on the last row, #1719; its keys in `searchListKeys.ts` `stepSearchList`) above `FileList.vue`; both roots call `search.toggleKey` after `fileListKey` (`windowKey`, the one guard). `SearchResults.vue` alone owns the list's scroll position and its active row: each new search (`fullRuns`) scrolls to the top and clears the active row, so Down from the box starts at the first row; rows that shrink below the scroll position clamp it to the end; `keepInView` follows the keys. Hiding the panel while the keyboard is in it or on `<body>`: with a file on screen (both roots pass `SearchPanel` the shown path only while `screen.kind === 'files'`), the pane focused at show — CodeMirror's content element, `role=textbox aria-multiline` — when still connected and the same path is shown, else `focusShownFile`; with no file on screen (Settings, a server log), the element focused at show when still connected, never a go-to. A row asks `goTo` and opens its file; the shown view takes it through `took`. `opening.ts` holds the merge store's file opening (`open`, `pick`, `thenMoveOn`).
+ 
+-Merge requests (plan §2 #128–#135): one `mergeRequests.ts` slice per window, created by `compareStore.ts` / `rangeStore.ts` through `mergeRequestsStore.ts` `windowMergeRequests` and read by every page file through `useMergeRequests()`, never through a root (fence PM10 in `scripts/windowFence.ts`: `MergeRequest*`, `mergeRequest*`, `CiStatus*` under `ui/` import no window root and no `lsp/`). `MergeRequestsButton.vue` (Lucide `git-pull-request`, only while `project.kind === "found"`) sits directly before the gear in every header that shows one: `CompareView`, `RangeView` and the range window's empty-range header, which stays mounted (`v-show`) so the keyboard can return to it. The page `MergeRequestsView.vue` is a screen like Settings (`screen.kind === "mergeRequests"`, mounted by each root with `asking`): Back (focused at mount; a click, or Enter/Space on it) closes it, never Escape (request `docs/slices/request-mr-review-fixes.md` C1, C2: `escapePressed` only closes an open filter menu), and `focusReturn.ts` `returnFocus` — the one rule of every full-window page, `SettingsView.vue`'s too — returns the keyboard to the element focused before once it renders, if still connected and visible. A load streams its pages while no row is shown (the first load, Retry after a failed first load, Refresh of an empty list) and the page shows "Loading merge requests…" while it runs; a load over shown rows swaps them in at its end. Which list end is a failure is `mergeRequestsText.ts` `listFailureText` alone: the slice's `failure` (the sentence with Retry) and its row swap both read it. What the page shows from the loaded rows is `mergeRequestsShown.ts` `shownOf`: the remembered filters, `shownRows` (`datedFirst(searched(filtered(…)))`, or the review order while `filters.review` is set; one computed gives it and `reviewSort`), the checklists' `choices` (over every loaded row, never searched; `choices.review` is the picker's, `reviewChoices`), the summary, `viewer` (`viewerOf`) and `reviewSort` (null without review mode). Its filter row starts with `MergeRequestSearch.vue` (request #2150: the title or any `!number` named in the text, `mergeRequests/` `searched`; the slice's `search`, written by `setSearch` and emptied by `show`, kept through Refresh, never stored, not cleared by "Clear filters"; × and Escape with text empty it and keep the focus; the field prevents only the Escape it used), then three `MergeRequestFilter.vue` checklists (a Lucide icon before each name: `user-round` for Assignee and Reviewer, `tag` for Label; presentational: the View holds their one menu; `menuitemcheckbox` items keep it open; the menu is a `MergeRequestMenu.vue`, below; × clears), review mode's button and sort icon (below), and the Draft `ChoiceButtons` at the row's right end; the list scrolls inside. `MergeRequestRow.vue` shows one row and, only when opening its changes was refused, the reason (`openReplyText`); a successful open shows nothing in the row. A row is two lines, like GitLab's list (owner 2026-10-31): the title alone, truncated, then at the same left edge in every row `!iid · created … · +X −Y · N files` in `text-xs`, truncated too (no size: it ends after the age, no dangling `·`); the iid, the age and the `·` are muted, `+X` `text-success-signal` and `−Y` `text-problem-error` (the range window's line-count pair, `RangeCounts.vue`), `N files` `text-fg` (owner 2026-10-31); the separators are plain text between the spans, so the line copies as it reads. The fixed-width icon columns sit right of both lines, centred against them, so they line up across rows. A row with a page shows the hand everywhere and `bg-row-hover` under the pointer, except over its controls (each marked `data-row-control`: the people stack, the "+N" labels chip, the due date, the CI box, the action, open changes): there only the enabled button under the pointer shows the hand and `bg-hover`, and a disabled one the arrow and no highlight, so a row click and a button click look different (owner 2026-10-31). `CiStatusBox.vue` opens its failed-jobs box through `useHoverBox` on pointer or focus, `position: fixed` but not teleported (Tab reaches the jobs), held while the pointer or focus is inside icon or box, closed by leaving both, by Escape (back to the icon) or by any scroll outside it; a scroll that closes the box with the keyboard on a job lets the focus go with it, so the next hover opens and leaving closes. Words come only from `mergeRequestsText.ts` (sentences, labels, titles, the counts through `serverText.ts` `counted`) and `mergeRequests/` (filter names, choices, summary, `ciStatusText` for the icon's name and the box), except the buttons shared with other pages: Back (`serverText.ts` `BACK`), Retry (`aiText.ts` `RETRY`), Dismiss (`searchText.ts` `DISMISS_LABEL`).
++Merge requests (plan §2 #128–#135): one `mergeRequests.ts` slice per window, created by `compareStore.ts` / `rangeStore.ts` through `mergeRequestsStore.ts` `windowMergeRequests` and read by every page file through `useMergeRequests()`, never through a root (fence PM10 in `scripts/windowFence.ts`: `MergeRequest*`, `mergeRequest*`, `CiStatus*` under `ui/` import no window root and no `lsp/`). `MergeRequestsButton.vue` (Lucide `git-pull-request`, only while `project.kind === "found"`) sits directly before the gear in every header that shows one: `CompareView`, `RangeView` and the range window's empty-range header, which stays mounted (`v-show`) so the keyboard can return to it. The page `MergeRequestsView.vue` is a screen like Settings (`screen.kind === "mergeRequests"`, mounted by each root with `asking`): Back (focused at mount; a click, or Enter/Space on it) closes it, never Escape (request `docs/slices/request-mr-review-fixes.md` C1, C2: `escapePressed` only closes an open filter menu), and `focusReturn.ts` `returnFocus` — the one rule of every full-window page, `SettingsView.vue`'s too — returns the keyboard to the element focused before once it renders, if still connected and visible. A load streams its pages while no row is shown (the first load, Retry after a failed first load, Refresh of an empty list) and the page shows "Loading merge requests…" while it runs; a load over shown rows swaps them in at its end. Which list end is a failure is `mergeRequestsText.ts` `listFailureText` alone: the slice's `failure` (the sentence with Retry) and its row swap both read it. What the page shows from the loaded rows is `mergeRequestsShown.ts` `shownOf`: the remembered filters, `shownRows` (`datedFirst(searched(filtered(…)))`, or the review order while `filters.review` is set; one computed gives it and `reviewSort`), the checklists' `choices` (over every loaded row, never searched; `choices.review` is the picker's, `reviewChoices`), the summary, `viewer` (`viewerOf`) and `reviewSort` (null without review mode). Its filter row starts with `MergeRequestSearch.vue` (request #2150: the title or any `!number` named in the text, `mergeRequests/` `searched`; the slice's `search`, written by `setSearch` and emptied by `show`, kept through Refresh, never stored; × and Escape with text empty it and keep the focus; the field prevents only the Escape it used), then three `MergeRequestFilter.vue` checklists (a Lucide icon before each name: `user-round` for Assignee and Reviewer, `tag` for Label; presentational: the View holds their one menu; `menuitemcheckbox` items keep it open; the menu is a `MergeRequestMenu.vue`, below; × clears), review mode's button and sort icon (below), and the Draft `ChoiceButtons` at the row's right end; the list scrolls inside. "Clear filters" (request `docs/slices/request-mr-list-fixes.md` A, plan §2 #207) is the slice's `clearAll`: the remembered filters' `clearAll` and the search emptied, focus not moved; the button shows while the slice's `clearable` holds (a filter set or search text). `MergeRequestRow.vue` shows one row and draws no message under it: a refused open of its changes is a toast (`openReplyText`, below); a successful open shows nothing. A row is two lines, like GitLab's list (owner 2026-10-31): the title alone, truncated, then at the same left edge in every row `!iid · created … · +X −Y · N files` in `text-xs`, truncated too (no size: it ends after the age, no dangling `·`); the iid, the age and the `·` are muted, `+X` `text-success-signal` and `−Y` `text-problem-error` (the range window's line-count pair, `RangeCounts.vue`), `N files` `text-fg` (owner 2026-10-31); the separators are plain text between the spans, so the line copies as it reads. The fixed-width icon columns sit right of both lines, centred against them, so they line up across rows. A row with a page shows the hand everywhere and `bg-row-hover` under the pointer, except over its controls (each marked `data-row-control`: the people stack, the "+N" labels chip, the due date, the CI box, the action, open changes): there only the enabled button under the pointer shows the hand and `bg-hover`, and a disabled one the arrow and no highlight, so a row click and a button click look different (owner 2026-10-31). `CiStatusBox.vue` opens its failed-jobs box through `useHoverBox` on pointer or focus, `position: fixed` but not teleported (Tab reaches the jobs), held while the pointer or focus is inside icon or box, closed by leaving both, by Escape (back to the icon) or by any scroll outside it; a scroll that closes the box with the keyboard on a job lets the focus go with it, so the next hover opens and leaving closes. Words come only from `mergeRequestsText.ts` (sentences, labels, titles, the counts through `serverText.ts` `counted`) and `mergeRequests/` (filter names, choices, summary, `ciStatusText` for the icon's name and the box), except the buttons shared with other pages: Back (`serverText.ts` `BACK`), Retry (`aiText.ts` `RETRY`), Dismiss (`searchText.ts` `DISMISS_LABEL`).
+ 
+ The list's age (request `docs/slices/request-mr-starts.md` part A): the slice's `listedAt` is when the list now on screen finished loading, null until one has; `ended` writes it (its only writer) only on an end without a failure text, the end that swaps the rows in, so a Refresh in flight, a failed or thrown call and a failure end keep it (`listing`'s `at`, the stale reload's clock, is every end's). Left of Refresh, in one `ml-auto` group with it, the header shows `useListAge(listedAt)`: `mergeRequests/` `agoText(listedAt, now)` in `text-fg-muted` with `timeTitle` as its `v-tooltip` (`HH:MM` on today's local day, else `dateTimeText`), nothing while null. Its `now` is its own: read when `listedAt` changes and by a timeout set for the next whole minute after `listedAt` (rule A1: "just now" only under a minute), so the rows keep the page's minute `now` and never re-render for the header.
+ 
+@@ -84,7 +84,9 @@ Review mode (request `docs/slices/request-mr-review-mode.md`, design `docs/slice
+ 
+ Local conflict results (request `docs/slices/request-local-conflict-check.md`): `mergeRequests.ts` `checked` replaces one row's `readiness` by iid (`rechecked`, `mergeRequests/`) among its own load's rows only — `rows` while `shown` (the load whose rows are on the page, written by a first load's start and a refresh's swap, `null` once a failed first load cleared them) is that load, else the load's own buffer (empty unless it is a refresh, read only by a refresh's swap) — so any other is dropped, with no problem and no log; `MergeRequestReadiness.vue` shows `mergesCleanly` as the muted dashed ring (`circle-dashed-check`).
+ 
+-Merge-request conflicts (plan §2 #138–#143): `MergeRequestRow.vue` shows the change size in its meta line (`sizeParts`, each part its own span, title `sizeTitle` on the whole size; none when GitLab gave none), `MergeRequestReadiness.vue` (a `w-7` column right of the CI box: the Lucide icon of `readinessIcon`, title and accessible name `readinessText`) and, left of the open-changes button, the row's one action from `mergeRequests/` `rowAction` (Resolve `git-merge`, Continue `step-forward`; a disabled one through the `<span :title>` hover of `OperationButtons.vue`; the spinner while it runs) with its reply line under the row (`rowReplyText` in `mergeRequestRowReplyText.ts`, `role="status"`, the error colour only when `refused`). `mergeRequestActions.ts` `createRowActions` (held by the slice) is the only writer of `actions` (one `RowActing` per row, replaced by the next click; a click while the row runs sends nothing) and `localMerge` (rules 8, 9): it is read at `show()`, on the window's `focus` while the page is shown (`MergeRequestsView.vue`) and after every resolve or continue reply; a failed read keeps what was known and reports the `localMerge` step. Its `setRow` (a new map with the row's value, or without the row for `null`) and `claimRow` (the row set busy unless it already is) are the one per-row write and busy guard of `actions` and of the slice's `openings`.
++Merge-request conflicts (plan §2 #138–#143): `MergeRequestRow.vue` shows the change size in its meta line (`sizeParts`, each part its own span, title `sizeTitle` on the whole size; none when GitLab gave none), `MergeRequestReadiness.vue` (a `w-7` column right of the CI box: the Lucide icon of `readinessIcon`, title and accessible name `readinessText`) and, left of the open-changes button, the row's one action from `mergeRequests/` `rowAction` (Resolve `git-merge`, Continue `step-forward`; a disabled one through the `<span :title>` hover of `OperationButtons.vue`; the spinner while it runs). `mergeRequestActions.ts` `createRowActions` (held by the slice) is the only writer of `actions` (`running` while a row's call is out; a click while the row runs sends nothing) and `localMerge` (rules 8, 9): it is read at `show()`, on the window's `focus` while the page is shown (`MergeRequestsView.vue`) and after every resolve or continue reply; a failed read keeps what was known and reports the `localMerge` step. Its `setRow` (a new map with the row's value, or without the row for `null`) and `claimRow` (the row set busy unless it already is) are the one per-row write and busy guard of `actions` and of the slice's `openings`.
++
++Row messages as toasts (request `docs/slices/request-mr-list-fixes.md` B, plan §2 #207): a Resolve or Continue reply (`rowReplyText` in `mergeRequestRowReplyText.ts`) and a refused open (`openReplyText`) are toasts, never lines under the row. `mergeRequestToasts.ts` `createToasts` is the only writer of the window's `toasts`; `mergeRequestsPages.ts` `pageState` creates it with the row actions, whose `replied` it shows through `rowReplyText` (`mergeRequestActions.ts` imports no words: `mergeRequestsText.ts` reaches it through types, an import cycle), and `openChanges` shows a refused open. `show` drops the toast of the same iid and appends the new one last, keeps the newest four, takes the title from the slice's rows at that moment, and closes a success after 8 s (`SUCCESS_SHOWN_MS`); `dismiss` and a drop clear a toast's timer. `MergeRequestToasts.vue`, rendered once by `MergeRequestsView.vue`, stacks them fixed at the window's bottom right over the page: `!iid` and the truncated title, the message below, × (`DISMISS_LABEL`, Lucide `x`); a refusal is `role="alert"` in the error colour and stays until closed, a success `role="status"`.
+ 
+ The merge window of a merge request (plan §2 #138–#143): `question.ts` is what is asked; `questionText.ts` is its words (`cancel: null` draws one button; a bullet list is kind `lines`). Abort of a merge yamt started (`mergeRequest`, written only by `listing.ts`) asks by returnTo/branchBefore, then shows the one-button notice if git left anything (`leftoverText.ts`, the page's `gitRefused` line uses it too), then `closeEndedMerge`. `pushing.ts` offers the push after Continue answers ReadyToPush: only Push pushes (RK45), a failure asks pushFailed again, Keep Local or Escape closes once. A failed push is the `push` problem ("Could not push <branch>"); a failed `closeEndedMerge`, after the push offer or after Abort's leftovers, is the `closeMerge` problem of the merge read before the action began ("Could not close the merge of <target> into <branch>"), never Abort's. Once Continue answers ReadyToPush, or Abort answers leftovers, git stays running: the window is ended for every reader.
+ 
+diff --git a/frontend/src/ui/MergeRequestRow.vue b/frontend/src/ui/MergeRequestRow.vue
+index 407854f..188c9d1 100644
+--- a/frontend/src/ui/MergeRequestRow.vue
++++ b/frontend/src/ui/MergeRequestRow.vue
+@@ -28,7 +28,6 @@ import MergeRequestLinks from "./MergeRequestLinks.vue";
+ import MergeRequestPeople from "./MergeRequestPeople.vue";
+ import MergeRequestPicture from "./MergeRequestPicture.vue";
+ import MergeRequestReadiness from "./MergeRequestReadiness.vue";
+-import { rowReplyText } from "./mergeRequestRowReplyText";
+ import type { Opening, RerequestAsk } from "./mergeRequests";
+ import { useMergeRequests } from "./mergeRequestsStore";
+ import {
+@@ -36,7 +35,6 @@ import {
+   mergeRequestReference,
+   openChangesTitle,
+   openPageTitle,
+-  openReplyText,
+   type PageKind,
+ } from "./mergeRequestsText";
+ import { vTooltip } from "./tooltip";
+@@ -75,9 +73,6 @@ const approvals = computed(() => ({
+ const openTitle = computed(() => openChangesTitle());
+ const pageTitle = computed(() => openPageTitle(props.row.iid, props.row.title));
+ const fetching = computed(() => props.opening?.kind === "fetching");
+-const refusal = computed(() =>
+-  props.opening?.kind === "refused" ? openReplyText(props.opening.reply, props.row.iid) : null,
+-);
+ const size = computed(() =>
+   props.row.size === null
+     ? null
+@@ -91,9 +86,6 @@ const actionHover = computed(() =>
+     ? action.value.state.hover
+     : null,
+ );
+-const reply = computed(() =>
+-  props.acting?.kind === "replied" ? rowReplyText(props.acting.reply, props.row.iid) : null,
+-);
+ const describing = computed(() => description.value?.row.iid === props.row.iid);
+ 
+ function openPage(): void {
+@@ -253,11 +245,5 @@ function act(): void {
+         </button>
+       </span>
+     </div>
+-    <p v-if="refusal !== null" role="status" class="text-problem-error">
+-      {{ refusal }}
+-    </p>
+-    <p v-if="reply !== null" role="status" :class="{ 'text-problem-error': reply.refused }">
+-      {{ reply.text }}
+-    </p>
+   </li>
+ </template>
+diff --git a/frontend/src/ui/MergeRequestToasts.vue b/frontend/src/ui/MergeRequestToasts.vue
+new file mode 100644
+index 0000000..51da3f8
+--- /dev/null
++++ b/frontend/src/ui/MergeRequestToasts.vue
+@@ -0,0 +1,41 @@
++<script setup lang="ts">
++import X from "~icons/lucide/x";
++
++import { mergeRequestReference } from "./mergeRequestsText";
++import type { Toast } from "./mergeRequestToasts";
++import { DISMISS_LABEL } from "./searchText";
++
++defineProps<{ toasts: readonly Toast[] }>();
++const emit = defineEmits<{ dismiss: [id: number] }>();
++</script>
++
++<template>
++  <ol
++    v-if="toasts.length > 0"
++    class="pointer-events-none fixed right-3 bottom-3 z-30 flex w-[min(28rem,calc(100vw-1.5rem))] flex-col gap-2"
++  >
++    <li
++      v-for="toast in toasts"
++      :key="toast.id"
++      :role="toast.refused ? 'alert' : 'status'"
++      class="pointer-events-auto flex flex-col gap-1 rounded-md border bg-panel-inline py-2 pr-2 pl-3 text-fg shadow-lg"
++      :class="toast.refused ? 'border-problem-border' : 'border-control-border'"
++    >
++      <div class="flex items-center gap-2">
++        <span class="shrink-0 text-fg-muted">{{ mergeRequestReference(toast.iid) }}</span>
++        <span class="min-w-0 flex-1 truncate font-semibold">{{ toast.title }}</span>
++        <button
++          type="button"
++          :aria-label="DISMISS_LABEL"
++          class="shrink-0 rounded p-1 hover:bg-hover"
++          @click="emit('dismiss', toast.id)"
++        >
++          <X class="size-4" aria-hidden="true" />
++        </button>
++      </div>
++      <p class="pr-1 break-words" :class="{ 'text-problem-error': toast.refused }">
++        {{ toast.text }}
++      </p>
++    </li>
++  </ol>
++</template>
+diff --git a/frontend/src/ui/MergeRequestsPage.test.ts b/frontend/src/ui/MergeRequestsPage.test.ts
+index ab346b8..d334634 100644
+--- a/frontend/src/ui/MergeRequestsPage.test.ts
++++ b/frontend/src/ui/MergeRequestsPage.test.ts
+@@ -170,3 +170,29 @@ test("escape_with_a_question_open_is_the_questions", async () => {
+     "label",
+   ]);
+ });
++
++test("a refused Resolve is a toast naming its merge request, not a line under the row", async () => {
++  const refusing = iid(624);
++  slice.show();
++  await vi.advanceTimersByTimeAsync(0);
++  const resolving = slice.resolve(refusing);
++  await vi.runAllTimersAsync();
++  await resolving;
++  const [toast] = slice.toasts.value;
++  if (toast === undefined) {
++    throw new Error("the fixture refuses Resolve on !624");
++  }
++  expect(toast.refused).toBe(true);
++
++  const html = await renderToString(
++    createSSRApp({ render: () => h(MergeRequestsView, { asking: false }) }),
++  );
++  const text = toast.text.replaceAll("'", "&#39;");
++  const toasts = html.slice(html.lastIndexOf("<ol"));
++  expect(html.split(text)).toHaveLength(2);
++  expect(toasts).toContain('role="alert"');
++  expect(toasts).toContain("!624");
++  expect(toasts).toContain(toast.title);
++  expect(toasts).toContain(text);
++  expect(toasts).toContain("text-problem-error");
++});
+diff --git a/frontend/src/ui/MergeRequestsView.vue b/frontend/src/ui/MergeRequestsView.vue
+index b65511b..2c0d34d 100644
+--- a/frontend/src/ui/MergeRequestsView.vue
++++ b/frontend/src/ui/MergeRequestsView.vue
+@@ -6,7 +6,7 @@ import MessagesSquare from "~icons/lucide/messages-square";
+ import RefreshCw from "~icons/lucide/refresh-cw";
+ import X from "~icons/lucide/x";
+ 
+-import { filterLabel, isFiltered, type ListFilter, type ReviewFor } from "../mergeRequests";
++import { filterLabel, type ListFilter, type ReviewFor } from "../mergeRequests";
+ import { RETRY } from "./aiText";
+ import ChoiceButtons from "./ChoiceButtons.vue";
+ import { returnFocus } from "./focusReturn";
+@@ -32,6 +32,7 @@ import {
+   PERSON_VIEW_TIP,
+   REFRESH,
+ } from "./mergeRequestsText";
++import MergeRequestToasts from "./MergeRequestToasts.vue";
+ import { DISMISS_LABEL } from "./searchText";
+ import { BACK } from "./serverText";
+ import { vTooltip } from "./tooltip";
+@@ -70,6 +71,8 @@ const {
+   reviewSort,
+   description,
+   personView,
++  clearable,
++  toasts,
+ } = requests;
+ const back = useTemplateRef<HTMLButtonElement>("back");
+ const list = useTemplateRef<HTMLUListElement>("list");
+@@ -93,7 +96,6 @@ const waiting = computed(() => loading.value && rows.value.length === 0);
+ const empty = computed(
+   () => listing.value.kind === "done" && failure.value === null && rows.value.length === 0,
+ );
+-const filtered = computed(() => isFiltered(filters.value));
+ const nowMs = computed(() => now.value.getTime());
+ const viewShown = computed(() => personView.value !== null);
+ 
+@@ -240,7 +242,7 @@ function listShownAgain(shown: boolean): void {
+         </button>
+       </span>
+       <button
+-        v-if="filtered"
++        v-if="clearable"
+         type="button"
+         class="rounded px-2 py-1 text-primary hover:bg-hover"
+         @click="requests.clearAll"
+@@ -325,5 +327,6 @@ function listShownAgain(shown: boolean): void {
+       :shown="description"
+       :asking="asking"
+     />
++    <MergeRequestToasts :toasts="toasts" @dismiss="requests.dismissToast" />
+   </section>
+ </template>
+diff --git a/frontend/src/ui/mergeRequestActions.ts b/frontend/src/ui/mergeRequestActions.ts
+index b3f1be0..159252d 100644
+--- a/frontend/src/ui/mergeRequestActions.ts
++++ b/frontend/src/ui/mergeRequestActions.ts
+@@ -14,9 +14,7 @@ export type RowReply =
+   | { readonly kind: "resolve"; readonly reply: ResolveReply }
+   | { readonly kind: "continue"; readonly reply: ContinueMergeReply };
+ 
+-export type RowActing =
+-  | { readonly kind: "running" }
+-  | { readonly kind: "replied"; readonly reply: RowReply };
++export type RowActing = { readonly kind: "running" };
+ 
+ export type RowActions = {
+   readonly actions: Readonly<ShallowRef<ReadonlyMap<MergeRequestIid, RowActing>>>;
+@@ -29,6 +27,7 @@ export type RowActions = {
+ type Deps = {
+   readonly source: MergeRequestSource;
+   readonly report: (problem: Problem) => void;
++  readonly replied: (iid: MergeRequestIid, reply: RowReply) => void;
+ };
+ 
+ type State = Deps & {
+@@ -111,12 +110,12 @@ async function act(state: State, kind: RowReply["kind"], iid: MergeRequestIid):
+     return;
+   }
+   const outcome = await attempt(() => asked(state.source, kind, iid));
++  setRow(state.actions, iid, null);
+   if (!outcome.ok) {
+-    setRow(state.actions, iid, null);
+     state.report({ action: "mergeRequests", step: kind, cause: outcome.cause });
+     return;
+   }
+-  setRow(state.actions, iid, { kind: "replied", reply: outcome.value });
++  state.replied(iid, outcome.value);
+   await checkLocalMerge(state);
+ }
+ 
+diff --git a/frontend/src/ui/mergeRequestToasts.test.ts b/frontend/src/ui/mergeRequestToasts.test.ts
+new file mode 100644
+index 0000000..b834510
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestToasts.test.ts
+@@ -0,0 +1,106 @@
++import { afterEach, beforeEach, expect, test, vi } from "vitest";
++
++import { isMergeRequestIid, type MergeRequestIid, type MergeRequestRow } from "../ipc";
++import { createToasts, type Toasts } from "./mergeRequestToasts";
++
++const SUCCESS_SHOWN_MS = 8_000;
++
++function iid(value: number): MergeRequestIid {
++  if (!isMergeRequestIid(value)) {
++    throw new Error(`not an iid: ${value}`);
++  }
++  return value;
++}
++
++function titled(value: number): Pick<MergeRequestRow, "iid" | "title"> {
++  return { iid: iid(value), title: `Title of ${value}` };
++}
++
++function toasts(rows: readonly Pick<MergeRequestRow, "iid" | "title">[] = []): Toasts {
++  return createToasts(() => rows);
++}
++
++function shown(live: Toasts): [number, string, boolean][] {
++  return live.toasts.value.map((toast) => [toast.iid, toast.text, toast.refused]);
++}
++
++beforeEach(() => {
++  vi.useFakeTimers();
++});
++
++afterEach(() => {
++  vi.useRealTimers();
++});
++
++test("a toast carries its row's title, read when shown; a row not listed has none", () => {
++  const live = toasts([titled(640)]);
++  live.show({ iid: iid(640), text: "merging", refused: false });
++  live.show({ iid: iid(639), text: "gone", refused: true });
++  expect(live.toasts.value.map((toast) => [toast.iid, toast.title])).toEqual([
++    [640, "Title of 640"],
++    [639, ""],
++  ]);
++});
++
++test("a message for the same merge request replaces its toast, newest last (catches a pile of stale toasts)", () => {
++  const live = toasts();
++  live.show({ iid: iid(640), text: "first", refused: true });
++  live.show({ iid: iid(639), text: "other", refused: true });
++  live.show({ iid: iid(640), text: "second", refused: true });
++  expect(shown(live)).toEqual([
++    [639, "other", true],
++    [640, "second", true],
++  ]);
++  const ids = live.toasts.value.map((toast) => toast.id);
++  expect(new Set(ids).size).toBe(ids.length);
++});
++
++test("a fifth toast drops the oldest (catches no cap or the newest dropped)", () => {
++  const live = toasts();
++  for (const value of [601, 602, 603, 604, 605]) {
++    live.show({ iid: iid(value), text: `t${value}`, refused: true });
++  }
++  expect(live.toasts.value.map((toast) => toast.iid)).toEqual([602, 603, 604, 605]);
++});
++
++test("a success closes by itself after 8 s; a refusal stays (catches a missing or early timer)", () => {
++  const live = toasts();
++  live.show({ iid: iid(640), text: "merging", refused: false });
++  live.show({ iid: iid(639), text: "refused", refused: true });
++  vi.advanceTimersByTime(SUCCESS_SHOWN_MS - 1);
++  expect(shown(live)).toHaveLength(2);
++  vi.advanceTimersByTime(1);
++  expect(shown(live)).toEqual([[639, "refused", true]]);
++  vi.advanceTimersByTime(SUCCESS_SHOWN_MS * 10);
++  expect(shown(live)).toEqual([[639, "refused", true]]);
++  expect(vi.getTimerCount()).toBe(0);
++});
++
++test("dismiss closes only its toast and clears its timer", () => {
++  const live = toasts();
++  live.show({ iid: iid(640), text: "merging", refused: false });
++  live.show({ iid: iid(639), text: "also", refused: false });
++  const [first] = live.toasts.value;
++  if (first === undefined) {
++    throw new Error("two toasts shown");
++  }
++  live.dismiss(first.id);
++  expect(shown(live)).toEqual([[639, "also", false]]);
++  expect(vi.getTimerCount()).toBe(1);
++});
++
++test("a replaced or dropped success's timer is cleared, so it never closes its successor", () => {
++  const live = toasts();
++  live.show({ iid: iid(640), text: "merging", refused: false });
++  vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
++  live.show({ iid: iid(640), text: "again", refused: false });
++  expect(vi.getTimerCount()).toBe(1);
++  vi.advanceTimersByTime(SUCCESS_SHOWN_MS / 2);
++  expect(shown(live)).toEqual([[640, "again", false]]);
++
++  for (const value of [601, 602, 603, 604]) {
++    live.show({ iid: iid(value), text: `t${value}`, refused: true });
++  }
++  expect(live.toasts.value.map((toast) => toast.iid)).toEqual([601, 602, 603, 604]);
++  expect(vi.getTimerCount()).toBe(0);
++});
+diff --git a/frontend/src/ui/mergeRequestToasts.ts b/frontend/src/ui/mergeRequestToasts.ts
+new file mode 100644
+index 0000000..f8f26a8
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestToasts.ts
+@@ -0,0 +1,63 @@
++import { shallowRef, type ShallowRef } from "vue";
++
++import type { MergeRequestIid, MergeRequestRow } from "../ipc";
++
++const SUCCESS_SHOWN_MS = 8_000;
++const MOST_TOASTS = 4;
++
++export type Toast = {
++  readonly id: number;
++  readonly iid: MergeRequestIid;
++  readonly title: string;
++  readonly text: string;
++  readonly refused: boolean;
++};
++
++type ToastMessage = Pick<Toast, "iid" | "text" | "refused">;
++
++export type Toasts = {
++  readonly toasts: Readonly<ShallowRef<readonly Toast[]>>;
++  readonly show: (message: ToastMessage) => void;
++  readonly dismiss: (id: number) => void;
++};
++
++/** The window's toasts, newest last; a toast's title is its row's in `rows` when shown. */
++export function createToasts(
++  rows: () => readonly Pick<MergeRequestRow, "iid" | "title">[],
++): Toasts {
++  const toasts = shallowRef<readonly Toast[]>([]);
++  const timers = new Map<number, ReturnType<typeof setTimeout>>();
++  let shownCount = 0;
++
++  function forget(id: number): void {
++    clearTimeout(timers.get(id));
++    timers.delete(id);
++  }
++
++  function dismiss(id: number): void {
++    forget(id);
++    toasts.value = toasts.value.filter((toast) => toast.id !== id);
++  }
++
++  function show(message: ToastMessage): void {
++    const id = shownCount;
++    shownCount += 1;
++    const title = rows().find((row) => row.iid === message.iid)?.title ?? "";
++    const kept = toasts.value.filter((toast) => toast.iid !== message.iid);
++    const next = [...kept, { ...message, id, title }].slice(-MOST_TOASTS);
++    for (const gone of toasts.value.filter((toast) => !next.includes(toast))) {
++      forget(gone.id);
++    }
++    toasts.value = next;
++    if (!message.refused) {
++      timers.set(
++        id,
++        setTimeout(() => {
++          dismiss(id);
++        }, SUCCESS_SHOWN_MS),
++      );
++    }
++  }
++
++  return { toasts, show, dismiss };
++}
+diff --git a/frontend/src/ui/mergeRequests.test.ts b/frontend/src/ui/mergeRequests.test.ts
+index b51d849..2d1617f 100644
+--- a/frontend/src/ui/mergeRequests.test.ts
++++ b/frontend/src/ui/mergeRequests.test.ts
+@@ -36,6 +36,7 @@ import {
+ import { RECHECK_PAUSE_MS } from "./glab";
+ import type { RowActing } from "./mergeRequestActions";
+ import { SEARCH_PAUSE_MS } from "./mergeRequestPeople";
++import { rowReplyText } from "./mergeRequestRowReplyText";
+ import {
+   createMergeRequests,
+   type ListLoad,
+@@ -44,7 +45,8 @@ import {
+ } from "./mergeRequests";
+ import type { ReviewSort } from "./mergeRequestsShown";
+ import { registerMergeRequests, useMergeRequests, windowMergeRequests } from "./mergeRequestsStore";
+-import type { PageKind } from "./mergeRequestsText";
++import { openReplyText, type PageKind } from "./mergeRequestsText";
++import type { Toast } from "./mergeRequestToasts";
+ import type { MergeRequestStep, Problem } from "./problem";
+ import type { Screen } from "./screen";
+ 
+@@ -943,8 +945,17 @@ test("a reviewer choice counts reviewers, not assignees", async () => {
+   expect(none?.count).toBe(ROWS.filter((row) => row.reviewers.length === 0).length);
+ });
+ 
+-test("opening shows fetching, then nothing once opened or the refusal (catches the row staying busy)", async () => {
++function titleOf(value: number): string {
++  return ROWS.find((row) => row.iid === value)?.title ?? "";
++}
++
++function shownToasts(live: Rig): Omit<Toast, "id">[] {
++  return live.slice.toasts.value.map(({ id: _id, ...toast }) => toast);
++}
++
++test("opening shows fetching, then nothing in the row; a refusal is a toast (catches the row staying busy)", async () => {
+   const live = rig();
++  await loaded(live);
+   const [first, second] = [iid(640), iid(639)];
+ 
+   const opening = live.slice.openChanges(first);
+@@ -957,17 +968,22 @@ test("opening shows fetching, then nothing once opened or the refusal (catches t
+   live.opens[0]?.answer({ ok: true, value: { kind: "opened" } });
+   live.opens[1]?.answer({ ok: true, value: { kind: "alreadyOpen" } });
+   await Promise.all([opening, refusing]);
+-  expect(live.slice.openings.value.has(first)).toBe(false);
+-  expect(live.slice.openings.value.get(second)).toEqual({
+-    kind: "refused",
+-    reply: { kind: "alreadyOpen" },
+-  });
++  expect(live.slice.openings.value.size).toBe(0);
++  expect(shownToasts(live)).toEqual([
++    {
++      iid: second,
++      title: titleOf(639),
++      text: openReplyText({ kind: "alreadyOpen" }, second),
++      refused: true,
++    },
++  ]);
+ 
+   const again = live.slice.openChanges(second);
+   expect(live.slice.openings.value.get(second)).toEqual({ kind: "fetching" });
+   live.opens[2]?.answer({ ok: true, value: { kind: "opened" } });
+   await again;
+   expect(live.slice.openings.value.has(second)).toBe(false);
++  expect(shownToasts(live)).toHaveLength(1);
+ });
+ 
+ test("a failed open call is reported and clears the row's state", async () => {
+@@ -978,6 +994,7 @@ test("a failed open call is reported and clears the row's state", async () => {
+   await opening;
+   expect(live.problems).toEqual([{ action: "mergeRequests", step: "open", cause: STOPPED }]);
+   expect(live.slice.openings.value.has(asked)).toBe(false);
++  expect(live.slice.toasts.value).toEqual([]);
+ });
+ 
+ test.each<[PageKind, string, PageOpened, string | null]>([
+@@ -1111,8 +1128,9 @@ function askedAt<T>(asked: readonly Asked<T>[], index: number): Asked<T> {
+   return found;
+ }
+ 
+-test("a resolve runs, then holds its reply, and the local merge is read after the reply (catches a stale Resolve after a start)", async () => {
++test("a resolve runs, then frees the row with its reply as a toast, and the local merge is read after the reply (catches a stale Resolve after a start)", async () => {
+   const live = rig();
++  await loaded(live);
+   live.localMerges.push(MERGING_640);
+   const asked = iid(640);
+   const resolving = live.slice.resolve(asked);
+@@ -1122,13 +1140,19 @@ test("a resolve runs, then holds its reply, and the local merge is read after th
+ 
+   askedAt(live.resolves, 0).answer({ ok: true, value: STARTED_640 });
+   await resolving;
+-  const replied: RowActing = { kind: "replied", reply: { kind: "resolve", reply: STARTED_640 } };
+-  expect(live.slice.actions.value.get(asked)).toEqual(replied);
++  expect(live.slice.actions.value.has(asked)).toBe(false);
++  expect(shownToasts(live)).toEqual([
++    {
++      iid: asked,
++      title: titleOf(640),
++      ...rowReplyText({ kind: "resolve", reply: STARTED_640 }, asked),
++    },
++  ]);
+   expect(live.slice.localMerge.value).toEqual(MERGING_640);
+   expect(live.resolves.map((each) => each.iid)).toEqual([asked]);
+ });
+ 
+-test("a continue runs, then holds its reply, and the local merge is read after the reply", async () => {
++test("a continue runs, then frees the row with its reply as a toast, and the local merge is read after the reply", async () => {
+   const live = rig();
+   const open: LocalMerge = { ...MERGING_640, windowOpen: true };
+   live.localMerges.push(open);
+@@ -1143,10 +1167,10 @@ test("a continue runs, then holds its reply, and the local merge is read after t
+   };
+   askedAt(live.continues, 0).answer({ ok: true, value: opened });
+   await continuing;
+-  expect(live.slice.actions.value.get(asked)).toEqual({
+-    kind: "replied",
+-    reply: { kind: "continue", reply: opened },
+-  });
++  expect(live.slice.actions.value.has(asked)).toBe(false);
++  expect(shownToasts(live)).toEqual([
++    { iid: asked, title: "", ...rowReplyText({ kind: "continue", reply: opened }, asked) },
++  ]);
+   expect(live.slice.localMerge.value).toEqual(open);
+   expect(live.continues.map((each) => each.iid)).toEqual([asked]);
+ });
+@@ -1162,21 +1186,19 @@ test("a second click while the row runs sends nothing; another row runs beside i
+   expect(live.continues).toEqual([]);
+ 
+   askedAt(live.resolves, 0).answer({ ok: true, value: STARTED_640 });
+-  askedAt(live.resolves, 1).answer({
+-    ok: true,
+-    value: { kind: "refused", refusal: { kind: "alreadyMerging", iid: 640 } },
+-  });
++  const refused: ResolveReply = {
++    kind: "refused",
++    refusal: { kind: "alreadyMerging", iid: 640 },
++  };
++  askedAt(live.resolves, 1).answer({ ok: true, value: refused });
+   await Promise.all([resolving, other]);
+-  expect(live.slice.actions.value.get(second)).toEqual({
+-    kind: "replied",
+-    reply: {
+-      kind: "resolve",
+-      reply: { kind: "refused", refusal: { kind: "alreadyMerging", iid: 640 } },
+-    },
+-  });
++  expect(live.slice.toasts.value.map((toast) => [toast.iid, toast.refused])).toEqual([
++    [first, false],
++    [second, true],
++  ]);
+ });
+ 
+-test("the next click replaces the row's reply with running", async () => {
++test("the next click runs the row again and its reply replaces the row's toast", async () => {
+   const live = rig();
+   const asked = iid(640);
+   const resolving = live.slice.resolve(asked);
+@@ -1186,10 +1208,13 @@ test("the next click replaces the row's reply with running", async () => {
+   expect(live.slice.actions.value.get(asked)).toEqual({ kind: "running" });
+   askedAt(live.continues, 0).answer({ ok: true, value: { kind: "ended" } });
+   await continuing;
+-  expect(live.slice.actions.value.get(asked)).toEqual({
+-    kind: "replied",
+-    reply: { kind: "continue", reply: { kind: "ended" } },
+-  });
++  expect(shownToasts(live)).toEqual([
++    {
++      iid: asked,
++      title: "",
++      ...rowReplyText({ kind: "continue", reply: { kind: "ended" } }, asked),
++    },
++  ]);
+ });
+ 
+ test.each(["resolve", "continue"] as const)(
+@@ -1207,6 +1232,7 @@ test.each(["resolve", "continue"] as const)(
+     await acting;
+     expect(live.problems).toEqual([{ action: "mergeRequests", step, cause: STOPPED }]);
+     expect(live.slice.actions.value.has(asked)).toBe(false);
++    expect(live.slice.toasts.value).toEqual([]);
+     expect(live.slice.localMerge.value).toEqual(FREE);
+   },
+ );
+@@ -1571,11 +1597,13 @@ test("the search narrows the shown rows and the summary, never the checklist cou
+   expect(live.slice.shownRows.value).toHaveLength(40);
+ });
+ 
+-test("a row is shown only when it passes the filters and matches the search; Clear filters keeps the search (catches search OR filters)", async () => {
++test("a row is shown only when it passes the filters and matches the search; Clear filters empties both (catches search OR filters, a kept search)", async () => {
+   const live = rig();
+   await live.slice.findProject();
+   await loaded(live);
++  expect(live.slice.clearable.value).toBe(false);
+   live.slice.click("label", { kind: "label", title: "frontend" }, false);
++  expect(live.slice.clearable.value).toBe(true);
+   const frontend = iids(live.slice.shownRows.value);
+   const outside = ROWS.find((row) => !frontend.includes(row.iid));
+   const inside = frontend[0];
+@@ -1587,9 +1615,20 @@ test("a row is shown only when it passes the filters and matches the search; Cle
+   expect(iids(live.slice.shownRows.value)).toEqual([inside]);
+ 
+   live.slice.clearAll();
+-  expect(live.slice.search.value).toBe(`!${inside} !${outside.iid}`);
+-  const both = ROWS.filter((row) => row.iid === inside || row.iid === outside.iid);
+-  expect(iids(live.slice.shownRows.value)).toEqual(iids(both));
++  expect(live.slice.search.value).toBe("");
++  expect(live.slice.filters.value.label).toEqual([]);
++  expect(live.slice.shownRows.value).toHaveLength(ROWS.length);
++  expect(live.slice.clearable.value).toBe(false);
++});
++
++test("a search text alone offers Clear filters, which empties it (catches the button reading the filters only)", async () => {
++  const live = rig();
++  await loaded(live);
++  live.slice.setSearch("640");
++  expect(live.slice.clearable.value).toBe(true);
++  live.slice.clearAll();
++  expect([live.slice.search.value, live.slice.clearable.value]).toEqual(["", false]);
++  expect(live.slice.shownRows.value).toHaveLength(ROWS.length);
+ });
+ 
+ test("searched rows keep dated rows first (catches the search dropping the due-date order)", async () => {
+diff --git a/frontend/src/ui/mergeRequests.ts b/frontend/src/ui/mergeRequests.ts
+index 31ec981..1beabe4 100644
+--- a/frontend/src/ui/mergeRequests.ts
++++ b/frontend/src/ui/mergeRequests.ts
+@@ -8,9 +8,9 @@ import type {
+   MergeRequestRow,
+   MergeRequestSource,
+ } from "../ipc";
+-import type { CalendarDay } from "../mergeRequests";
++import { isFiltered, type CalendarDay } from "../mergeRequests";
+ import { RECHECK_PAUSE_MS } from "./glab";
+-import { createRowActions, type RowActions } from "./mergeRequestActions";
++import type { RowActions } from "./mergeRequestActions";
+ import { createDescriptions, type Descriptions } from "./mergeRequestDescriptions";
+ import {
+   createDiscussions,
+@@ -30,11 +30,12 @@ import {
+ import { createPersonView, type PersonView } from "./mergeRequestPersonView";
+ import { createRerequests, type Rerequests } from "./mergeRequestRerequests";
+ import { loadList, type ListLoad, type ListState } from "./mergeRequestsList";
+-import { pagesOf, type Opening, type Pages } from "./mergeRequestsPages";
++import { pagesOf, pageState, type Opening, type PageState, type Pages } from "./mergeRequestsPages";
+ import { createRefreshes, type Refreshes } from "./mergeRequestsRefresh";
+ import { shownOf, type Shown } from "./mergeRequestsShown";
+ import { listFailureText } from "./mergeRequestsText";
+ import { createThreads, type Threads } from "./mergeRequestThread";
++import type { Toast } from "./mergeRequestToasts";
+ import { attempt, type Problem } from "./problem";
+ import type { Screen } from "./screen";
+ 
+@@ -71,12 +72,15 @@ export type MergeRequests = RowActions &
+     readonly listedAt: Readonly<ShallowRef<number | null>>;
+     readonly failure: ComputedRef<string | null>;
+     readonly search: Readonly<ShallowRef<string>>;
++    readonly clearable: ComputedRef<boolean>;
++    readonly toasts: Readonly<ShallowRef<readonly Toast[]>>;
+     readonly dueDates: ComputedRef<ReadonlyMap<MergeRequestIid, CalendarDay>>;
+     readonly openings: Readonly<ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>>;
+     findProject(): Promise<void>;
+     show(): void;
+     close(): void;
+     setSearch(text: string): void;
++    dismissToast(id: number): void;
+     setDueDate(iid: MergeRequestIid, day: CalendarDay | null): void;
+   };
+ 
+@@ -89,14 +93,12 @@ type Deps = {
+ };
+ 
+ type State = Deps &
+-  ListState & {
++  ListState &
++  PageState & {
+     readonly project: ShallowRef<GitLabProject>;
+     readonly repository: ComputedRef<string | null>;
+-    readonly openings: ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>;
+     readonly search: ShallowRef<string>;
+-    readonly pageProblem: ShallowRef<string | null>;
+     readonly dueDates: DueDates;
+-    readonly rowActions: RowActions;
+     readonly discussionQueue: DiscussionQueue;
+     readonly linkQueue: LinkQueue;
+     readonly threads: Threads;
+@@ -183,10 +185,8 @@ function createState(deps: Deps): State {
+     search: shallowRef(""),
+     listing: shallowRef<ListLoad>({ kind: "notLoaded" }),
+     listedAt: shallowRef<number | null>(null),
+-    openings: shallowRef<ReadonlyMap<MergeRequestIid, Opening>>(new Map()),
+-    pageProblem: shallowRef<string | null>(null),
++    ...pageState(deps, () => rows.value),
+     dueDates: createDueDates(repository, deps.storage),
+-    rowActions: createRowActions(deps),
+     ...discussingOf(
+       deps,
+       () => rows.value,
+@@ -217,6 +217,22 @@ function dueDatesOf({ dueDates }: State): Pick<MergeRequests, "dueDates" | "setD
+   };
+ }
+ 
++type SearchPart = Pick<MergeRequests, "search" | "setSearch" | "clearAll" | "clearable">;
++
++function searchOf({ search }: State, shown: Shown): SearchPart {
++  return {
++    search,
++    setSearch: (text) => {
++      search.value = text;
++    },
++    clearAll: () => {
++      shown.clearAll();
++      search.value = "";
++    },
++    clearable: computed(() => isFiltered(shown.filters.value) || search.value !== ""),
++  };
++}
++
+ function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" | "close"> {
+   return {
+     show: () => {
+@@ -242,7 +258,7 @@ function personViewOf(state: State, shown: Shown): PersonView {
+ 
+ export function createMergeRequests(deps: Deps): MergeRequests {
+   const state = createState(deps);
+-  const { me, rows, search } = state;
++  const { me, rows } = state;
+   const people = peopleOf(state);
+   const shown = shownOf({ ...state, openPeopleBoxes: people.openPeopleBoxes }, state.storage);
+   const view = personViewOf(state, shown);
+@@ -257,14 +273,13 @@ export function createMergeRequests(deps: Deps): MergeRequests {
+     ),
+     ...shown,
+     ...view,
+-    search,
+-    setSearch: (text) => {
+-      search.value = text;
+-    },
++    ...searchOf(state, shown),
+     ...dueDatesOf(state),
+     openings: state.openings,
+     findProject: () => findProject(state),
+     ...pagesOf(state),
++    toasts: state.toasts.toasts,
++    dismissToast: state.toasts.dismiss,
+     ...screensOf(state, view),
+     ...createRefreshes(state),
+     ...state.rowActions,
+diff --git a/frontend/src/ui/mergeRequestsPages.ts b/frontend/src/ui/mergeRequestsPages.ts
+index 23e2668..d652b6f 100644
+--- a/frontend/src/ui/mergeRequestsPages.ts
++++ b/frontend/src/ui/mergeRequestsPages.ts
+@@ -1,13 +1,13 @@
+-import type { ShallowRef } from "vue";
++import { shallowRef, type ShallowRef } from "vue";
+ 
+-import type { MergeRequestIid, MergeRequestSource, OpenReply, WebPage } from "../ipc";
+-import { claimRow, setRow } from "./mergeRequestActions";
+-import { pageProblemText, type PageKind } from "./mergeRequestsText";
++import type { MergeRequestIid, MergeRequestRow, MergeRequestSource, WebPage } from "../ipc";
++import { claimRow, createRowActions, setRow, type RowActions } from "./mergeRequestActions";
++import { rowReplyText } from "./mergeRequestRowReplyText";
++import { openReplyText, pageProblemText, type PageKind } from "./mergeRequestsText";
++import { createToasts, type Toasts } from "./mergeRequestToasts";
+ import { attempt, type Problem } from "./problem";
+ 
+-export type Opening =
+-  | { readonly kind: "fetching" }
+-  | { readonly kind: "refused"; readonly reply: Exclude<OpenReply, { readonly kind: "opened" }> };
++export type Opening = { readonly kind: "fetching" };
+ 
+ export type Pages = {
+   readonly pageProblem: Readonly<ShallowRef<string | null>>;
+@@ -16,25 +16,53 @@ export type Pages = {
+   dismissPageProblem(): void;
+ };
+ 
+-type State = {
+-  readonly source: MergeRequestSource;
+-  readonly report: (problem: Problem) => void;
++/** What a row's buttons run, and the window's toasts their replies become. */
++export type PageState = {
+   readonly openings: ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>;
+   readonly pageProblem: ShallowRef<string | null>;
++  readonly toasts: Toasts;
++  readonly rowActions: RowActions;
+ };
+ 
++type Deps = {
++  readonly source: MergeRequestSource;
++  readonly report: (problem: Problem) => void;
++};
++
++type State = PageState & Deps;
++
++export function pageState(
++  deps: Deps,
++  rows: () => readonly Pick<MergeRequestRow, "iid" | "title">[],
++): PageState {
++  const toasts = createToasts(rows);
++  return {
++    openings: shallowRef<ReadonlyMap<MergeRequestIid, Opening>>(new Map()),
++    pageProblem: shallowRef<string | null>(null),
++    toasts,
++    rowActions: createRowActions({
++      ...deps,
++      replied: (iid, reply) => {
++        toasts.show({ iid, ...rowReplyText(reply, iid) });
++      },
++    }),
++  };
++}
++
+ async function openChanges(state: State, iid: MergeRequestIid): Promise<void> {
+   if (!claimRow(state.openings, iid, { kind: "fetching" })) {
+     return;
+   }
+   const outcome = await attempt(() => state.source.openMergeRequest(iid));
++  setRow(state.openings, iid, null);
+   if (!outcome.ok) {
+-    setRow(state.openings, iid, null);
+     state.report({ action: "mergeRequests", step: "open", cause: outcome.cause });
+     return;
+   }
+   const reply = outcome.value;
+-  setRow(state.openings, iid, reply.kind === "opened" ? null : { kind: "refused", reply });
++  if (reply.kind !== "opened") {
++    state.toasts.show({ iid, text: openReplyText(reply, iid), refused: true });
++  }
+ }
+ 
+ async function openPage(state: State, clicked: PageKind, page: WebPage): Promise<void> {
