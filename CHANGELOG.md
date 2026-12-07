@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.7] - 2026-12-07
+
 ### Added
 
 - Hovering a merge request's conflict icon now also shows how many lines Resolve conflicts would show you as added,
@@ -22,6 +24,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   request. They appear as toasts in the bottom-right corner, naming the merge request, with a × to close them. A
   refusal closes itself after 5 seconds, any other message after 2 seconds. A newer message for the same merge
   request replaces its toast, and at most four are shown.
+
+### Fixed
+
+- The library yamt uses to read JSON is updated to a version that closes two published security advisories.
 
 ## [0.7.6] - 2026-12-03
 
@@ -701,7 +707,8 @@ The 0.6 line as a release: everything in 0.6.0-beta.1 and 0.6.0-beta.2 below, wi
 - On Linux with an NVIDIA driver, the app switches off WebKitGTK's DMABUF renderer itself.
 - Releases for Linux (AppImage, `.deb`) and macOS (`.dmg`, unsigned).
 
-[Unreleased]: ../../compare/v0.7.6...HEAD
+[Unreleased]: ../../compare/v0.7.7...HEAD
+[0.7.7]: ../../compare/v0.7.6...v0.7.7
 [0.7.6]: ../../compare/v0.7.5...v0.7.6
 [0.7.5]: ../../compare/v0.7.4...v0.7.5
 [0.7.4]: ../../compare/v0.7.3...v0.7.4
