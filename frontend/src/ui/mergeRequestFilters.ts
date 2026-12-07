@@ -38,7 +38,7 @@ export type FilterActions = {
   click(filter: ListFilter, value: PersonValue | LabelValue, shift: boolean): void;
   setDraft(draft: DraftFilter): void;
   clear(filter: ListFilter): void;
-  clearAll(): void;
+  readonly clearAll: () => void;
   /** Rule 2: replaces the filters with reviewing(who). */
   review(who: ReviewFor): void;
 };

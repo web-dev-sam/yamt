@@ -8,9 +8,9 @@ import type {
   MergeRequestRow,
   MergeRequestSource,
 } from "../ipc";
-import { isFiltered, type CalendarDay } from "../mergeRequests";
+import type { CalendarDay } from "../mergeRequests";
 import { RECHECK_PAUSE_MS } from "./glab";
-import type { RowActions } from "./mergeRequestActions";
+import { createRowActions, type RowActions } from "./mergeRequestActions";
 import { createDescriptions, type Descriptions } from "./mergeRequestDescriptions";
 import {
   createDiscussions,
@@ -29,13 +29,15 @@ import {
 } from "./mergeRequestPeople";
 import { createPersonView, type PersonView } from "./mergeRequestPersonView";
 import { createRerequests, type Rerequests } from "./mergeRequestRerequests";
+import { rowReplyText } from "./mergeRequestRowReplyText";
 import { loadList, type ListLoad, type ListState } from "./mergeRequestsList";
-import { pagesOf, pageState, type Opening, type PageState, type Pages } from "./mergeRequestsPages";
+import { pagesOf, type Opening, type Pages } from "./mergeRequestsPages";
 import { createRefreshes, type Refreshes } from "./mergeRequestsRefresh";
+import { searchOf, type ListSearch } from "./mergeRequestsSearch";
 import { shownOf, type Shown } from "./mergeRequestsShown";
 import { listFailureText } from "./mergeRequestsText";
 import { createThreads, type Threads } from "./mergeRequestThread";
-import type { Toast } from "./mergeRequestToasts";
+import { createToasts, type Toast, type Toasts } from "./mergeRequestToasts";
 import { attempt, type Problem } from "./problem";
 import type { Screen } from "./screen";
 
@@ -58,7 +60,8 @@ export type MergeRequests = RowActions &
   Discussions &
   Threads &
   Links &
-  Shown &
+  Omit<Shown, "clearAll"> &
+  ListSearch &
   Refreshes &
   PersonView &
   Pages &
@@ -71,15 +74,12 @@ export type MergeRequests = RowActions &
     readonly listing: Readonly<ShallowRef<ListLoad>>;
     readonly listedAt: Readonly<ShallowRef<number | null>>;
     readonly failure: ComputedRef<string | null>;
-    readonly search: Readonly<ShallowRef<string>>;
-    readonly clearable: ComputedRef<boolean>;
     readonly toasts: Readonly<ShallowRef<readonly Toast[]>>;
     readonly dueDates: ComputedRef<ReadonlyMap<MergeRequestIid, CalendarDay>>;
     readonly openings: Readonly<ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>>;
     findProject(): Promise<void>;
     show(): void;
     close(): void;
-    setSearch(text: string): void;
     dismissToast(id: number): void;
     setDueDate(iid: MergeRequestIid, day: CalendarDay | null): void;
   };
@@ -93,12 +93,15 @@ type Deps = {
 };
 
 type State = Deps &
-  ListState &
-  PageState & {
+  ListState & {
     readonly project: ShallowRef<GitLabProject>;
     readonly repository: ComputedRef<string | null>;
+    readonly openings: ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>;
     readonly search: ShallowRef<string>;
+    readonly pageProblem: ShallowRef<string | null>;
+    readonly toasts: Toasts;
     readonly dueDates: DueDates;
+    readonly rowActions: RowActions;
     readonly discussionQueue: DiscussionQueue;
     readonly linkQueue: LinkQueue;
     readonly threads: Threads;
@@ -169,6 +172,19 @@ function discussingOf(
   return { discussionQueue, threads, threadsRefreshed: refreshed };
 }
 
+function repliesOf(deps: Deps, rows: State["rows"]): Pick<State, "toasts" | "rowActions"> {
+  const toasts = createToasts(() => rows.value);
+  return {
+    toasts,
+    rowActions: createRowActions({
+      ...deps,
+      replied: (iid, reply) => {
+        toasts.show({ iid, ...rowReplyText(reply, iid) });
+      },
+    }),
+  };
+}
+
 function createState(deps: Deps): State {
   const project = shallowRef<GitLabProject>({ kind: "none" });
   const repository = computed(() =>
@@ -185,7 +201,9 @@ function createState(deps: Deps): State {
     search: shallowRef(""),
     listing: shallowRef<ListLoad>({ kind: "notLoaded" }),
     listedAt: shallowRef<number | null>(null),
-    ...pageState(deps, () => rows.value),
+    openings: shallowRef<ReadonlyMap<MergeRequestIid, Opening>>(new Map()),
+    pageProblem: shallowRef<string | null>(null),
+    ...repliesOf(deps, rows),
     dueDates: createDueDates(repository, deps.storage),
     ...discussingOf(
       deps,
@@ -217,22 +235,6 @@ function dueDatesOf({ dueDates }: State): Pick<MergeRequests, "dueDates" | "setD
   };
 }
 
-type SearchPart = Pick<MergeRequests, "search" | "setSearch" | "clearAll" | "clearable">;
-
-function searchOf({ search }: State, shown: Shown): SearchPart {
-  return {
-    search,
-    setSearch: (text) => {
-      search.value = text;
-    },
-    clearAll: () => {
-      shown.clearAll();
-      search.value = "";
-    },
-    clearable: computed(() => isFiltered(shown.filters.value) || search.value !== ""),
-  };
-}
-
 function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" | "close"> {
   return {
     show: () => {
@@ -246,7 +248,7 @@ function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" |
 }
 
 /** The person view over the shown rows; a list refresh reaches it through `state.viewReplaced`. */
-function personViewOf(state: State, shown: Shown): PersonView {
+function personViewOf(state: State, shown: Omit<Shown, "clearAll">): PersonView {
   const { rowsReplaced, ...view } = createPersonView({
     ...state,
     ...shown,
@@ -260,7 +262,10 @@ export function createMergeRequests(deps: Deps): MergeRequests {
   const state = createState(deps);
   const { me, rows } = state;
   const people = peopleOf(state);
-  const shown = shownOf({ ...state, openPeopleBoxes: people.openPeopleBoxes }, state.storage);
+  const { clearAll: clearFilters, ...shown } = shownOf(
+    { ...state, openPeopleBoxes: people.openPeopleBoxes },
+    state.storage,
+  );
   const view = personViewOf(state, shown);
   return {
     project: state.project,
@@ -273,7 +278,7 @@ export function createMergeRequests(deps: Deps): MergeRequests {
     ),
     ...shown,
     ...view,
-    ...searchOf(state, shown),
+    ...searchOf({ search: state.search, filters: shown.filters, clearFilters }),
     ...dueDatesOf(state),
     openings: state.openings,
     findProject: () => findProject(state),
