@@ -1,25 +1,13 @@
 {
-  "MrListFixesWeb": {
+  "MrConflictCountsCore": {
     "owned": [
-      "frontend/src/ui/MergeRequestsView.vue",
-      "frontend/src/ui/MergeRequestRow.vue",
-      "frontend/src/ui/mergeRequests.ts",
-      "frontend/src/ui/mergeRequests.test.ts",
-      "frontend/src/ui/mergeRequestActions.ts",
-      "frontend/src/ui/mergeRequestActions.test.ts",
-      "frontend/src/ui/mergeRequestsPages.ts",
-      "frontend/src/ui/mergeRequestsText.ts",
-      "frontend/src/ui/mergeRequestsText.test.ts",
-      "frontend/src/ui/mergeRequestRowReplyText.ts",
-      "frontend/src/ui/mergeRequestRowReplyText.test.ts",
-      "frontend/src/ui/MergeRequestsPage.test.ts",
-      "frontend/src/ui/mergeRequestToasts.ts",
-      "frontend/src/ui/mergeRequestToasts.test.ts",
-      "frontend/src/ui/MergeRequestToasts.vue",
-      "frontend/src/ui/AGENTS.md"
+      "crates/merge-core/src/lib.rs",
+      "crates/merge-core/src/text.rs",
+      "crates/merge-core/src/count.rs",
+      "crates/merge-core/tests/counts.rs",
+      "crates/merge-core/AGENTS.md",
+      "crates/session/src/decode.rs",
+      "crates/session/AGENTS.md"
     ]
-  },
-  "MrConflictCountsDesign": {
-    "owned": ["docs/slices/briefs/mr-conflict-counts-*.md"]
   }
 }
