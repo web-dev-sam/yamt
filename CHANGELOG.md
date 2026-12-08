@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.9] - 2026-12-08
+
 ### Changed
 
 - The review-mode button spins while the review order still waits for merge requests' discussions.
@@ -738,7 +740,8 @@ The 0.6 line as a release: everything in 0.6.0-beta.1 and 0.6.0-beta.2 below, wi
 - On Linux with an NVIDIA driver, the app switches off WebKitGTK's DMABUF renderer itself.
 - Releases for Linux (AppImage, `.deb`) and macOS (`.dmg`, unsigned).
 
-[Unreleased]: ../../compare/v0.7.8...HEAD
+[Unreleased]: ../../compare/v0.7.9...HEAD
+[0.7.9]: ../../compare/v0.7.8...v0.7.9
 [0.7.8]: ../../compare/v0.7.7...v0.7.8
 [0.7.7]: ../../compare/v0.7.6...v0.7.7
 [0.7.6]: ../../compare/v0.7.5...v0.7.6
