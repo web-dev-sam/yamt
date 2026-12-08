@@ -14,14 +14,14 @@ amends #165), #210 (D; amends #41, #108, #144); base `243c897c`. A, B, E: shape 
 failure. C: defect, cause open. D: `--ai` and `YAMT_AI` removed for the switch (owner: "instead"); design first.
 Order: web A+B+E ∥ web C ∥ design D; then D's slices; docs keeper; final.
 
-| row | slice                                             | owner    | status  | evidence |
-| --- | ------------------------------------------------- | -------- | ------- | -------- |
-| 1   | web A+B+E (`briefs/mr-review-list-web.md`)        | web-impl | running |          |
-| 2   | web C (`briefs/mr-person-pick-web.md`)            | web-impl | running |          |
-| 3   | design D (`briefs/mr-launch-design-brief.md`)     | designer | running |          |
-| 4   | D slices (from row 3's briefs)                    | mixed    | todo    |          |
-| 5   | docs keeper; final (`briefs/mr-launch-verify.md`) | mixed    | todo    |          |
-| 6   | owner check                                       | human    | todo    |          |
+| row | slice                                             | owner    | status  | evidence                                                                                                                                                                                                                                                           |
+| --- | ------------------------------------------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | web A+B+E (`briefs/mr-review-list-web.md`)        | web-impl | review  | `6abc57b6`: `withReview` (pick keeps every filter), sort icon gone, button carries its words (error colour), Discussions in header; 4888 TS tests; mutants 432 killed. Owner Q on C: same list, review mode on, Mac. Note `MrReviewListWeb.md`                     |
+| 2   | web C (`briefs/mr-person-pick-web.md`)            | web-impl | done    | no code change: not reproducible at base (fixture, page, real Linux app). Cause: review mode set Reviewer = X + ready, so the view listed only X's rows; another person regroups the same discussions, near-same order. Fixed by part A. Note `MrPersonPickWeb.md` |
+| 3   | design D (`briefs/mr-launch-design-brief.md`)     | designer | running |                                                                                                                                                                                                                                                                    |
+| 4   | D slices (from row 3's briefs)                    | mixed    | todo    |                                                                                                                                                                                                                                                                    |
+| 5   | docs keeper; final (`briefs/mr-launch-verify.md`) | mixed    | todo    |                                                                                                                                                                                                                                                                    |
+| 6   | owner check                                       | human    | todo    |                                                                                                                                                                                                                                                                    |
 
 ## Release 0.7.7 (session 63, owner: "release patch and tell me how to push the tag")
 
