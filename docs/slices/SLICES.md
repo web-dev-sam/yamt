@@ -6,6 +6,20 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Review-mode pick right after a Dock start (session 65; owner: "when I open via dock and immediately select a review mode person, the list doesnt change, when I press clear filters and repress the review mode person the list changes correctly")
+
+Defect, macOS 0.7.8, cause open; brief `briefs/mr-review-start-pick-web.md`; base `83400b17`. Shape given (OR13): the
+first pick after start sorts as a later pick does; no behaviour change if remembered filters alone explain it. Owner's
+answers: no filters set at start; button on; the order changes by itself after ~30 s; hovered after the pick, the words
+did not mention loading (agent: the words do say loading in its repro; a path where they don't is the defect). Owner
+decision: a visible sign on the button while the order waits for discussions (not only the hover words); faster fetch
+not asked for.
+
+| row | slice                                           | owner    | status | evidence                                                                                                                                                                                                                                                                                              |
+| --- | ----------------------------------------------- | -------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | web fix (`briefs/mr-review-start-pick-web.md`)  | web-impl | review | Hover words without "loading" not reproduced on Linux (page, fixture, real app launcher start: words say loading, rows move as answers land, same order as after Clear filters). Owner decision done: opener spins (`aria-busy`) while the order waits; 4913 TS tests. Note `MrReviewStartPickWeb.md` |
+| 2   | owner check on macOS (Dock start, pick at once) | human    | todo   |                                                                                                                                                                                                                                                                                                       |
+
 ## Release 0.7.8 (session 64, owner: "release patch")
 
 0.7.8 = 0.7.7 plus review mode setting only the order (its words on the button, Discussions in the title row), the

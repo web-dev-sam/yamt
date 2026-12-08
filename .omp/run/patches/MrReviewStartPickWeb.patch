@@ -1,0 +1,69 @@
+diff --git a/frontend/src/ui/MergeRequestReviewMode.vue b/frontend/src/ui/MergeRequestReviewMode.vue
+index f1cd91f..8f293c3 100644
+--- a/frontend/src/ui/MergeRequestReviewMode.vue
++++ b/frontend/src/ui/MergeRequestReviewMode.vue
+@@ -1,6 +1,7 @@
+ <script setup lang="ts">
+ import { computed, useTemplateRef } from "vue";
+ import Check from "~icons/lucide/check";
++import LoaderCircle from "~icons/lucide/loader-circle";
+ import UserRoundSearch from "~icons/lucide/user-round-search";
+ 
+ import {
+@@ -60,6 +61,7 @@ const text = computed(() => {
+   }
+ });
+ const failed = computed(() => props.sort?.kind === "failed");
++const waiting = computed(() => props.sort?.kind === "sorted" && props.sort.loading > 0);
+ defineExpose({ opener, menu, narrowBox });
+ </script>
+ 
+@@ -75,12 +77,15 @@ defineExpose({ opener, menu, narrowBox });
+       type="button"
+       aria-haspopup="menu"
+       :aria-expanded="open"
++      :aria-busy="waiting"
+       :aria-label="text"
+       class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2 pl-2.5 hover:bg-hover aria-expanded:bg-row-selected"
+       :class="{ 'border-primary': sort !== null }"
+       @click="emit('openerClick')"
+     >
++      <LoaderCircle v-if="waiting" class="size-4 animate-spin" aria-hidden="true" />
+       <UserRoundSearch
++        v-else
+         class="size-4"
+         :class="{ 'text-problem-error': failed }"
+         aria-hidden="true"
+diff --git a/frontend/src/ui/MergeRequestsPage.test.ts b/frontend/src/ui/MergeRequestsPage.test.ts
+index ba5126f..283c592 100644
+--- a/frontend/src/ui/MergeRequestsPage.test.ts
++++ b/frontend/src/ui/MergeRequestsPage.test.ts
+@@ -283,6 +283,28 @@ test("the_review_mode_button_takes_the_order_words_with_and_without_loading_rows
+   expect(html.split(attribute(sorted))).toHaveLength(3);
+ });
+ 
++test("the_review_mode_button_spins_until_every_shown_rows_discussions_are_in", async () => {
++  await fullSlice();
++  slice.click("reviewer", ANNA, false);
++  slice.setDraft("ready");
++  const off = reviewButton(await page(), REVIEW_MODE);
++  slice.review(ANNA);
++  const loading = slice.reviewSort.value;
++  if (loading?.kind !== "sorted" || loading.loading === 0) {
++    throw new Error("the fixture answers the discussions at once");
++  }
++  const early = reviewButton(await page(), reviewSortedText(slice.viewer.value, loading.loading));
++  await vi.advanceTimersByTimeAsync(PAUSE_MS * 10);
++  const late = reviewButton(await page(), reviewSortedText(slice.viewer.value, 0));
++
++  expect(off).toContain('aria-busy="false"');
++  expect(off).not.toContain("animate-spin");
++  expect(early).toContain('aria-busy="true"');
++  expect(early).toContain("animate-spin");
++  expect(late).toContain('aria-busy="false"');
++  expect(late).not.toContain("animate-spin");
++});
++
+ test("the_review_mode_button_names_a_failed_row_in_the_error_colour", async () => {
+   await fullSlice();
+   slice.review(CHIARA);

@@ -1,1 +1,16 @@
-{}
+{
+  "MrReviewStartPickWeb": {
+    "owned": [
+      "frontend/src/ui/mergeRequest*.ts",
+      "frontend/src/ui/mergeRequests*.ts",
+      "frontend/src/ui/startScreen.ts",
+      "frontend/src/ui/startScreen.test.ts",
+      "frontend/src/ui/MergeRequestsView.vue",
+      "frontend/src/ui/MergeRequestReviewMode.vue",
+      "frontend/src/ui/MergeRequest*Page.test.ts",
+      "frontend/src/mergeRequests/internal/**",
+      "frontend/src/mergeRequests/index.ts"
+    ],
+    "readonly": ["**"]
+  }
+}

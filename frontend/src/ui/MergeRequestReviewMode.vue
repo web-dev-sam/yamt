@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, useTemplateRef } from "vue";
 import Check from "~icons/lucide/check";
+import LoaderCircle from "~icons/lucide/loader-circle";
 import UserRoundSearch from "~icons/lucide/user-round-search";
 
 import {
@@ -60,6 +61,7 @@ const text = computed(() => {
   }
 });
 const failed = computed(() => props.sort?.kind === "failed");
+const waiting = computed(() => props.sort?.kind === "sorted" && props.sort.loading > 0);
 defineExpose({ opener, menu, narrowBox });
 </script>
 
@@ -75,12 +77,15 @@ defineExpose({ opener, menu, narrowBox });
       type="button"
       aria-haspopup="menu"
       :aria-expanded="open"
+      :aria-busy="waiting"
       :aria-label="text"
       class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2 pl-2.5 hover:bg-hover aria-expanded:bg-row-selected"
       :class="{ 'border-primary': sort !== null }"
       @click="emit('openerClick')"
     >
+      <LoaderCircle v-if="waiting" class="size-4 animate-spin" aria-hidden="true" />
       <UserRoundSearch
+        v-else
         class="size-4"
         :class="{ 'text-problem-error': failed }"
         aria-hidden="true"

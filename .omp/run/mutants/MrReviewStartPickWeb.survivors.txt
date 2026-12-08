@@ -1,0 +1,2 @@
+just mutants HEAD → "no Rust changes since HEAD", "no TypeScript changes since HEAD" (only a .vue and a test changed; .vue is not mutated)
+
