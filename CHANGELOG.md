@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.8] - 2026-12-08
+
 ### Added
 
 - Starting yamt from the Dock (macOS) or the app menu (Linux: the `.deb`, or an AppImage integrated with
@@ -732,7 +734,8 @@ The 0.6 line as a release: everything in 0.6.0-beta.1 and 0.6.0-beta.2 below, wi
 - On Linux with an NVIDIA driver, the app switches off WebKitGTK's DMABUF renderer itself.
 - Releases for Linux (AppImage, `.deb`) and macOS (`.dmg`, unsigned).
 
-[Unreleased]: ../../compare/v0.7.7...HEAD
+[Unreleased]: ../../compare/v0.7.8...HEAD
+[0.7.8]: ../../compare/v0.7.7...v0.7.8
 [0.7.7]: ../../compare/v0.7.6...v0.7.7
 [0.7.6]: ../../compare/v0.7.5...v0.7.6
 [0.7.5]: ../../compare/v0.7.4...v0.7.5
