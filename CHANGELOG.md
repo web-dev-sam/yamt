@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- The review-mode button spins while the review order still waits for merge requests' discussions.
+
 ## [0.7.8] - 2026-12-08
 
 ### Added

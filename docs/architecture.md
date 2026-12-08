@@ -2580,12 +2580,14 @@ it closes or unmounts open, so `shownRows` holds its row (above) until then (req
 **Review mode** (plan §2 #165, #166, #189, #209, RK62, RK63): `filters.review` (`ReviewFor`: Me or a person, never "None") is a
 field of the remembered filters, so it is stored with them and read as null unless "Discussion details" is "Load
 fully" (§5.1). `MergeRequestReviewMode.vue` (shown only with "Load fully"; props `choices`, `sort: ReviewSort | null`,
-`viewer`, `open`, `above`) is the button, Lucide `user-round-search`, `border-primary` while on (`sort` not null); its
-tooltip and accessible name say the order: `REVIEW_MODE` while off, `reviewSortedText(viewer, loading)` while sorted
-("Sorted for your review: soonest due date first, then most discussions waiting for you, then fewest discussions you
-wrote in", for a person "Anna Berg's review … waiting for Anna Berg … Anna Berg wrote in", through `viewerAddressed`,
-plus the count still loading), `reviewFailedText(viewer, iid, discussionsFailedText(failure))` when failed, the icon
-then in the error colour (`text-problem-error`). It is a second opener of the bar's one `useHoverMenu`
+`viewer`, `open`, `above`) is the button, Lucide `user-round-search`, `border-primary` while on (`sort` not null); while
+`sort` is sorted with `loading > 0` the icon is the page's spinner instead (`LoaderCircle`, `animate-spin`) and the
+button is `aria-busy`; its tooltip and accessible name say the order: `REVIEW_MODE` while off,
+`reviewSortedText(viewer, loading)` while sorted ("Sorted for your review: soonest due date first, then most
+discussions waiting for you, then fewest discussions you wrote in", for a person "Anna Berg's review … waiting for
+Anna Berg … Anna Berg wrote in", through `viewerAddressed`, plus the count still loading),
+`reviewFailedText(viewer, iid, discussionsFailedText(failure))` when failed, the icon then in the error colour
+(`text-problem-error`). It is a second opener of the bar's one `useHoverMenu`
 (`"review"`), and its menu (`MergeRequestMenu.vue`, the filters' box) lists `choices.review` (core `reviewChoices`: the
 Reviewer filter's choices without "None", in their order, narrowed above `NARROW_FROM`) as `menuitemradio` items, the
 chosen one checked. A pick calls `review(who)` (core `withReview(filters, who)`: only `review` changes; every other
