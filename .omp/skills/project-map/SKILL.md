@@ -5,7 +5,7 @@ description: Where things live in yamt, which module may depend on which, who ow
 
 # yamt — project map
 
-Verified against commit: `2b9dc4ba` (review mode and the launcher start, plan §2 #209, #210: a review-mode pick sets only `filters.review` through core `withReview`, the order's words on `MergeRequestReviewMode.vue`, its icon the page's spinner (`aria-busy`) while the order waits for discussions, Discussions in the page header; a Dock or app-menu start (`yamt --last-project`, `YAMT_LAUNCHER`) opens the last project's merge requests — `last_project.rs` in yamt-settings and src-tauri, `yamt.desktop`, `Info.plist`, `login_path.rs`, the one `unsafe` in `start_environment.rs` —, a window without a project says why (`NoProject`, `noProjectText.ts`); the AI is the settings switch `ai`, `set_ai`, `AiSetting.vue`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
+Verified against commit: `2b9dc4ba` (review mode and the launcher start, plan §2 #209, #210: a review-mode pick sets only `filters.review` through core `withReview`, the order's words on `MergeRequestReviewMode.vue`, Discussions in the page header; a Dock or app-menu start (`yamt --last-project`, `YAMT_LAUNCHER`) opens the last project's merge requests — `last_project.rs` in yamt-settings and src-tauri, `yamt.desktop`, `Info.plist`, `login_path.rs`, the one `unsafe` in `start_environment.rs` —, a window without a project says why (`NoProject`, `noProjectText.ts`); the AI is the settings switch `ai`, `set_ai`, `AiSetting.vue`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
 
 ## Core visions (ranked; lower number wins a conflict)
 
