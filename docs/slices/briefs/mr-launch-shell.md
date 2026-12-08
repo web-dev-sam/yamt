@@ -24,9 +24,20 @@ so in `deviations_from_brief`), `frontend/**` (incl. `frontend/src/ipc/bindings.
 run `just bindings-check` only to see the diff), `Cargo.lock`, `README.md`, `docs/**`, `.omp/skills/**` (design §3.3).
 
 Non-goals: Windows' Start menu (nothing comes free, decision 1); a recent-projects list or a picker (request
-non-goal); bringing a running yamt forward or a second compare window (open question 1: a launcher start while a compare
-window is open ends as `yamt --diff` does today); asking the login shell for `PATH` on macOS (open question 3); turning
-the AI on or off in an open window (design §1.5: windows opened afterwards get it); what the AI agent does.
+non-goal); bringing a running yamt forward or a second compare window (owner 2026-12-08, question 1: "the open window
+comes to the front", nothing more; a launcher start while a compare window is open ends as `yamt --diff` does today);
+a menu entry for a plain AppImage (owner, question 2: no); turning the AI on or off in an open window (design §1.5:
+windows opened afterwards get it); what the AI agent does.
+
+**Owner's answer 3 (2026-12-08): a macOS launcher start asks the login shell for `PATH`** (in scope, replaces the
+design's open question 3). Only for `StartedBy::Launcher` on macOS (`#[cfg(target_os = "macos")]`); Linux and command
+starts are untouched. Before Tauri starts and before any thread is spawned, yamt runs the user's shell (`SHELL`, else
+`/bin/zsh`) as `<shell> -i -l -c '<print PATH between two fixed markers>'` with stdin null, stdout captured, stderr
+discarded, killed after 5 s (poll `try_wait`, no helper thread). The text between the markers, when non-empty, becomes the process's `PATH` (one
+`unsafe { std::env::set_var }` with its `// SAFETY:` line: no other thread exists yet). On any failure (no shell, exit
+not 0, timeout, no markers) the `LSEnvironment` `PATH` stays and one log line says why. One function in a new
+`src-tauri/src/login_path.rs` (Owned); the marker parse is a pure function with unit tests (noise before and after the
+markers, missing marker, empty value). The `Info.plist` `PATH` stays as the fallback.
 
 ## Contract
 

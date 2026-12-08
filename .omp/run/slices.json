@@ -1,9 +1,35 @@
 {
-  "MrLaunchSettings": {
+  "MrLaunchShell": {
     "owned": [
-      "crates/settings/src/**",
-      "crates/settings/tests/**",
-      "crates/settings/AGENTS.md"
+      "src-tauri/src/args.rs",
+      "src-tauri/src/args/**",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/window.rs",
+      "src-tauri/src/start_script.rs",
+      "src-tauri/src/range.rs",
+      "src-tauri/src/range/**",
+      "src-tauri/src/ai.rs",
+      "src-tauri/src/ai/**",
+      "src-tauri/src/compare.rs",
+      "src-tauri/src/merge_requests.rs",
+      "src-tauri/src/merge_requests/project.rs",
+      "src-tauri/src/merge_requests/tests.rs",
+      "src-tauri/src/merge_requests/tests/**",
+      "src-tauri/src/second_window.rs",
+      "src-tauri/src/reviewed/tests.rs",
+      "src-tauri/src/settings.rs",
+      "src-tauri/src/commands.rs",
+      "src-tauri/src/last_project.rs",
+      "src-tauri/src/login_path.rs",
+      "src-tauri/tests/cli.rs",
+      "src-tauri/tauri.conf.json",
+      "src-tauri/yamt.desktop",
+      "src-tauri/Info.plist",
+      "src-tauri/AGENTS.md",
+      "crates/merge-requests/src/lib.rs",
+      "crates/merge-requests/src/detect.rs",
+      "crates/merge-requests/tests/detect.rs",
+      "crates/merge-requests/AGENTS.md"
     ]
   }
 }
