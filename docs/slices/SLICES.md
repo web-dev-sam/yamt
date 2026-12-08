@@ -6,6 +6,23 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Review mode, person picker, Dock start, AI switch (session 64; owner: "if I set review mode to person X it should NOT set "ready" filter, NOT set reviewer filter" …)
+
+Request `docs/slices/request-mr-review-launch.md` (parts A–E, acceptance, non-goals); proposed plan #209 (A, B, E;
+amends #165), #210 (D; amends #41, #108, #144); base `243c897c`. A, B, E: shape given, details by the orchestrator
+(OR13, owner may veto): a pick keeps every filter; the button's tooltip is the sort icon's words, error colour on
+failure. C: defect, cause open. D: `--ai` and `YAMT_AI` removed for the switch (owner: "instead"); design first.
+Order: web A+B+E ∥ web C ∥ design D; then D's slices; docs keeper; final.
+
+| row | slice                                             | owner    | status  | evidence |
+| --- | ------------------------------------------------- | -------- | ------- | -------- |
+| 1   | web A+B+E (`briefs/mr-review-list-web.md`)        | web-impl | running |          |
+| 2   | web C (`briefs/mr-person-pick-web.md`)            | web-impl | running |          |
+| 3   | design D (`briefs/mr-launch-design-brief.md`)     | designer | running |          |
+| 4   | D slices (from row 3's briefs)                    | mixed    | todo    |          |
+| 5   | docs keeper; final (`briefs/mr-launch-verify.md`) | mixed    | todo    |          |
+| 6   | owner check                                       | human    | todo    |          |
+
 ## Release 0.7.7 (session 63, owner: "release patch and tell me how to push the tag")
 
 0.7.7 = 0.7.6 plus the conflict icon's hover counts, Clear filters emptying the search, the merge-request page's
