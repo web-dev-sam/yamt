@@ -1,7 +1,9 @@
 {
-  "MrLaunchDesign": {
+  "MrLaunchSettings": {
     "owned": [
-      "docs/slices/briefs/mr-launch-*.md"
+      "crates/settings/src/**",
+      "crates/settings/tests/**",
+      "crates/settings/AGENTS.md"
     ]
   }
 }

@@ -1,0 +1,910 @@
+diff --git a/docs/slices/briefs/mr-launch-design.md b/docs/slices/briefs/mr-launch-design.md
+new file mode 100644
+index 0000000..0a9ea5b
+--- /dev/null
++++ b/docs/slices/briefs/mr-launch-design.md
+@@ -0,0 +1,314 @@
++# Dock / app-menu start opens the last project's merge requests; AI as a Settings switch — design
++
++Request: `docs/slices/request-mr-review-launch.md` part D (rules 1–6, "To be measured", Acceptance D). Design brief:
++`docs/slices/briefs/mr-launch-design-brief.md`. Proposed plan §2 #210 (amends #41's no-argument start, #108, #113, #130,
++#144, #167's `YAMT_AI`). Designer: `MrLaunchDesign`, 2026-12-08, base `d9b50538`. Recommended: option A, slices
++`mr-launch-settings.md` → `mr-launch-shell.md` → (orchestrator: `Cargo.lock` if touched, `just bindings`) →
++`mr-launch-web.md` → `mr-launch-verify.md`.
++
++Measurement note: this designer had no shell. Every fact below is read from the tree, the cargo registry, the
++installed tool's manifest or a primary web source, each cited; what only a run can show is marked `[INFERENCE]` and is a
++numbered step of `mr-launch-verify.md` (§6 lists them).
++
++## 1. What exists (facts, sourced)
++
++### 1.1 How yamt starts today
++
++| question | answer | source |
++| --- | --- | --- |
++| A start without arguments | `Invocation::Merge { repo: "." }`: the merge in the current folder; nothing to merge → a line on stderr, exit 0, **no window**; not a repository → exit 2, no window | `src-tauri/src/args/window.rs:116-118`, `args.rs:64`; `outcome.rs:48-62`; `src-tauri/tests/cli.rs:70-76` |
++| An unknown argument | refused: `unknown argument <arg>`, the usage, exit 2 | `args.rs:308`; `lib.rs:94` |
++| `yamt --mr` | `Window::Merge` + `--mr` → `Window::Compare`; `Invocation::Compare { ai, start: MergeRequests }`; the compare window looks for its project in `START_FOLDER` (`.`) through `from_start_dir` | `args/window.rs:72-77, 102`; `lib.rs:74-76, 115-119` |
++| The compare window's folder | already a parameter: `run_compare(folder, ai, start)` → `open_compare` → `merge_requests::manage(app, folder, app_folder, ai)` → `gitlab_repository(folder)`. Nothing else in the compare window reads the current folder (tabs live in the data folder) | `window.rs:75-102`; `merge_requests.rs:81-91`; `compare.rs` `manage_store_in(app, app_folder)` |
++| What the page does without a project at `--mr` | `openAtStart` shows the page only for `found`; with `none` the window silently stays on its files (an empty compare tab) — nothing says why | `frontend/src/ui/startScreen.ts:14-22` |
++| What "no project" is | `GitLabProject = None \| Found { repository }` in `yamt-merge-requests`; `gitlab_repository(folder)` is `None` for no repository, unreadable remotes, or no remote on a GitLab host (each only logged) | `crates/merge-requests/src/lib.rs:92-103`; `detect.rs:28-52` |
++| The terminal's words for it | "`<folder>` is not in a git repository with a remote on a GitLab server" | `src-tauri/src/merge_request_lookup.rs:8-15` |
++| yamt's data folder | `dirs::data_dir()/yamt` (`yamt_folder()`), no window needed (#206); range locks, reviewed marks, compare tabs live there | `window.rs:125-135`; plan §2 #206 |
++| The settings file | `<config_dir>/yamt/settings.json` (or the file `settings-location` names), not the data folder | `crates/settings/src/places.rs:8-30` |
++| Second windows | started by `second_window::spawn` with arguments always (`--diff=… --repo … --review-of=…`, or `--repo <root>`), cwd = the root, the environment inherited | `second_window.rs:26-64` |
++| One compare window at a time | the compare window takes an OS lock on `<data_dir>/yamt/compare/` before it opens (plan §2 #97); a second one ends with "another yamt --diff window is open", exit 2, **no window**. A launcher start is a compare window, so it opens nothing while another compare window (an earlier launcher start included) is open | `crates/compare/src/files.rs:27-44`; `crates/compare/src/lib.rs:116-121`; `src-tauri/src/compare.rs:21-28`; `window.rs:111-116` |
++
++### 1.2 Telling a Dock / menu start from a terminal start
++
++| question | answer | source |
++| --- | --- | --- |
++| Linux desktop entry the bundler writes | `usr/share/applications/yamt.desktop` from the template `Exec={{exec}}{{exec_arg}}`, `StartupWMClass={{exec}}`, `Terminal=false`; `exec` = the main binary (`yamt`), `exec_arg` = `""` without deep links or file associations (yamt has neither). So today `Exec=yamt`: a menu start is indistinguishable from a terminal `yamt` | tauri-bundler at tag `tauri-cli-v2.13.0`, `crates/tauri-bundler/src/bundle/linux/freedesktop/main.desktop` and `freedesktop/mod.rs` `generate_desktop_file`; `src-tauri/tauri.conf.json:19-38` |
++| The installed bundler | `cargo tauri` = tauri-cli 2.13.0 | `~/.cargo/.crates.toml:16`; `justfile:97-98` |
++| A custom desktop entry | `bundle.linux.deb.desktopTemplate`: "Path to a custom desktop file Handlebars template. Available variables: `categories`, `comment`, `exec`, `icon` and `name`" | `tauri-utils-2.10.1/src/config.rs:363-367` (the locked tauri-utils, `Cargo.lock:3506-3507`) |
++| Does the AppImage use it | yes: the AppImage bundler builds its AppDir from `debian::generate_data(&settings, …, &settings.deb().desktop_template)` and links `usr/share/applications/yamt.desktop` as the AppDir's entry | tauri-bundler `tauri-cli-v2.13.0` `bundle/linux/appimage/linuxdeploy.rs` (`bundle_project`) |
++| AppImage menu integration keeps arguments | AppImageLauncher (libappimage) rewrites only the program: `execValue[0] = appImagePath`, every argument kept; README tells AppImage users to integrate with AppImageLauncher | libappimage `src/libappimage/desktop_integration/integrator/DesktopEntryEditor.cpp` `setExecPaths`; `README.md:36-43` |
++| GNOME / KDE pinned entries | a pinned favourite / task-manager launcher is the desktop entry itself, so it runs the same `Exec` line `[INFERENCE: GNOME favourites are desktop-file ids, KDE pins `applications:<id>.desktop`]`; a running window maps to the entry by `StartupWMClass=yamt` `[INFERENCE — verify step G measures WM_CLASS]` | — |
++| macOS Dock / Finder arguments | recent macOS passes no `-psn_…` from Finder/Dock; a start through Gatekeeper's "downloaded from the internet → Open" dialog still passes `-psn_0_<n>`, which yamt refuses today as an unknown argument | Stack Overflow 52687788 (question text and environ listing); clap issue #1608 |
++| macOS Dock environment | launchd's: no `TERM`, `PWD`, `SHLVL`; `PATH=/usr/local/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin` (no `/opt/homebrew/bin`); no variable is unique to a Launch Services start. glab is found only on `PATH` | Stack Overflow 52687788; `crates/gitio/src/program.rs:4-11` |
++| A signal the macOS bundle controls | `LSEnvironment` in `Info.plist`: environment variables Launch Services sets before it starts the app (Dock, Finder, Spotlight, `open`), not set when the binary is run directly | Apple, "LSEnvironment" (bundleresources/information-property-list/lsenvironment) |
++| Can the bundle add it | Tauri merges `Info.plist` "in the same directory as the Tauri configuration file" (or `bundle.macOS.infoPlist`) into the generated one | `tauri-utils-2.10.1/src/config.rs:665-669` |
++| How the terminal reaches the macOS binary | a symlink `/usr/local/bin/yamt → /Applications/yamt.app/Contents/MacOS/yamt`: a direct run, so no `LSEnvironment` | `README.md:57-61` |
++| Starts without arguments that are not a Dock | the README's `git config alias.resolve '!yamt'` (`git resolve`), IDE tasks, scripts: no arguments, often no TTY | `README.md:107-112`; owner's VS Code task (plan §2 #144) |
++| Windows | the NSIS Start-menu shortcut has no argument option short of a full installer template or a post-install hook re-creating the shortcut; nothing comes free | `tauri-utils-2.10.1/src/config.rs:850-920` (`template`, `start_menu_folder`, hooks) |
++
++### 1.3 The AI flag today (every reader)
++
++| reader | what it does | source |
++| --- | --- | --- |
++| `args.rs` | `Ai { Off, On }`; `--ai` sets `ai_flag`; `YAMT_AI` read by `ai_from_variable` (unset/empty/`0` off); `Invocation::{Compare, Range, MergeRequest}` carry `ai`; `--unreviewed` refuses the flag, not the variable; USAGE lines for both | `args.rs:38-39, 45, 98-104, 233-239, 281, 329-334, 350-358`; `args/window.rs:86-120` |
++| `lib.rs` | `AI_VAR = "YAMT_AI"`, read once, handed to `parse` | `lib.rs:49, 55-59` |
++| `window.rs` | `WindowKind::Range { ai, start }`; `run_compare(folder, ai, start)` passes `ai` to `merge_requests::manage` | `window.rs:51-55, 75-102` |
++| `start_script.rs` | `data-ai="on"` only for `Range { ai: On }` | `start_script.rs:8-14` |
++| `range.rs` | `run_merge_request`/`run_range`/`manage_range_in` pass `ai` to `ai::manage` and `merge_requests::manage` | `range.rs:62-146` (134-135) |
++| `ai.rs` | `AiState = Off \| On(Workspace)` managed once at start; with `On` the own-pair leftover removal and the sweep of other pairs run at start | `ai.rs:20-24, 43-71` |
++| `merge_requests.rs` + `second_window.rs` | `MergeRequestState.ai`; "Show Diff" adds `--ai` to the second yamt only when `On` (#144) | `merge_requests.rs:68-91, 115-125`; `second_window.rs:45-60` |
++| frontend | `main.ts` builds the agent source and client only under `data-ai` (once, at start); `RangeStore.ai` is `readonly`; `AgentSettings` shows only with it; words name `--ai`: `AiOff` "the AI is off; start yamt with --ai to use it.", `AI_ANSWER_TEXT` "…start yamt with --ai to see it" | `frontend/src/main.ts:76-83`; `ui/rangeStore.ts:43, 63`; `ui/RangeApp.vue:205-208`; `ui/problemText.ts:62`; `ui/rangeThreadText.ts:22` |
++| app-session | `start-app --ai` passes `--ai` to the binary | `frontend/scripts/app-session/startArgs.ts:239-248, 277`; `args.ts:22` |
++| docs | README usage and AI paragraph; architecture §3.5 "Start options"; ipc-contract command list | `README.md:76, 94`; `docs/architecture.md:520-536, 655, 828` |
++
++### 1.4 Settings today
++
++| question | answer | source |
++| --- | --- | --- |
++| Shape | `StoredSettings { theme, antialiasing, keys, languageServers, agent, discussionDetails }`; one serde for the file and the IPC; no `serde(default)` on the struct (specta would export optional fields) | `crates/settings/src/lib.rs:95-115` |
++| A two-or-three-value switch, end to end | `DiscussionDetails` (`#[default] Full`, `name()` = serde spelling), file key written only when not the default, a missing key reads as the default, an unknown value `Broken` and nothing written; `set_discussion_details` = `change(…)`; command `settings::set_discussion_details`; seam `setDiscussionDetails` in `ChunkSource.ts`, `tauri.ts`, `fixtureSettings.ts`; `ui/settings.ts` `SettingsInUse` + `sameStored` (`rest satisfies Record<string, never>` forces every field); view `MergeRequestDiscussionSetting.vue` (`ChoiceButtons`) in the compare and range roots' `SettingsView` slot only | `lib.rs:70-91, 216-224, 324-335`; `file.rs:59-62, 107-119, 131-141`; `src-tauri/src/settings.rs:185-199`; `commands.rs:39`; `frontend/src/ui/settings.ts:155-171`; `MergeRequestDiscussionSetting.vue`; `CompareApp.vue:93-95`; `RangeApp.vue:205-208` |
++| When a window reads the file | once at its start for theme and antialiasing (`start_settings` in `open_and_wait`, defaults on any problem), and again by the page whenever the window gets focus | `window.rs:137-167`; `SettingsView.vue:124` |
++| How a change is written | re-read, one entry changed, written through `<file>.<pid>.tmp` and a rename (symlinks kept) | `file.rs:157-178` |
++
++### 1.5 Can a toggle reach open windows cheaply? (brief question 4)
++
++No, for the one window it matters to. A range window decides its AI once: Rust manages `Mutex<AiState>` with a
++`Workspace` on its pair and runs the leftover sweep at start (`ai.rs:43-71`); the page builds its agent source and
++client once from `data-ai` (`main.ts:76-83`) and `RangeStore.ai` is `readonly` (`rangeStore.ts:63`). Turning it on
++live needs an `Off → On` transition with the sweep under the lock, a reactive `ai` in the store and every thread view;
++turning it off live has to stop a running agent mid-answer and ask about a changed checkout (`aiClose`). That is option
++C below. The compare window needs nothing live: with the switch read by every window at its own start, the changes
++windows an open merge-request page starts afterwards read it themselves. So: **windows opened after the change get it;
++open range windows keep theirs; the switch's hint says so.**
++
++## 2. Options
++
++### Option A — a signal the bundle sets, a last-project file, the compare window says why; the AI switch read once per window start (recommended)
++
++**Data first.**
++
++- Rust, `src-tauri/src/args.rs`: `Invocation::LastProject` (new variant); `pub(crate) enum StartedBy { Command,
++  Launcher }` — the second argument of `parse` instead of `ai_variable`; `LAST_PROJECT_FLAG = "--last-project"`;
++  `Ai` and every `ai` field deleted from `Invocation`.
++- Rust, `yamt-settings`: `pub enum Ai { #[default] Off, On }` (serde `off`/`on`, file key `ai`, written only when `On`);
++  `StoredSettings.ai`; `set_ai`; `last_project.rs`: `remember_project(folder, root)` / `last_project(folder)` over one
++  file `<data_dir>/yamt/last-project` holding one absolute root and a newline.
++- Rust, `src-tauri/src/merge_requests/project.rs` (new; shell-owned IPC types, as `ResolveReply` is): `GitLabProject = None { why:
++  NoProject } | Found { repository }` (moved from the crate), `NoProject = NotRemembered | FolderGone { folder } |
++  NotOnGitLab { folder }`; `MergeRequestState.gitlab: Result<GitLabRepository, NoProject>`; `MergeRequestState.ai`
++  deleted.
++- Bundle: `src-tauri/yamt.desktop` (the template, `Exec={{exec}} --last-project`) named by
++  `bundle.linux.deb.desktopTemplate`; `src-tauri/Info.plist` with `LSEnvironment { YAMT_LAUNCHER = 1, PATH = Homebrew's
++  and the system's folders }`.
++- Web: `GitLabProject` none gains `why`; the merge-request slice's project state `{ kind: "looking" } | GitLabProject`;
++  `Problem` gains `{ action: "openMergeRequests"; why: NoProject }`; `SettingsInUse.ai`; `SettingsSource.setAi`.
++
++**The start rule** (pure, in `args::parse`): `--help`/`--version` win; an argument starting `-psn_` is skipped
++everywhere (a process serial number, never a yamt argument); `--last-project` alone → `LastProject` (with anything
++else: refused); no arguments left and `StartedBy::Launcher` → `LastProject`; no arguments and `Command` → today's
++`Merge { "." }` (rule 4); `--ai` → `unknown argument --ai` (rule 6). `lib.rs` reads `YAMT_LAUNCHER` once (set and not
++empty → `Launcher`). On Linux the desktop entry passes the flag; on macOS Launch Services sets the variable and passes
++no arguments; a terminal, `git resolve`, an IDE task and every second window pass neither (second windows always pass
++arguments, so an inherited variable changes nothing).
++
++**What opens.** `LastProject` → `last_project::launcher_folder(...)`: the remembered root if it is a folder → exactly
++`run_compare(Ok(root), StartScreen::MergeRequests)` — what `yamt --mr` inside that folder runs, with the folder handed
++in instead of `START_FOLDER` (no `chdir`); otherwise `run_compare(Err(why), MergeRequests)`. In the window
++`find_gitlab_project` answers `none { why }`; `openAtStart`, asked for the page, reports
++`{ action: "openMergeRequests", why }` to the window's problem bar instead of falling back silently. The screen: the
++compare window on its files, the bar on top saying why (the closest existing screen: what `yamt --mr` shows outside a
++GitLab repository, plus the bar every window already uses to say what could not be done).
++
++**Who remembers.** One writer function, `last_project::remember(yamt_folder, root)` (src-tauri), which logs a failure
++and never stops a window, calling `yamt_settings::remember_project`. Three call sites, each where its window learns its
++root: `lib.rs` `merge` (the merge window, `session.root()`), `range.rs` `manage_range_in` (`range.root()`), and
++`compare.rs` `manage_compare_in` (the compare window's `manage`, moved out of `window.rs` `open_compare` so a mock app
++can test it) with the root `merge_requests::manage` now returns (only when it found a GitLab project). A root that is
++not UTF-8 is not remembered (logged). Two processes: each writes its own
++`last-project.<pid>.tmp` and renames; the rename is atomic, the last one wins (§1.4).
++
++**The AI switch.** `open_with_data_folder` reads the settings once after building the app (`start_settings`, moved
++there from `open_and_wait`) and hands `stored.ai` to `manage` and `stored` to `open_and_wait`; `start_script(theme, kind,
++ai)` sets `data-ai` only for a range window with `Ai::On`. So the range window's `AiState` and its page's agent come from
++one read (decided once, #108's invariant kept). `second_window` drops `--ai`; `merge_requests::manage` takes no `ai`.
++`set_ai(current, ai)` is the one new command. The view: `ui/AiSetting.vue` ("AI agent", Off/On through `ChoiceButtons`,
++hint "Takes effect in windows opened from now on: …") in the compare and range roots' `SettingsView` slot, as "Discussion
++details" is (the merge window has no merge-request page and no range, so the switch changes nothing there).
++`AgentSettings` stays the range window's, shown while that window's AI is on (#113).
++
++**Files** (≈ 50, three slices, §4): `crates/settings/**` (6); `src-tauri/src/{args.rs, args/*, lib.rs, window.rs,
++start_script.rs, range.rs, ai.rs, merge_requests.rs, second_window.rs, settings.rs, commands.rs, last_project.rs (new)}`
++and their tests, `src-tauri/tests/cli.rs`, `src-tauri/tauri.conf.json`, `src-tauri/yamt.desktop` (new),
++`src-tauri/Info.plist` (new), `crates/merge-requests/src/{lib.rs, detect.rs}`, `crates/merge-requests/tests/detect.rs`;
++`frontend/src/ipc/{ChunkSource.ts, tauri.ts, fixtureSettings.ts, domain.ts, index.ts, fixtureMergeRequests.ts}`,
++`frontend/src/ui/{settings.ts, settingsStore.ts, store.ts, compareStore.ts, rangeStore.ts, startScreen.ts,
++mergeRequests.ts, problem.ts, problemText.ts, aiText.ts, rangeThreadText.ts, AiSetting.vue (new), CompareApp.vue,
++RangeApp.vue}` and tests, `frontend/scripts/app-session/{args.ts, startArgs.ts, start.ts}` and tests.
++
++**Risks.** (1) The custom template drifts from Tauri's default entry (icon, `StartupWMClass`) — the template copies
++tauri-cli 2.13.0's default line for line, a Rust test pins `Exec` and the config key, verify step G builds the deb and
++the AppImage and reads both entries. (2) `LSEnvironment` is read by Launch Services when it registers the app; a stale
++registration ignores a change `[INFERENCE]` — a fresh install registers anew; owner check on macOS. (3) A hard-coded
++`PATH` on macOS misses programs outside Homebrew and the system folders (open question 3). (4) `yamt --mr` outside a
++GitLab repository now shows a problem bar (was: silent) — intended (one rule for the page asked at start).
++(5) `GitLabProject` moves crates: every consumer of `{ kind: "none" }` changes once (fixtures, tests; §1.1).
++(6) A launcher start while a compare window is open opens nothing (the tabs' lock, §1.1) — kept as today's `yamt --diff`
++rule; the systems usually activate the running yamt instead `[INFERENCE]` (open question 1).
++
++**Tests.** Start rule (args): `no_arguments_merge_unless_launch_services_started_yamt`,
++`the_last_project_flag_opens_the_last_project_alone`, `a_process_serial_number_is_ignored`,
++`the_ai_flag_is_an_unknown_argument`, `arguments_win_over_the_launcher_variable`. Store (settings):
++`nothing_is_remembered_before_the_first_window`, `the_last_root_written_is_the_one_read`,
++`a_relative_or_empty_line_is_broken`, `a_file_without_ai_reads_as_off_and_off_is_not_written`,
++`ai_on_is_written_and_read_back`, `an_unknown_ai_value_is_broken_and_nothing_is_written`. Shell:
++`a_launcher_start_opens_the_remembered_folder_or_says_why`, `a_folder_without_a_gitlab_remote_answers_why`,
++`a_compare_window_remembers_only_a_found_project`, `a_range_window_remembers_its_root`,
++`show_diff_passes_no_ai_flag`, `the_desktop_entry_starts_the_last_project`,
++`the_macos_bundle_marks_a_launch_services_start`, CLI `the_ai_flag_exits_two_as_unknown`. Web: start screen reports why,
++problem words, `setAi` through every source, the switch view; app-session parsing. Real app on Linux (verify).
++
++**Visions.** 4 (`StartedBy`, `Invocation::LastProject`, `NoProject` and `Ai` as sum types; no bool bag), 2 (one
++writer of the last project, one settings read per window start for theme and AI, one switch instead of flag + variable
+++ pass-on), 3 (the desktop entry and the plist pinned by tests), 5 (no new crate, no dependency, no new screen), 1.
++
++**Cost.** Settings ≈ 200 changed lines (incl. tests); shell ≈ 700 (most of it test call sites losing `ai`); web ≈ 600.
++Three implementer runs in sequence plus `just bindings`; no new dependency.
++
++### Option B — guess the start from the environment; the last project in `settings.json`
++
++**Data.** No bundle files. `parse(args, environment: StartEnvironment { stdin_is_terminal, current_folder_is_root,
++parent_is_launchd })`; a Dock/menu start = no arguments and no terminal (macOS also: cwd `/`). `StoredSettings.
++lastProject: Option<String>`, written through `yamt_settings::change` by every window at start. AI as in A.
++
++**Files.** As A minus `yamt.desktop`, `Info.plist`, `last_project.rs`; plus a TTY probe (`std::io::IsTerminal`).
++
++**Risks.** Rule 4 broken by design: `git resolve` (`README.md:110`), the owner's VS Code task (#144) and scripts start
++yamt without arguments and without a terminal, and would open the last project instead of the merge. No variable is
++unique to a Launch Services start (§1.2), so macOS stays a guess. The last project in `settings.json` puts a
++machine-local path in a file users relocate and share (`relocate`, #57), contradicts rule 1 ("the app's data folder"),
++and makes every window start rewrite the settings file (#57: a read never rewrites it; the page re-reads it on focus).
++
++**Tests.** The guess's truth table; cannot test the launchers themselves.
++
++**Visions.** 5 (fewer files) against 2 and 4 (an inferred fact, a second job for the settings file). **Cost.** ≈ 10%
++less than A. Rejected.
++
++### Option C — A's start, with an AI switch that reaches open windows at once
++
++**Data.** As A, plus: the shell keeps `Mutex<AiState>` always and gains `turn_ai(on)` (Off → On builds the `Workspace`
++and runs the own-pair removal and the sweep under the lock; On → Off stops the agent and keeps or asks about the
++checkout); the settings view's toggle calls it in every range window (an event to every process, or each window polling
++the file on focus); the page's `RangeStore.ai` becomes a `ShallowRef<RangeStoreAi | null>`, `main.ts` builds the agent
++client lazily, every thread view and `aiClose` handle the switch mid-session.
++
++**Files.** A's plus `ai.rs` (state machine), `ui/rangeStore.ts`, `ui/rangeAi*.ts`, `ui/aiClose.ts`, `main.ts`, the thread
++views, a focus-time re-read hook in each range window; ≈ 15 more files.
++
++**Risks.** An agent stopped mid-answer, a checkout with changes when the switch goes off in another window (whose close
++question?), a sweep racing a command; every AI test doubles for the transition. The fence PM9 and the AI's state owner
++(#108: "decided once") reopen.
++
++**Visions.** 1 and 4 lose (a state machine where a constant was), for a gain only for windows already open.
++**Cost.** ≈ 2× A's web and shell work. Rejected unless the owner asks for it (§5).
++
++## 3. Recommendation
++
++Option A. It is the only option that keeps rule 4 (an explicit signal: the terminal, `git resolve`, IDE tasks and second
++windows can never look like a Dock start), uses one store with one writer, and turns the AI flag, the variable and the
++pass-on into one stored switch read once by each window. It costs three sequential slices and no dependency; its one
++behaviour change beyond the request — `yamt --mr` outside a GitLab repository now says why in the problem bar — follows
++from giving rule 3 one rule.
++
++### 3.1 Decisions (proposed plan §2 #210; the orchestrator records them, DR5)
++
++1. **Start signal.** Linux: the bundle's desktop entry runs `yamt --last-project` (template `src-tauri/yamt.desktop`,
++   `bundle.linux.deb.desktopTemplate`; the AppImage reuses it; AppImageLauncher keeps the argument). macOS: `Info.plist`
++   `LSEnvironment` sets `YAMT_LAUNCHER=1` (Dock, Finder, Spotlight, `open`); a start with no arguments and the variable
++   set is a launcher start. Windows: no launcher rule (nothing comes free); `--last-project` works from a terminal there
++   too.
++2. **`--last-project`** is a documented flag, alone (with `--help`/`--version` still winning); it is also how a user can
++   ask for the same page from a terminal.
++3. **`-psn_<…>` arguments are skipped** on every system (Gatekeeper's first open passes one; a terminal never does).
++4. **The last project** is `<data_dir>/yamt/last-project`: one absolute repository root and a newline, written at a
++   window's start by the merge window (its root), the range window (its root) and the compare window when its page found
++   a GitLab project (that repository's root); the compare window without a project writes nothing; a failure is logged
++   and never stops the window; a non-UTF-8 root is not remembered; last write wins.
++5. **The launcher start** opens the compare window on its merge-request page for the remembered root (what `yamt --mr`
++   there opens). Nothing remembered (no file, or a file yamt cannot read — logged), the folder gone, or the folder not in
++   a git repository with a GitLab remote: the compare window opens on its files and its problem bar says why.
++6. **One rule for "asked for the page at start".** `GitLabProject::None { why: NoProject }`; whenever a window started
++   on the page (`--mr`, `--diff=<range> --mr`, a launcher start) has no project, the problem bar says why. A start on the
++   files says nothing (as today).
++7. **The AI switch** is `ai` in the settings file (`"on"`; absent = off, so older files read as off), set by `set_ai`,
++   read by each window once at its start from the same read as its theme; `--ai`, `YAMT_AI`, `MergeRequestState.ai`
++   and "Show Diff"'s `--ai` are gone; the leftover sweep runs at the start of a range window while the switch is on.
++8. **The switch's place and words.** Settings → "AI agent", Off/On, in the compare and range windows; hint "Takes effect
++   in windows opened from now on: range windows answer review comments with the AI, and so do the changes windows the
++   merge-request page opens." The command and first message stay in the range window while its AI is on.
++9. **Words that named `--ai`**: `AiOff` → "the AI is off; turn it on in Settings, then open the window again.";
++   the hidden AI answer → "An AI answer — turn on the AI in Settings to see it".
++10. **macOS `PATH`** for a launcher start: `LSEnvironment` also sets `PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:
++    /bin:/usr/sbin:/sbin` so glab and git from Homebrew are found as from a terminal (open question 3).
++
++Rejected alternatives (for the row): guessing from the environment (option B: `git resolve`, IDE tasks); the last
++project in `settings.json` (relocatable, rewritten on every start); a live switch (option C); a `env VAR=1 yamt` Exec line
++(AppImageLauncher replaces the first word, `env`); a macOS launcher script as `CFBundleExecutable` (signing, a second
++program); a native dialog for rule 3 (no dialog plugin; a new screen).
++
++### 3.2 Proposed risk rows
++
++| id | risk | owner | proving test |
++| --- | --- | --- | --- |
++| RK81 | a start is misread: a terminal, `git resolve`, an IDE task or a second window with no arguments opens the last project; a Dock/menu start runs the merge start and ends with no window; the desktop entry or the plist loses the signal; `-psn_` refused | `src-tauri/src/args.rs` (`parse`, `StartedBy`), `lib.rs` (`YAMT_LAUNCHER`), `src-tauri/yamt.desktop`, `src-tauri/Info.plist`, `tauri.conf.json` `desktopTemplate` | `no_arguments_merge_unless_launch_services_started_yamt`, `arguments_win_over_the_launcher_variable`, `a_process_serial_number_is_ignored`, `the_desktop_entry_starts_the_last_project`, `the_macos_bundle_marks_a_launch_services_start`, verify step G |
++| RK82 | the last project is wrong or unusable: a subfolder or a compare window's folder without a project stored, a torn or relative line read as a folder, a gone or non-GitLab folder opening anything but the window that says why | `yamt-settings` `last_project.rs`; `src-tauri/src/last_project.rs` (`remember`, `launcher_folder`), its three callers | `the_last_root_written_is_the_one_read`, `a_relative_or_empty_line_is_broken`, `a_launcher_start_opens_the_remembered_folder_or_says_why`, `a_compare_window_remembers_only_a_found_project`, `a_range_window_remembers_its_root`, verify steps B–E |
++| RK83 | a range window whose page has an agent while its `AiState` is off (or the reverse) — two settings reads at start; the AI reached by a flag, a variable or a pass-on again; an older settings file read as on | `src-tauri/src/window.rs` `open_with_data_folder` (one read), `start_script.rs`; `yamt-settings` `Ai` | `the_start_script_marks_ai_only_for_a_range_window_with_ai_on`, `a_file_without_ai_reads_as_off_and_off_is_not_written`, `the_ai_flag_is_an_unknown_argument`, `show_diff_passes_no_ai_flag`, verify step F |
++
++### 3.3 Shared edits (the docs keeper, once, after the web slice)
++
++`README.md` (+ `.readmer`): usage block (drop `--ai`, add `yamt --last-project`), the AI paragraph (Settings → AI agent;
++drop `YAMT_AI`), a paragraph "Start from the Dock or the app menu" (the last project's merge requests; first start says
++why; Linux: the `.deb`'s entry or an AppImage integrated by AppImageLauncher). `docs/architecture.md` §3.5 (start
++options: `StartedBy`, `LastProject`, the one settings read, `WindowKind::Range { start }`), §3.6 (`ai`, `set_ai`,
++`last_project.rs`), §3.9 (`GitLabProject` is the shell's, `none { why }`), §4 and `skill://ipc-contract` (commands:
++`set_ai`; `find_gitlab_project`'s `none { why: NoProject }`; drop "`--ai` or `YAMT_AI` only", #144's pass-on).
++`skill://project-map` `tree.md` (`crates/settings/src/last_project.rs`, `src-tauri/src/last_project.rs`,
++`src-tauri/yamt.desktop`, `src-tauri/Info.plist`, `ui/AiSetting.vue`) and `state.md` (the last project: owner
++`yamt-settings` `last_project.rs`, writer `src-tauri` `last_project::remember`; the AI switch: the settings file, each
++window's copy decided at its start). `skill://risk-register`: RK81–RK83. `docs/plan.md` §2 #210 with the amendments to
++#41, #108, #113, #130, #144, #167 (DR5: the orchestrator). Each slice updates the `AGENTS.md` of the folders it owns.
++
++## 4. Slices
++
++| slice | brief | owner | needs |
++| --- | --- | --- | --- |
++| 1 | `mr-launch-settings.md` — `Ai`, `set_ai`, the last-project file | rust-impl | — |
++| 2 | `mr-launch-shell.md` — the start rule, launcher start, remembering, `GitLabProject` with why, the switch read at start, `--ai` gone, bundle files | rust-impl | 1 landed |
++| — | orchestrator: commit `Cargo.lock` if cargo touched it; `just bindings` | orchestrator | 2 landed |
++| 3 | `mr-launch-web.md` — `setAi` seam, the switch view, the page's why, words, app-session | web-impl | bindings committed |
++| 4 | `mr-launch-verify.md` — gate, WebKit fixture, real app on Linux, bundles | verifier | 3 landed; final pass after the docs keeper |
++
++Strictly sequential: each slice compiles against the previous one's types, so one implementer of this part runs at a
++time. The request's other web slices (parts A–C, E; board rows 1–2) run beside slices 1 and 2; slice 3 starts after
++they have landed, because it touches `ui/mergeRequests.ts` (the project's start state), `ui/CompareApp.vue` and
++`ui/RangeApp.vue`, which part A or E may also edit.
++
++## 5. Open questions (product)
++
++1. With a yamt window already open, a Dock click (macOS) or a click on the pinned entry (Linux) brings that window
++   forward instead of opening the last project's merge requests `[INFERENCE: the systems activate a running app]`; and
++   when the system does start a second yamt while a compare window is open (an earlier Dock start's included), it opens
++   nothing, because only one compare window can be open (#97). Should such a click always show the last project's merge
++   requests? (Cost: a "reopen" handler in every window, and a compare window without its tabs or a page in another
++   window kind.)
++2. On Linux a menu entry exists only with the `.deb` or an AppImage integrated by AppImageLauncher; an AppImage copied
++   to `~/.local/bin` (the README's first way) has none, so "add to the app menu" is not possible there. Should yamt offer
++   to add its menu entry itself?
++3. Started from the Dock, yamt finds programs only in Homebrew's and the system's folders: a glab or AI command installed
++   elsewhere (for example `~/.local/bin`) shows "not installed" there while it works from a terminal. Is that acceptable,
++   or should a Dock start ask the login shell for its `PATH`?
++
++## 6. To be measured by the verifier (`[INFERENCE]` above)
++
++G1 the deb's and the AppImage's `yamt.desktop` `Exec` lines; G2 the window's `WM_CLASS` against `StartupWMClass=yamt`;
++G3 `desktop-file-validate` on the entry if installed. macOS (`LSEnvironment`, Dock activation, `PATH`) is the owner's
++check.
+diff --git a/docs/slices/briefs/mr-launch-settings.md b/docs/slices/briefs/mr-launch-settings.md
+new file mode 100644
+index 0000000..8288ee9
+--- /dev/null
++++ b/docs/slices/briefs/mr-launch-settings.md
+@@ -0,0 +1,103 @@
++# Slice MrLaunchSettings — the AI switch in the settings file and the last-project file (yamt-settings)
++
++Feature: Dock / app-menu start and the AI switch (request `docs/slices/request-mr-review-launch.md` part D rules 1, 5;
++design `docs/slices/briefs/mr-launch-design.md` option A, decisions 4 and 7; proposed plan §2 #210, RK82, RK83). First
++slice of this part; `MrLaunchShell` starts once it has landed.
++
++## Target
++
++Owned: `crates/settings/src/**` (new: `last_project.rs`), `crates/settings/tests/**` (new: `ai.rs`,
++`last_project.rs`), `crates/settings/AGENTS.md`.
++
++Read-only: everything else — `src-tauri/**` (the shell slice calls you), `frontend/**`, `docs/**`, `.omp/skills/**`
++(the design's §3.3 lists what the docs keeper writes), `Cargo.lock` (no dependency is added).
++
++Non-goals: who calls `set_ai`, `remember_project`, `last_project` and when (shell slice); what a launcher start does
++with the answer; checking that a remembered root still exists or is a repository (shell slice); keeping more than one
++project (request non-goal: no recent-projects list); the window's words.
++
++## Contract
++
++Sourced facts, given (design §1.4): `StoredSettings` is one serde for the file and the IPC, with no `serde(default)` on
++the struct — specta-serde 0.0.12 would export every field optional (`crates/settings/src/lib.rs:95-115`, comment at
++`:109-110`); `DiscussionDetails` is the pattern for a switch (`lib.rs:70-91`: `#[default]`, `name()` = the serde
++spelling); a file key is read by `file.rs` `entry` (missing → `Default`, wrong → `Error::Broken` naming the key,
++`file.rs:131-141`) and written by `Loaded::entries` only when not the default (`file.rs:59-62`); `change` re-reads,
++edits one entry, writes (`lib.rs:324-335`); `file::write_text` writes `<file>.<pid>.tmp` then renames it over the end
++of the symlink chain, creating the folder (`file.rs:155-178`).
++
++Fixed (add-only) — `yamt-settings`, `lib.rs`:
++
++```rust
++/// The AI agent switch (plan §2 #210): every window started while it is `On` answers review comments with the AI in its
++/// range windows and passes it to the changes windows its merge-request page opens. Off by default.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[serde(rename_all = "lowercase")]
++pub enum Ai {
++    #[default]
++    Off,
++    On,
++}
++
++impl Ai {
++    /// The spelling in the settings file.
++    #[must_use]
++    pub fn name(self) -> &'static str; // "off" | "on"
++}
++
++pub struct StoredSettings {
++    // … the six fields as today, then:
++    pub ai: Ai, // file and IPC key "ai"; no serde attribute needed
++}
++
++/// Replaces `ai`; `Off` removes the key from the file.
++pub fn set_ai(places: &Places, current: &StoredSettings, ai: Ai) -> Result<SettingsRead, Error>;
++
++pub use crate::last_project::{last_project, remember_project};
++```
++
++`last_project.rs` (new; the data folder's one file of this crate):
++
++```rust
++/// Remembers `root` — a repository's absolute root as text — as the project the last yamt window opened:
++/// `<folder>/last-project`, the root and a newline, written through `file::write_text` (last write wins).
++pub fn remember_project(folder: &Path, root: &str) -> Result<(), Error>;
++
++/// The root `remember_project` wrote last; `Ok(None)` when there is no such file. A file whose line (without its
++/// trailing newline) is empty or not an absolute path is `Error::Broken`; an unreadable one `Error::ReadFailed`.
++pub fn last_project(folder: &Path) -> Result<Option<String>, Error>;
++```
++
++File key `"ai"`: `"on"` written only when `On`; absent → `Off`; any other value → `Error::Broken` (`` `ai`: … ``) and
++nothing written, like `discussionDetails`.
++
++## Change
++
++1. `Ai` and `StoredSettings.ai` in `lib.rs`; `file.rs`: the `AI` key constant, `parsed` reads it through `entry`,
++   `Loaded::entries` writes it only when `On`; `set_ai` through `change`.
++2. `last_project.rs`: the file name a `const` next to its user; `remember_project` → `write_text`; `last_project` →
++   `fs::read_to_string`, `NotFound` → `Ok(None)`, trim one trailing `\n`/`\r\n`, check absolute (`Path::is_absolute`).
++3. Tests (integration, temp folders, `tests/config/` helpers as the other files use them) — `tests/ai.rs`:
++   `a_file_without_ai_reads_as_off_and_off_is_not_written` (read leaves the text byte-identical; `set_ai(On)` then
++   `set_ai(Off)` leaves no `ai` key), `ai_on_is_written_and_read_back` (`"ai": "on"` in the file; `read` gives `On`;
++   `stored_at_start` gives `On`), `an_unknown_ai_value_is_broken_and_nothing_is_written`, `ai_crosses_the_ipc_spelled_as_in_the_file`
++   (`serde_json` of `Ai` and of `StoredSettings` → `"ai": "off"|"on"`, read back; `name()` equals the spelling),
++   `unknown_entries_are_kept` for a set_ai change. `tests/last_project.rs`: `nothing_is_remembered_before_the_first_window`,
++   `the_last_root_written_is_the_one_read` (two roots, the second read), `remembering_creates_the_folder`,
++   `a_relative_or_empty_line_is_broken`, `a_crlf_line_reads_as_its_root`.
++4. `AGENTS.md`: the new type, operation and file (the crate now also owns `<data_dir>/yamt/last-project`).
++
++`lib.rs` is already over 400 lines (RS6) with its unit tests: put the new tests in `tests/`, not in `lib.rs`.
++
++## Acceptance
++
++- `cargo test -p yamt-settings` passes with the tests above; `cargo clippy -p yamt-settings --all-targets -- -D warnings`
++  clean; `just arch-check` ok (no new dependency).
++- `just mutants HEAD` in your workspace: no survivor on a changed line, or each kept with its reason.
++- Evidence: the test run's summary lines; for `ai_on_is_written_and_read_back`, the written file's text.
++
++## Skills
++
++`skill://rust-conventions`, `skill://ipc-contract` (a type crossing the IPC; the bindings are regenerated by the
++orchestrator after the shell slice), `skill://risk-register` (RK82, RK83 as proposed in the design §3.2),
++`skill://verification`.
+diff --git a/docs/slices/briefs/mr-launch-shell.md b/docs/slices/briefs/mr-launch-shell.md
+new file mode 100644
+index 0000000..3056e06
+--- /dev/null
++++ b/docs/slices/briefs/mr-launch-shell.md
+@@ -0,0 +1,226 @@
++# Slice MrLaunchShell — the launcher start, the last project, the page's why, and the AI switch read at start (src-tauri, merge-requests)
++
++Feature: Dock / app-menu start and the AI switch (request `docs/slices/request-mr-review-launch.md` part D rules 1–6;
++design `docs/slices/briefs/mr-launch-design.md` option A, §2 A and decisions 1–7, 10; proposed plan §2 #210, RK81–RK83).
++Runs after `MrLaunchSettings` has landed (it uses `yamt_settings::{Ai, set_ai, remember_project, last_project}` and
++`StoredSettings.ai`). After this slice the orchestrator commits `Cargo.lock` if cargo changed it and runs `just
++bindings`; then `MrLaunchWeb` starts.
++
++## Target
++
++Owned: `src-tauri/src/args.rs`, `src-tauri/src/args/**`, `src-tauri/src/lib.rs`, `src-tauri/src/window.rs`,
++`src-tauri/src/start_script.rs`, `src-tauri/src/range.rs`, `src-tauri/src/range/**`, `src-tauri/src/ai.rs`,
++`src-tauri/src/ai/**`, `src-tauri/src/compare.rs`, `src-tauri/src/merge_requests.rs`,
++`src-tauri/src/merge_requests/project.rs` (new), `src-tauri/src/merge_requests/tests.rs`,
++`src-tauri/src/merge_requests/tests/**`, `src-tauri/src/second_window.rs`, `src-tauri/src/reviewed/tests.rs`,
++`src-tauri/src/settings.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/last_project.rs` (new),
++`src-tauri/tests/cli.rs`, `src-tauri/tauri.conf.json`, `src-tauri/yamt.desktop` (new), `src-tauri/Info.plist` (new),
++`src-tauri/AGENTS.md`; `crates/merge-requests/src/lib.rs`, `crates/merge-requests/src/detect.rs`,
++`crates/merge-requests/tests/detect.rs`, `crates/merge-requests/AGENTS.md`.
++
++Read-only: everything else — `crates/settings/**` (slice 1's; call it), `crates/compare/**` (the tabs' lock stays),
++the other `src-tauri/src/**` files (`outcome.rs`, `merge_request_lookup.rs`, `appimage.rs`, … — if one must change, say
++so in `deviations_from_brief`), `frontend/**` (incl. `frontend/src/ipc/bindings.ts`: regenerated by the orchestrator;
++run `just bindings-check` only to see the diff), `Cargo.lock`, `README.md`, `docs/**`, `.omp/skills/**` (design §3.3).
++
++Non-goals: Windows' Start menu (nothing comes free, decision 1); a recent-projects list or a picker (request
++non-goal); bringing a running yamt forward or a second compare window (open question 1: a launcher start while a compare
++window is open ends as `yamt --diff` does today); asking the login shell for `PATH` on macOS (open question 3); turning
++the AI on or off in an open window (design §1.5: windows opened afterwards get it); what the AI agent does.
++
++## Contract
++
++Sourced facts, given (design §1): today's no-argument start and unknown-argument refusal (`args/window.rs:116-118`,
++`args.rs:308`); the compare window already takes its folder as a parameter and nothing else in it reads the current
++folder (`window.rs:75-102`, `merge_requests.rs:81-91`); one compare window at a time (`crates/compare/src/
++files.rs:27-44`); Tauri's default desktop entry `Exec={{exec}}{{exec_arg}}`, `StartupWMClass={{exec}}`, `exec_arg` empty
++for yamt; `bundle.linux.deb.desktopTemplate` is used by the deb and the AppImage (tauri-cli 2.13.0 `freedesktop/
++main.desktop`, `appimage/linuxdeploy.rs`; `tauri-utils-2.10.1/src/config.rs:363-367`); `bundle.macOS.infoPlist` is merged
++into the bundle's `Info.plist` (`config.rs:665-669`); `LSEnvironment` is set by Launch Services only (Apple docs);
++recent macOS passes no `-psn_` from the Dock, Gatekeeper's Open does (SO 52687788, clap #1608); every second window gets
++arguments (`second_window.rs:26-64`).
++
++Fixed — `src-tauri` (`pub(crate)`):
++
++```rust
++// args.rs
++/// Who started yamt, as far as it can tell: Launch Services on macOS sets `YAMT_LAUNCHER` (the bundle's Info.plist
++/// `LSEnvironment`); everything else — a terminal, git, an IDE task, a second window — is a command.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub(crate) enum StartedBy { Command, Launcher }
++
++pub(crate) const LAST_PROJECT_FLAG: &str = "--last-project";
++
++pub(crate) enum Invocation {
++    Merge { repo: PathBuf },
++    Compare { start: StartScreen },                                       // `ai` removed
++    Range { spec: RangeSpec, repo: PathBuf, start: StartScreen, range_of: RangeOf }, // `ai` removed
++    MergeRequest { iid: MergeRequestIid, repo: PathBuf, start: StartScreen },        // `ai` removed
++    Unreviewed { iid: MergeRequestIid, repo: PathBuf },
++    /// `--last-project`, or a launcher start without arguments: the last project's merge-request page (plan §2 #210).
++    LastProject,
++    Help,
++    Version,
++}
++// `enum Ai` and `ai_from_variable` deleted; every `Ai` in src-tauri is `yamt_settings::Ai`.
++
++pub(crate) fn parse(args: Vec<OsString>, started_by: StartedBy) -> Result<Invocation, String>;
++
++// lib.rs
++const LAUNCHER_VAR: &str = "YAMT_LAUNCHER"; // replaces AI_VAR; set and not empty → StartedBy::Launcher
++
++// window.rs
++pub(crate) enum WindowKind { Merge, Compare { start: StartScreen }, Range { start: StartScreen } } // `ai` removed
++pub(crate) fn run_compare(folder: Result<PathBuf, NoProject>, start: StartScreen) -> Ending;
++/// Reads the settings once after building the app; `manage` gets the switch, `open_and_wait` the whole read.
++pub(crate) fn open_with_data_folder(
++    kind: WindowKind,
++    manage: impl FnOnce(&App, &Path, Ai) -> Result<String, String>,
++    at_exit: impl FnOnce(&AppHandle),
++) -> tauri::Result<Ending>;
++
++// start_script.rs — `data-ai="on"` exactly for (Range, Ai::On)
++pub(crate) fn start_script(theme: Theme, kind: WindowKind, ai: Ai) -> String;
++
++// compare.rs — the compare window's `manage` (moved out of window.rs `open_compare`): tabs, the page's state, and the
++// found project's root remembered; answers the title (`COMPARE_TITLE`, moved here).
++pub(crate) fn manage_compare_in<R: Runtime>(
++    app: &App<R>,
++    folder: Result<&Path, NoProject>,
++    app_folder: &Path,
++) -> Result<String, String>;
++
++// merge_requests.rs
++/// Looks for the GitLab project in `folder` (or keeps why there is none); returns the found repository's root.
++pub(crate) fn manage<R: Runtime>(app: &App<R>, folder: Result<&Path, NoProject>, app_folder: &Path) -> Option<PathBuf>;
++// MergeRequestState { gitlab: Result<GitLabRepository, NoProject>, … } — field `ai` deleted
++// find_gitlab_project(state) -> GitLabProject   (the shell's type below; command name unchanged)
++
++// merge_requests/project.rs (new) — IPC types, tag `kind`, camelCase
++#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub(crate) enum GitLabProject {
++    /// No project; `why` is what the window says when it was asked to open its merge-request page.
++    None { why: NoProject },
++    /// A repository with a remote on a GitLab server; `repository` = the absolute common git dir, the filters' key.
++    Found { repository: String },
++}
++#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, specta::Type)]
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub(crate) enum NoProject {
++    /// A launcher start before any window opened a project (or the last-project file unreadable: logged).
++    NotRemembered,
++    /// The remembered root is no longer a folder.
++    FolderGone { folder: String },
++    /// `folder` (absolute, lossy UTF-8) is not in a git repository with a remote on a GitLab server.
++    NotOnGitLab { folder: String },
++}
++
++// last_project.rs (new)
++/// Remembers `root` as the last project (`yamt_settings::remember_project` in `yamt_folder`); a non-UTF-8 root or a
++/// failed write is logged at `warn` and never stops the window.
++pub(crate) fn remember(yamt_folder: &Path, root: &Path);
++/// What a launcher start opens: the remembered root while it is a folder; else why not. A read error is logged and is
++/// `NotRemembered`.
++pub(crate) fn launcher_folder(yamt_folder: &Path) -> Result<PathBuf, NoProject>;
++
++// settings.rs — the one new command, as set_discussion_details (settings.rs:185-199), registered in commands.rs
++pub(crate) fn set_ai<R: Runtime>(window: WebviewWindow<R>, current: StoredSettings, ai: Ai) -> Result<SettingsRead, IpcError>;
++```
++
++Fixed — `yamt-merge-requests`: `GitLabProject` is deleted from the crate (it moves to the shell above);
++`GitLabRepository::project()` becomes `pub fn repository(&self) -> String` (the absolute common git dir, as today's
++`Found.repository`). `gitlab_repository(folder) -> Option<GitLabRepository>` is unchanged.
++
++**The start rule** (in `parse`, help and version still winning): an argument starting `-psn_` is skipped wherever it
++stands (not as `--repo`'s value); `--last-project` alone → `LastProject`; with any other argument →
++`Err("give --last-project alone")`; no other argument and `StartedBy::Launcher` → `LastProject`; no argument and
++`Command` → `Merge { "." }`; arguments always win over the launcher (`--repo p` + `Launcher` → `Merge { p }`); `--ai` →
++`unknown argument --ai`; `YAMT_AI` is read by nobody. USAGE: drop the `--ai` and `YAMT_AI` lines; add `yamt
++--last-project` to the synopsis and an option line saying it opens the merge-request page of the last repository a yamt
++window opened, and that the desktop's app menu and the macOS Dock start yamt this way. `--unreviewed`'s refusal of the
++`--ai` flag goes with the flag.
++
++**What opens.** `Invocation::LastProject` → the folder is `last_project::launcher_folder(&yamt_folder)` (no data folder
++from `window::yamt_folder()` → `Err(NotRemembered)`, logged), then `run_compare(folder, StartScreen::MergeRequests)`.
++`Invocation::Compare { start }` →
++`run_compare(Ok(from_start_dir(START_FOLDER)), start)`. In `merge_requests::manage`: `Ok(folder)` →
++`gitlab_repository(folder)`, `None` → `NotOnGitLab { folder: std::path::absolute(folder) lossy }`; `Err(why)` kept.
++
++**Remembering.** `last_project::remember` is called by: `lib.rs` `merge` once `startup` answers a window
++(`session.root()`, the folder from `window::yamt_folder()`, skipped with a log line when there is none); `range.rs`
++`manage_range_in` (`range.root()`, its `app_folder`); `compare.rs` `manage_compare_in` with `merge_requests::manage`'s
++root, only when found. Nothing else writes the file.
++
++**The AI switch.** `open_with_data_folder` builds the app, reads `start_settings(app.path())` once (moved from
++`open_and_wait`, which now takes `&StoredSettings`; `open_merge` reads it the same way), calls `manage(&app,
++&yamt_folder, stored.ai)` and builds the window with `start_script(stored.theme, kind, stored.ai)`. `run_range`'s
++`manage` hands its `Ai` to `manage_range_in` → `ai::manage` (unchanged behaviour per value). `second_window::
++range_arguments` never adds `--ai`; `start_range(range)` loses its `ai` parameter; `MergeRequestState.ai` is gone.
++
++**Bundle files.** `src-tauri/yamt.desktop`: tauri-cli 2.13.0's default template line for line, with
++`Exec={{exec}} --last-project` and no `MimeType` block. `tauri.conf.json`: `"linux": { "deb": { "desktopTemplate":
++"yamt.desktop" } }` and `"macOS": { "infoPlist": "Info.plist" }` under `bundle`. `src-tauri/Info.plist`: a plist 1.0
++`dict` with only `LSEnvironment` = { `YAMT_LAUNCHER` = `1`, `PATH` = `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:
++/usr/sbin:/sbin` }.
++
++## Change
++
++1. `crates/merge-requests`: delete `GitLabProject`, rename `project()` → `repository()`; `tests/detect.rs` asserts the
++   repository text / `None` instead of the enum.
++2. `args.rs`, `args/window.rs`: the start rule above; delete `Ai`, `ai_from_variable`, `ai_flag`; `Invocation` without
++   `ai`; `LastProject` in every exhaustive match (`named`, `unreviewed`, `lib.rs` `log_default`, `run_invocation`).
++3. `merge_requests/project.rs` + `merge_requests.rs`: the types, `manage` (no `ai`), `find_gitlab_project` from
++   `state.gitlab`; every `state.gitlab` reader (`opened`, `resolved`, `continued`, `local_merge`, the list, discussions,
++   people, links, description, threads, previews, job logs) treats `Err(_)` as today's `None` (same replies, same
++   `NO_PROJECT` words).
++4. `last_project.rs`; `lib.rs` (`LAUNCHER_VAR`, `LastProject`, `merge` remembers); `compare.rs` `manage_compare_in`;
++   `window.rs` (`run_compare`, `open_with_data_folder`, `open_and_wait`, `WindowKind`); `start_script.rs`; `range.rs`
++   (remember; `Ai` from `open_with_data_folder`); `ai.rs` (`yamt_settings::Ai`); `second_window.rs`.
++5. `settings.rs` `set_ai` + `commands.rs`.
++6. Bundle files and `tauri.conf.json`.
++7. Tests (below); `AGENTS.md` of `src-tauri` and `crates/merge-requests`.
++
++## Acceptance
++
++Tests (names as written; each fails before the change where it pins new behaviour):
++
++- `args/tests.rs`: `no_arguments_merge_unless_launch_services_started_yamt` (`[]` + `Command` → `Merge { "." }`; `[]` +
++  `Launcher` → `LastProject`), `the_last_project_flag_opens_the_last_project_alone` (alone; with `--mr`, `--diff`,
++  `--repo p` refused; with `--help` → `Help`), `a_process_serial_number_is_ignored` (`["-psn_0_1234"]` + `Launcher` →
++  `LastProject`, + `Command` → `Merge`; `["--diff", "-psn_0_1"]` → `Compare`), `arguments_win_over_the_launcher_variable`,
++  `the_ai_flag_is_an_unknown_argument` (`["--ai"]`, `["--diff", "--ai"]`, `["--diff=!12", "--unreviewed", "--ai"]` →
++  `unknown argument --ai`), `the_usage_names_last_project_and_no_ai` (no `--ai`, no `YAMT_AI`),
++  `the_desktop_entry_starts_the_last_project` (`include_str!` of `tauri.conf.json` names `yamt.desktop` under
++  `bundle.linux.deb.desktopTemplate`; the template has `Exec={{exec}} ` + `LAST_PROJECT_FLAG`, `StartupWMClass={{exec}}`,
++  `Icon={{icon}}`, `Name={{name}}`, `Terminal=false`, `Type=Application`, `Categories={{categories}}`).
++- `lib.rs` tests: `the_macos_bundle_marks_a_launch_services_start` (`tauri.conf.json` `bundle.macOS.infoPlist` =
++  `Info.plist`; the file has `LSEnvironment` with `LAUNCHER_VAR` and a `PATH` holding `/opt/homebrew/bin`).
++- `last_project.rs` tests: `a_launcher_start_opens_the_remembered_folder_or_says_why` (nothing → `NotRemembered`; a
++  broken file → `NotRemembered`; a removed folder → `FolderGone { its text }`; an existing folder → `Ok`),
++  `a_non_utf8_root_is_not_remembered` (unix).
++- `merge_requests/tests.rs`: `a_folder_without_a_gitlab_remote_answers_why` (`{ "kind": "none", "why": { "kind":
++  "notOnGitLab", "folder": <absolute> } }`; today's `a_repository_with_a_gitlab_remote_is_found_and_one_without_is_none`
++  adapted), `a_launcher_start_without_a_project_answers_not_remembered`, `show_diff_passes_no_ai_flag` (replaces
++  `a_range_window_s_merge_request_state_keeps_its_own_ai`; `range_arguments` holds no `--ai`).
++- `compare.rs` tests: `a_compare_window_remembers_only_a_found_project` (a GitLab repo → the file holds its root; a plain
++  repo → no file).
++- `range/tests.rs`: `a_range_window_remembers_its_root`.
++- `start_script.rs`: `the_start_script_marks_ai_only_for_a_range_window_with_ai_on` (range+on yes; range+off, compare+on,
++  merge+on no).
++- `second_window.rs`: the two range-argument tests without the `ai` loop, parsed with `StartedBy::Command`.
++- `tests/cli.rs`: `the_ai_flag_exits_two_as_unknown` (exit 2, stderr `unknown argument --ai` and the usage, which names
++  `--last-project`).
++
++Commands: `cargo test -p yamt-app -p yamt-merge-requests`, `cargo clippy --workspace --all-targets -- -D warnings`,
++`just arch-check`, `just bindings-check` (expected to differ: paste the diff's summary — `setAi`, `Ai`, `NoProject`,
++`GitLabProject.none.why`, `StoredSettings.ai`), `just mutants HEAD` (survivors on changed lines killed or kept with
++their reason). Smoke: `cargo run -p yamt-app -- --ai` → exit 2, `yamt: unknown argument --ai`; `-- --help` shows
++`--last-project`, no `--ai`/`YAMT_AI` (paste both).
++
++## Skills
++
++`skill://rust-conventions` (RS17 for the `YAMT_LAUNCHER` read, at the place `lib.rs:55` reads `YAMT_AI` today),
++`skill://ipc-contract` (IPC4/IPC9: a new command and new types — report them in `deviations_from_brief`),
++`skill://risk-register` (RK81–RK83 as proposed in the design §3.2; RK47's window claim and RK79's range start are
++touched only by call-site changes), `skill://decision-record`, `skill://verification`.
+diff --git a/docs/slices/briefs/mr-launch-verify.md b/docs/slices/briefs/mr-launch-verify.md
+new file mode 100644
+index 0000000..fc64519
+--- /dev/null
++++ b/docs/slices/briefs/mr-launch-verify.md
+@@ -0,0 +1,91 @@
++# Slice mr-launch-verify — the gate, the WebKit fixture, the real app on Linux and the bundles' desktop entry
++
++Design: `docs/slices/briefs/mr-launch-design.md` option A (§6 lists the facts only a run shows). Request:
++`docs/slices/request-mr-review-launch.md` part D and "Acceptance" (real app on Linux: desktop-entry start → the last
++project's merge-request page; first start → the window that says why; the switch kept across a restart; `just check`).
++Proposed plan §2 #210, RK81–RK83. Recipes: `skill://verification`; windows only on a private display, screenshots only
++from the session or the private display.
++
++## Target
++
++**Owned:** none (read-only commands; your scratch folder only).
++
++**Read-only:** the whole tree.
++
++**Needs:** `MrLaunchSettings`, `MrLaunchShell` (with `just bindings` committed) and `MrLaunchWeb` committed. **Smoke
++pass** (B–H, no `just check`) once `MrLaunchWeb` is committed. **Final pass** once the docs keeper has applied the
++design's §3.3 (`just map-check` names the new files): `just check` once, then B–H.
++
++**Non-goals:** fixing anything; `just mutants`; macOS and the owner's own desktop (handed on below); Windows.
++
++## Contract
++
++Words (brief `mr-launch-web.md` "Words"): "AI agent", "Off"/"On", the hint "Takes effect in windows opened from now
++on: …"; the bar "Could not open the merge requests: " + "yamt has not opened a project yet. …" / "`<folder>`, the project
++yamt opened last, is gone." / "`<folder>` is not in a git repository with a remote on a GitLab server.". The flag
++`--last-project`; the file `<HOME>/.local/share/yamt/last-project` under app-session (it removes `XDG_DATA_HOME`,
++`frontend/scripts/app-session/start.ts:106-119`; `--home <dir>` keeps a home across sessions, `args.ts:25`); the
++settings file `<HOME>/.config/yamt/settings.json`. Build the debug app with its pages as `skill://verification` says.
++Scenario with a GitLab remote: `scripts/mr-conflict-repo.sh <dir>` + `--glab mr-conflicts` (`tests/glab/README.md`);
++`<a...b>` below is any two of that repository's branches (`git -C <dir> branch`).
++
++## Change (the steps)
++
++**A. Gate (final pass only).** `just check` → pass, or the failing recipe and its first 30 lines.
++
++**B. WebKit fixture.** As brief `mr-launch-web.md` "WebKit fixture": the "AI agent" section in the compare and range
++fixtures (Off pressed, hint, On after a press), and `start-fixture --diff --open-mr`'s bar text; shots dark and light.
++
++**C. First start (rule 3).** Fresh home `H` (`<scratch>/h`): `just app-session start-app --name l1 --home H
++--last-project`. `read` the window kind (`document.documentElement.dataset.window` = `compare`), the problem bar's text
++(the "has not opened a project yet" words) and whether the merge-request page is shown (it is not); shot; stop.
++`ls H/.local/share/yamt/last-project` → absent.
++
++**D. Remembered by the page, opened by the launcher start (rules 1, 2).** `scripts/mr-conflict-repo.sh
++<scratch>/rc`; `start-app --name c --home H --diff --dir <scratch>/rc --glab mr-conflicts`; `cat
++H/.local/share/yamt/last-project` = the repository's root and a newline; stop. `start-app --name l2 --home H
++--last-project --glab mr-conflicts`: the merge-request page is open on its own (read its heading and the first rows'
++`!iid`s), the same rows as `start-app --diff --dir <scratch>/rc --glab mr-conflicts --mr` shows (run it after, compare
++the read lists); shots; stop.
++
++**E. Merge and range windows remember; gone and non-GitLab folders say why.** `start-app --name m --home H
++--fresh-repo` (a merge window); `cat` the file = that repository's root; stop; `start-app --name l3 --home H
++--last-project` → the bar "`<that root>` is not in a git repository with a remote on a GitLab server."; stop.
++`start-app --name r --home H --range <a...b> --repo <scratch>/rc` → the file = `<scratch>/rc`'s root; stop. Write
++`<scratch>/gone` into the file after `rm -rf <scratch>/gone`; `--last-project` → the bar "`<scratch>/gone`, the project
++yamt opened last, is gone."; stop.
++
++**F. The switch across a restart (rules 5, 6).** `start-app --name s1 --home H --diff`: Settings → "AI agent" Off
++pressed; press On; `grep '"ai"' H/.config/yamt/settings.json` → `"ai": "on"`; stop. `start-app --name s2 --home H
++--diff`: Settings shows On pressed; stop. `start-app --name s3 --home H --range <a...b> --repo <scratch>/rc`:
++`document.documentElement.dataset.ai` = `on` and the threads offer "Ask AI"; stop. Press Off in a window, stop, start a
++range window again → `dataset.ai` undefined. With On and the merge-request page in the compare window, press "Show Diff"
++on a row: the app log's "starting a second window" line lists no `--ai` (paste it). `target/debug/yamt --ai` → exit 2,
++`yamt: unknown argument --ai` and the usage; `target/debug/yamt --help` names `--last-project` and neither `--ai` nor
++`YAMT_AI`; `target/debug/yamt --last-project --diff` → exit 2 with the "alone" refusal (paste all three).
++
++**G. The bundles' desktop entry (RK81; design §6 G1–G3).** `cargo tauri build --debug --bundles deb,appimage` (or the
++release form `skill://verification` names). G1: `dpkg-deb -x <the .deb> <scratch>/deb` and `cat
++<scratch>/deb/usr/share/applications/yamt.desktop`; `<the .AppImage> --appimage-extract` in `<scratch>/ai` and `cat
++squashfs-root/yamt.desktop`: both `Exec=yamt --last-project`, `StartupWMClass=yamt`, `Icon=yamt`, `Name=yamt`. G3:
++`desktop-file-validate` on both if installed (else say so). G2: during step D's `l2` session, the window's `WM_CLASS`
++on the private display (`DISPLAY=<session display> xprop -id $(xdotool search --onlyvisible --name 'yamt' | head -1)
++WM_CLASS`, or the tool at hand) — paste it beside `StartupWMClass`.
++
++**H. A real desktop-entry start (optional, if `gio` is installed).** On a private display (`xvfb-run -a`), with
++`HOME=H`, `XDG_CONFIG_HOME=H/.config`, no `XDG_DATA_HOME`, and a scratch folder holding a `yamt` link to
++`target/debug/yamt` first on `PATH`: `gio launch <scratch>/deb/usr/share/applications/yamt.desktop`; after 5 s the
++window's title (`xprop -root _NET_ACTIVE_WINDOW`, then `_NET_WM_NAME`) is "Compare — yamt" and a root-window shot shows
++the merge-request page of step D's repository; then kill it. Say if skipped and why.
++
++## Acceptance
++
++Each step: pass/fail with the read texts, file contents, log lines and exit codes pasted verbatim; screenshots' paths.
++RK81–RK83's verify steps (C–G) reported by number.
++
++Owner check (hand on, not run): **Linux** — install the `.deb` (or integrate the AppImage with AppImageLauncher), open
++a project once (`yamt --mr` in a GitLab repository), quit every yamt, start yamt from the app menu and from a pinned
++entry: its merge-request page opens. **macOS** — install the `.app`, open a project once from a terminal, quit every
++yamt, "Keep in Dock", click: the merge-request page opens and lists the merge requests (glab found); with a yamt window
++already open the click only brings it forward (open question 1). **Both** — Settings → AI agent On, open a changes
++window from the page: "Ask AI" is there; restart: still On.
+diff --git a/docs/slices/briefs/mr-launch-web.md b/docs/slices/briefs/mr-launch-web.md
+new file mode 100644
+index 0000000..9f3804f
+--- /dev/null
++++ b/docs/slices/briefs/mr-launch-web.md
+@@ -0,0 +1,146 @@
++# Slice MrLaunchWeb — the AI switch in Settings, the page's "why" at start, the words that named `--ai`, app-session
++
++Feature: Dock / app-menu start and the AI switch (request `docs/slices/request-mr-review-launch.md` part D rules 3, 5,
++6; design `docs/slices/briefs/mr-launch-design.md` option A, decisions 5, 6, 8, 9; proposed plan §2 #210). Starts once
++`MrLaunchShell` has landed and the orchestrator has committed `just bindings`, and after board rows 1–2 (parts A–C,
++E) have landed (shared files `ui/mergeRequests.ts`, `ui/CompareApp.vue`, `ui/RangeApp.vue`).
++
++## Target
++
++Owned: `frontend/src/ipc/ChunkSource.ts`, `frontend/src/ipc/tauri.ts`, `frontend/src/ipc/tauri.test.ts`,
++`frontend/src/ipc/fixtureSettings.ts`, `frontend/src/ipc/fixtureSettings.test.ts`, `frontend/src/ipc/domain.ts`,
++`frontend/src/ipc/index.ts`, `frontend/src/ipc/mergeRequestDomain.ts`, `frontend/src/ipc/fixtureMergeRequests.ts`,
++`frontend/src/ipc/fixtureMergeRequests.test.ts`, `frontend/src/ipc/AGENTS.md`; `frontend/src/ui/settings.ts`,
++`frontend/src/ui/settings.test.ts`, `frontend/src/ui/settingsStore.ts`, `frontend/src/ui/settingsStore.test.ts`,
++`frontend/src/ui/store.ts`, `frontend/src/ui/compareStore.ts`, `frontend/src/ui/compareStore.test.ts`,
++`frontend/src/ui/rangeStore.ts`, `frontend/src/ui/rangeStore.test.ts`, `frontend/src/ui/startScreen.ts`,
++`frontend/src/ui/startScreen.test.ts`, `frontend/src/ui/mergeRequests.ts`, `frontend/src/ui/mergeRequests.test.ts`,
++`frontend/src/ui/problem.ts`, `frontend/src/ui/problem.test.ts`, `frontend/src/ui/problemText.ts`,
++`frontend/src/ui/problemText.test.ts`, `frontend/src/ui/aiText.ts`, `frontend/src/ui/aiText.test.ts`,
++`frontend/src/ui/rangeThreadText.ts`, `frontend/src/ui/rangeAiView.test.ts`, `frontend/src/ui/AiSetting.vue` (new),
++`frontend/src/ui/CompareApp.vue`, `frontend/src/ui/RangeApp.vue`, `frontend/src/ui/AGENTS.md`;
++`frontend/scripts/app-session/args.ts`, `args.test.ts`, `startArgs.ts`, `startArgs.test.ts`, `start.ts`.
++
++Read-only: everything else — `frontend/src/ipc/bindings.ts` (generated), `frontend/src/main.ts` (it keeps reading
++`data-ai` as today), `frontend/src/agent/**`, the AI views (`AgentSettings.vue`, `AiTurn`, `AiStep`, `EditDiff`,
++`aiClose`), `frontend/src/mergeRequests/**`, the page views (`ui/MergeRequest*.vue`), `src-tauri/**`, `crates/**`,
++`README.md`, `docs/**`, `.omp/skills/**` (design §3.3). A test file outside `Owned` that only needs a fixture literal
++updated for the new `GitLabProject` or `StoredSettings` shape: change it and list it in `deviations_from_brief`.
++
++Non-goals: switching the AI in an open window (design §1.5); the switch in the merge window (no merge-request page and
++no range there, as "Discussion details", #163); showing the agent's command fields outside the range window (#113 kept:
++`AgentSettings` while that window's AI is on); a project picker; anything the page does once it found a project.
++
++## Contract
++
++Generated (after `just bindings`, from the shell slice's contract):
++
++```ts
++export type Ai = "off" | "on";
++export type StoredSettings = { /* the six fields */ ai: Ai };
++export type NoProject =
++  | { kind: "notRemembered" }
++  | { kind: "folderGone"; folder: string }
++  | { kind: "notOnGitLab"; folder: string };
++export type GitLabProject = { kind: "none"; why: NoProject } | { kind: "found"; repository: string };
++commands.setAi(current: StoredSettings, ai: Ai): Promise<Result<SettingsRead, IpcError>>;
++```
++
++Fixed (add-only):
++
++```ts
++// ipc/ChunkSource.ts (SettingsSource), tauri.ts, fixtureSettings.ts — as setDiscussionDetails
++setAi(current: StoredSettings, ai: Ai): Promise<SourceResult<SettingsRead>>;
++// ipc/domain.ts: `export type Ai = Generated.Ai` (as DiscussionDetails); mergeRequestDomain.ts:
++export type NoProject = Readonly<Generated.NoProject>;  // GitLabProject's alias unchanged
++
++// ui/settings.ts
++SettingsInUse.ai: Ai;            // startSettings: "off"
++SettingsActions.setAi(ai: Ai): Promise<void>;   // and "setAi" in settingsStore.ts's SettingsStore Pick
++
++// ui/mergeRequests.ts — the project before its first answer is not "none"
++export type ProjectState = { readonly kind: "looking" } | GitLabProject;   // initial { kind: "looking" }
++
++// ui/problem.ts
++| { readonly action: "openMergeRequests"; readonly why: NoProject }
++
++// ui/startScreen.ts
++export async function openAtStart(
++  mergeRequests: MergeRequests,
++  screen: StartScreen,
++  report: (problem: Problem) => void,
++): Promise<void>;
++// after findProject, only for screen "mergeRequests": found → show(); none → report({ action:
++// "openMergeRequests", why }); looking (the find failed and reported itself) → nothing. A "files" start reports nothing.
++```
++
++Words (exact):
++
++- Settings section `ui/AiSetting.vue` (in `aiText.ts`, `AI_SWITCH_TEXT`): heading "AI agent"; `ChoiceButtons` "Off" /
++  "On" (pressed = `settings.ai`, pick → `setAi`); hint "Takes effect in windows opened from now on: range windows answer
++  review comments with the AI, and so do the changes windows the merge-request page opens." Built as
++  `MergeRequestDiscussionSetting.vue` (section `aria-labelledby`, `h3`, hint `p.mt-1.text-fg-muted`). Placed in
++  `CompareApp.vue`'s and `RangeApp.vue`'s `SettingsView` slot after `MergeRequestDiscussionSetting` (range: before
++  `AgentSettings`). Not added to `windowFence.ts` `AI_FILES` (the compare window shows it).
++- `problemText.ts`: "Could not open the merge requests: " followed by — `notRemembered`: "yamt has not opened a project
++  yet. Start yamt once in a repository (yamt --mr there opens its merge requests); later starts from the Dock or the app
++  menu open that project's merge requests." — `folderGone`: "`<folder>`, the project yamt opened last, is gone." —
++  `notOnGitLab`: "`<folder>` is not in a git repository with a remote on a GitLab server." (no backticks in the text;
++  the folder as sent). `AiOff`: "the AI is off; turn it on in Settings, then open the window again."
++- `rangeThreadText.ts` `AI_ANSWER_TEXT`: "An AI answer — turn on the AI in Settings to see it".
++
++Fixture: `fixtureMergeRequests.ts` answers no script with `{ kind: "none", why: { kind: "notOnGitLab", folder:
++"/home/sam/notes" } }` (a named constant).
++
++app-session: `start-app --ai` is refused: "start-app --ai is gone: the AI is a setting now; pass --settings
++'{"ai":"on"}'" (`start-fixture --ai` unchanged: the fixture's `?ai`). `start-app --last-project` is an opening of its
++own (`Opening` gains `{ kind: "lastProject" }`): the app gets exactly `["--last-project"]`, no repository is made, the
++driver starts in the session folder (not a repository), `--glab <scenario>` is accepted with it, `--repo`, `--fresh-repo`,
++`--diff`, `--range` and `--mr` are refused with it. `start-fixture --open-mr` is accepted without `--mr` (the page asked
++for with no project: `?diff&open=mergeRequests`). USAGE in `args.ts` says all three.
++
++## Change
++
++1. The settings seam: `setAi` through `ChunkSource.ts`, `tauri.ts`, `fixtureSettings.ts` (+ the `ai` field wherever
++   `StoredSettings` is built), `settings.ts` (`SettingsInUse`, `startSettings`, `storedSettings`, `sameStored`, `adopt`,
++   `settingsActions`), `settingsStore.ts`'s Pick, each root store's registered store (`store.ts`, `compareStore.ts`,
++   `rangeStore.ts`).
++2. `AiSetting.vue` + `aiText.ts`; the two roots' slots.
++3. The page's why: `ProjectState` in `mergeRequests.ts`; `Problem` + `problemText.ts` (+ `problem.ts`'s log fields for
++   the new action); `openAtStart` with `report`; `compareStore.ts` and `rangeStore.ts` pass `(problem) => report(state,
++   problem)`; the fixture's none.
++4. The two `--ai` words.
++5. app-session: `args.ts`, `startArgs.ts`, `start.ts`.
++6. `AGENTS.md` of `ui/` and `ipc/` (the switch, the why, the words' homes).
++
++## Acceptance
++
++Tests (vitest, names as written; new behaviour fails before the change):
++
++- `settings.test.ts`: `the_settings_in_use_start_with_the_ai_off`, `setAi_sends_the_settings_in_use_and_adopts_the_answer`
++  (the `current` sent holds every field, `ai` included); `tauri.test.ts`: `setAi sends the settings in use and the
++  switch, and returns the read or the error`; `fixtureSettings.test.ts`:
++  `setAi_replaces_the_value_keeps_the_rest_and_the_next_load_reads_it`.
++- `startScreen.test.ts`: `asked_for_the_page_without_a_project_the_window_says_why` (each of the three whys reported
++  once, the page not shown), `a_files_start_without_a_project_reports_nothing`, `a_found_project_opens_the_page_and_reports_nothing`,
++  `a_failed_find_reports_only_its_own_problem`.
++- `mergeRequests.test.ts`: `the_project_is_looking_until_the_first_answer`.
++- `problemText.test.ts`: the three whys' texts, `AiOff`'s new text; `rangeAiView.test.ts`: the hidden answer's text.
++- `compareStore.test.ts` / `rangeStore.test.ts`: start-up with `?open` asked and no project puts the
++  `openMergeRequests` problem in the window's bar.
++- app-session `args.test.ts` / `startArgs.test.ts`: `--ai` refused with its words; `--last-project` → `["--last-project"]`,
++  no repo, the session folder as the driver's folder; its refusals; `--open-mr` alone.
++
++Commands: `pnpm -C frontend test`, `pnpm -C frontend typecheck`, `pnpm -C frontend lint` (fences incl. PM7, PM9,
++PM10), `just mutants HEAD` (survivors on changed lines killed or kept with their reason).
++
++WebKit fixture (private display, `skill://verification`): `just app-session start-fixture --name s --diff`, open
++Settings: "AI agent" with Off pressed and the hint; press On → On pressed; shots dark and light. `--range-case review`:
++the same section above "AI" (`?ai`) or alone (no `?ai`). `start-fixture --name w --diff --open-mr`: the problem bar
++reads "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab
++server."; shots dark and light. Paste the read texts.
++
++## Skills
++
++`skill://ts-conventions`, `skill://vue-conventions`, `skill://ipc-contract` (IPC2, IPC7: the seam's three
++implementations), `skill://risk-register` (RK82, RK83 as proposed in the design §3.2), `skill://verification`.
