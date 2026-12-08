@@ -29,6 +29,8 @@ import { branded } from "./validate";
 
 type Listed = { readonly pages: readonly MergeRequestPage[]; readonly end: ListEnd | null };
 
+const NO_PROJECT = { kind: "none", why: { kind: "notOnGitLab", folder: "/home/sam/notes" } };
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -53,14 +55,14 @@ async function listed(mergeRequests: MergeRequestSource): Promise<Listed> {
   return { pages, end: result.ok ? result.value : null };
 }
 
-test("without ?mr the window has no GitLab project and lists nothing (catches every fixture page growing a button)", async () => {
+test("without ?mr the window has no GitLab project, says it is not on GitLab, and lists nothing (catches every fixture page growing a button)", async () => {
   const lines: string[] = [];
   const plain = source("?diff=sample", lines);
-  expect(await plain.findGitLabProject()).toEqual({ ok: true, value: { kind: "none" } });
+  expect(await plain.findGitLabProject()).toEqual({ ok: true, value: NO_PROJECT });
   expect(await listed(plain)).toEqual({ pages: [], end: { kind: "loaded" } });
   expect(await source("?mr=", lines).findGitLabProject()).toEqual({
     ok: true,
-    value: { kind: "none" },
+    value: NO_PROJECT,
   });
   expect(lines).toEqual([]);
 });
@@ -68,7 +70,7 @@ test("without ?mr the window has no GitLab project and lists nothing (catches ev
 test("an unknown script is logged with the known ones and means no project", async () => {
   const lines: string[] = [];
   const unknown = source("?mr=nope", lines);
-  expect(await unknown.findGitLabProject()).toEqual({ ok: true, value: { kind: "none" } });
+  expect(await unknown.findGitLabProject()).toEqual({ ok: true, value: NO_PROJECT });
   expect(lines).toEqual([
     'mergeRequests.fixture_miss {"mr":"nope","known":"list, local, slow, many, empty, noGlab, loggedOut, timeout, refused, pageFails"}',
   ]);
@@ -323,7 +325,7 @@ test("the compare and range fixtures answer ?mr beside their own parameters", as
   expect(await range.findGitLabProject()).toEqual(found);
   expect(await createFixtureRangeSource(quietLog(), "?range=review").findGitLabProject()).toEqual({
     ok: true,
-    value: { kind: "none" },
+    value: NO_PROJECT,
   });
 });
 

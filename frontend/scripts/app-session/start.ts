@@ -89,6 +89,7 @@ function prepareApp(command: StartApp, folder: string): Prepared {
 function repoFolder(opens: StartApp["opens"], folder: string): string | null {
   switch (opens.kind) {
     case "diff":
+    case "lastProject":
       return null;
     case "dir":
     case "range":

@@ -1,6 +1,7 @@
 import { keyLabel, type KeyProblem, type MergeView } from "../ipc";
 import { columnLimitText } from "./compareText";
 import { ACTION_NAMES } from "./keyText";
+import { noProjectText } from "./noProjectText";
 import { continueAction, mergeOfText, operationName } from "./operationText";
 import type {
   AiAttempt,
@@ -11,7 +12,7 @@ import type {
   ThreadStep,
 } from "./problem";
 
-type CausedProblem = Exclude<Problem, { action: "stopped" | "close" }>;
+type CausedProblem = Exclude<Problem, { action: "stopped" | "close" | "openMergeRequests" }>;
 
 type SteppedProblem = Extract<
   CausedProblem,
@@ -59,7 +60,7 @@ const FIXED_REASONS: Readonly<Record<FixedKind, string>> = {
   MessagePending: "that message is already pending on GitLab.",
   NotANote: "that message is an AI answer; only your own comments can be changed.",
   SendRunning: "a send to GitLab is still running; try again when it is done.",
-  AiOff: "the AI is off; start yamt with --ai to use it.",
+  AiOff: "the AI is off; turn it on in Settings, then open the window again.",
 };
 
 const THREAD_STEP_WORDS: Readonly<Record<ThreadStep, string>> = {
@@ -282,6 +283,9 @@ function causedText(problem: CausedProblem, platform: string): string {
 export function problemText(problem: Problem, platform: string): string {
   if (problem.action === "close") {
     return "Git is still running; close yamt when it is done.";
+  }
+  if (problem.action === "openMergeRequests") {
+    return `Could not open the merge requests: ${noProjectText(problem.why)}`;
   }
   if (problem.action !== "stopped") {
     return causedText(problem, platform);

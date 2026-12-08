@@ -48,6 +48,7 @@ const SOURCE: ChunkSource = {
   setAddedServers: notUsed,
   setAgent: notUsed,
   setDiscussionDetails: notUsed,
+  setAi: notUsed,
 };
 
 function searchOver(files: Files): Searching<Pane> {

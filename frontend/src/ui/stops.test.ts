@@ -108,6 +108,7 @@ function writesSource(finishes: WriteRequest[], aborts: string[]): ChunkSource {
     setAddedServers: notUsed,
     setAgent: notUsed,
     setDiscussionDetails: notUsed,
+    setAi: notUsed,
   };
 }
 

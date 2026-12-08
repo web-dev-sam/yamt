@@ -37,7 +37,7 @@ import { settingsScreen, type Screen } from "./screen";
 import type { Searching } from "./searching";
 import { preferencesOf, settingsActions, startSettings, type SettingsInUse } from "./settings";
 import { registerSettingsStore, type SettingsStore } from "./settingsStore";
-import { openAtStart, type WindowStart } from "./startScreen";
+import { windowStartSteps, type WindowStart } from "./startScreen";
 import type { Preferences } from "./useMergeController";
 
 /** What `main.ts` builds only under `data-ai` / `?ai` (plan row 108). */
@@ -216,7 +216,7 @@ export function createRangeStore(
     }),
     mergeRequests,
     ...settings,
-    startUp: () => startUp(state, [settings.loadSettings(), openAtStart(mergeRequests, screen)]),
+    startUp: () => startUp(state, windowStartSteps(state, settings, mergeRequests, screen)),
     loadFile: (entry) => loadFile(state, entry),
     mayClose: () => mayClose(state),
     deleteNote: (message) => deleteNote(state, message),

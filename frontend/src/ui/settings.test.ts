@@ -70,6 +70,10 @@ function settingsTarget(loads: StoredSettings[]): {
         ? { ok: false, failure: BROKEN }
         : read({ ...current, discussionDetails });
     },
+    setAi: async (current, ai) => {
+      sent.push(["setAi", current, ai]);
+      return read({ ...current, ai });
+    },
     setKeys: async () => read(startStored()),
     moveSettings: async () => read(startStored()),
     setServerSwitch: async (current, server, on) => {
@@ -115,6 +119,7 @@ function startStored(): StoredSettings {
     languageServers: NO_SERVERS,
     agent: NO_AGENT,
     discussionDetails: "full",
+    ai: "off",
   };
 }
 
@@ -397,4 +402,48 @@ test("a_load_whose_only_difference_is_the_discussion_details_is_adopted", async 
   await actions.loadSettings();
 
   expect(target.settings.value.discussionDetails).toBe("off");
+});
+
+test("the_settings_in_use_start_with_the_ai_off", async () => {
+  const { actions, target, sent } = settingsTarget([]);
+
+  expect(target.settings.value.ai).toBe("off");
+
+  await actions.loadSettings();
+
+  expect(sent).toEqual([["loadSettings", { ...startStored(), ai: "off" }]]);
+});
+
+test("setAi_sends_the_settings_in_use_and_adopts_the_answer", async () => {
+  const lazyLight: StoredSettings = {
+    ...startStored(),
+    theme: "light",
+    antialiasing: "greyscale",
+    keys: { undo: ["Alt-u"] },
+    languageServers: SERVERS,
+    agent: AGENT,
+    discussionDetails: "lazy",
+  };
+  const { actions, target, sent } = settingsTarget([lazyLight]);
+  await actions.loadSettings();
+
+  await actions.setAi("on");
+  expect(sent[1]).toEqual(["setAi", lazyLight, "on"]);
+  expect(target.settings.value.ai).toBe("on");
+
+  await actions.setTheme("dark");
+  expect(sent[2]).toEqual(["setTheme", { ...lazyLight, ai: "on" }, "dark"]);
+});
+
+test("a_load_whose_only_difference_is_the_ai_is_adopted", async () => {
+  const { actions, target } = settingsTarget([
+    { ...startStored(), ai: "on" },
+    { ...startStored(), ai: "off" },
+  ]);
+  await actions.loadSettings();
+  expect(target.settings.value.ai).toBe("on");
+
+  await actions.loadSettings();
+
+  expect(target.settings.value.ai).toBe("off");
 });

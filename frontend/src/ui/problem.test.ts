@@ -95,6 +95,14 @@ test("a failed AI call logs its step and cause (catches a log line without the s
   ]);
 });
 
+test("the page asked for without a project logs why under its own event", () => {
+  expect(
+    logged({ action: "openMergeRequests", why: { kind: "folderGone", folder: "/home/sam/gone" } }),
+  ).toEqual([
+    '[info] store.mergeRequests_without_project {kind: "folderGone", folder: "/home/sam/gone"}',
+  ]);
+});
+
 test("a failed merge-request call logs its step and cause (catches a log line without the step)", () => {
   expect(
     logged({ action: "mergeRequests", step: "open", cause: { kind: "WorkerStopped" } }),

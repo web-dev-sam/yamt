@@ -50,8 +50,9 @@ export type {
 export { rowPeopleAsks } from "./mergeRequestPeople";
 export type { RerequestAsk } from "./mergeRequestRerequests";
 export type { ListLoad } from "./mergeRequestsList";
-
 export type { Opening } from "./mergeRequestsPages";
+
+export type ProjectState = { readonly kind: "looking" } | GitLabProject;
 
 export type MergeRequests = RowActions &
   Rerequests &
@@ -68,7 +69,7 @@ export type MergeRequests = RowActions &
   PeopleChanges & {
     /** The mention list's own search (request rule 6): a second instance, never the people box's. */
     readonly mentionSearch: PeopleSearcher;
-    readonly project: Readonly<ShallowRef<GitLabProject>>;
+    readonly project: Readonly<ShallowRef<ProjectState>>;
     readonly me: Readonly<ShallowRef<string | null>>;
     readonly rows: Readonly<ShallowRef<readonly MergeRequestRow[]>>;
     readonly listing: Readonly<ShallowRef<ListLoad>>;
@@ -94,7 +95,7 @@ type Deps = {
 
 type State = Deps &
   ListState & {
-    readonly project: ShallowRef<GitLabProject>;
+    readonly project: ShallowRef<ProjectState>;
     readonly repository: ComputedRef<string | null>;
     readonly openings: ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>;
     readonly search: ShallowRef<string>;
@@ -186,7 +187,7 @@ function repliesOf(deps: Deps, rows: State["rows"]): Pick<State, "toasts" | "row
 }
 
 function createState(deps: Deps): State {
-  const project = shallowRef<GitLabProject>({ kind: "none" });
+  const project = shallowRef<ProjectState>({ kind: "looking" });
   const repository = computed(() =>
     project.value.kind === "found" ? project.value.repository : null,
   );

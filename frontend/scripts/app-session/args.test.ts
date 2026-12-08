@@ -15,7 +15,6 @@ test("start-app takes the brief's defaults: debug binary, 1600x1000, no recordin
     record: null,
     home: null,
     glab: null,
-    ai: false,
     mr: false,
   });
 });
@@ -50,7 +49,6 @@ test("start-app reads every option of the acceptance run", () => {
     record: { file: "/tmp/s.mkv", seconds: 5 },
     home: "/tmp/h-home",
     glab: null,
-    ai: false,
     mr: false,
   });
 });
@@ -94,7 +92,7 @@ test("start-app --range needs --repo and takes neither --fresh-repo nor --diff",
 });
 
 test("the app opens the range window with --diff=<range> and --repo, the compare window with --diff alone, a folder with --repo", () => {
-  const off = { ai: false, mr: false };
+  const off = { mr: false };
   const range = {
     kind: "range",
     range: "main...feature",
@@ -107,15 +105,42 @@ test("the app opens the range window with --diff=<range> and --repo, the compare
   expect(appArgs({ kind: "fresh" }, "/tmp/s/repo", off)).toEqual(["--repo", "/tmp/s/repo"]);
 });
 
-test("start-app --ai reaches the app as its own --ai after the repository", () => {
+test("start-app --ai is refused, naming the setting that replaced it", () => {
   const range = ["start-app", "--name", "r", "--range", "main...feature", "--repo", "/tmp/rr"];
-  expect(parseCommand([...range, "--ai"])).toMatchObject({ ai: true });
-  expect(parseCommand(range)).toMatchObject({ ai: false });
-  const on = { ai: true, mr: false };
-  const opens = { kind: "range", range: "a...b", dir: "rr", review: null } as const;
-  expect(appArgs(opens, "/tmp/rr", on)).toEqual(["--diff=a...b", "--repo", "/tmp/rr", "--ai"]);
-  expect(appArgs({ kind: "diff", startDir: null }, null, on)).toEqual(["--diff", "--ai"]);
+  expect(() => parseCommand([...range, "--ai"])).toThrow(
+    `start-app --ai is gone: the AI is a setting now; pass --settings '{"ai":"on"}'`,
+  );
+  expect(() => parseCommand(["start-app", "--name", "c", "--diff", "--ai"])).toThrow(
+    "start-app --ai is gone",
+  );
+  expect(parseCommand([...range, "--settings", '{"ai":"on"}'])).toMatchObject({
+    settings: '{"ai":"on"}',
+  });
   expect(() => parseCommand([...range, "--ai-case", "crash"])).toThrow(/unknown option --ai-case/);
+});
+
+test("start-app --last-project is an opening of its own: the app gets only --last-project and no repository", () => {
+  const last = ["start-app", "--name", "l", "--last-project"];
+  expect(parseCommand(last)).toMatchObject({ opens: { kind: "lastProject" }, mr: false });
+  expect(parseCommand([...last, "--glab", "lined-up"])).toMatchObject({
+    opens: { kind: "lastProject" },
+    glab: "lined-up",
+  });
+  expect(appArgs({ kind: "lastProject" }, null, { mr: false })).toEqual(["--last-project"]);
+  expect(appArgs({ kind: "lastProject" }, "/tmp/r", { mr: true })).toEqual(["--last-project"]);
+});
+
+test.each([
+  [["--repo", "/r"], "--repo"],
+  [["--fresh-repo"], "--fresh-repo"],
+  [["--diff"], "--diff"],
+  [["--range", "a...b"], "--range"],
+  [["--mr"], "--mr"],
+  [["--repo", "/r", "--range", "a...b", "--mr"], "--repo, --range, --mr"],
+])("start-app --last-project with %j is refused, naming %s", (others, named) => {
+  expect(() => parseCommand(["start-app", "--name", "l", "--last-project", ...others])).toThrow(
+    `start-app --last-project goes alone, not with ${named}: the app opens the project it remembers`,
+  );
 });
 
 test("start-app --mr reaches the app as its own --mr, only for the compare and range windows", () => {
@@ -130,26 +155,17 @@ test("start-app --mr reaches the app as its own --mr, only for the compare and r
   expect(() => parseCommand(["start-app", "--name", "r", "--fresh-repo", "--mr"])).toThrow(
     needsWindow,
   );
-  const both = { ai: true, mr: true };
+  const both = { mr: true };
   const opens = { kind: "range", range: "a...b", dir: "rr", review: null } as const;
-  expect(appArgs(opens, "/tmp/rr", both)).toEqual([
-    "--diff=a...b",
-    "--repo",
-    "/tmp/rr",
-    "--ai",
-    "--mr",
-  ]);
-  expect(appArgs({ kind: "diff", startDir: null }, null, { ai: false, mr: true })).toEqual([
-    "--diff",
-    "--mr",
-  ]);
+  expect(appArgs(opens, "/tmp/rr", both)).toEqual(["--diff=a...b", "--repo", "/tmp/rr", "--mr"]);
+  expect(appArgs({ kind: "diff", startDir: null }, null, { mr: true })).toEqual(["--diff", "--mr"]);
 });
 
 test("start-app --glab names a tests/glab scenario by its form, only with --range or --diff", () => {
   const range = ["start-app", "--name", "r", "--range", "main...feature", "--repo", "/tmp/rr"];
   expect(parseCommand([...range, "--glab", "lined-up"])).toMatchObject({ glab: "lined-up" });
   expect(parseCommand(range)).toMatchObject({ glab: null });
-  const needsWindow = /--glab <scenario> needs --range or --diff/;
+  const needsWindow = /--glab <scenario> needs --range, --diff or --last-project/;
   expect(() =>
     parseCommand(["start-app", "--name", "r", "--repo", "/r", "--glab", "moved"]),
   ).toThrow(needsWindow);

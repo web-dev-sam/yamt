@@ -151,7 +151,7 @@ test("start-up lists the stored tabs, sets the column limit and loads the settin
 test("start-up finds the GitLab project for the one slice the window registers (catches a button that never shows)", async () => {
   const store = createCompareStore(createFixtureCompareSource(log, "?mr=list", {}), ON_FILES);
   expect(useMergeRequests()).toBe(store.mergeRequests);
-  expect(store.mergeRequests.project.value).toEqual({ kind: "none" });
+  expect(store.mergeRequests.project.value).toEqual({ kind: "looking" });
 
   await store.startUp();
 
@@ -211,6 +211,21 @@ test("a window started on its merge-request page stays on its tabs when the proj
     step: "find",
     cause: { kind: "WorkerStopped" },
   });
+});
+
+test("start-up asked for the page with no project puts the openMergeRequests problem in the window's bar", async () => {
+  spyConsole();
+  const store = createCompareStore(compareSource(), { theme: "dark", screen: "mergeRequests" });
+
+  await store.startUp();
+
+  const why = { kind: "notOnGitLab", folder: "/home/sam/notes" };
+  expect(store.problem.value).toEqual({ action: "openMergeRequests", why });
+  expect(store.problem.value === null ? "" : problemText(store.problem.value, LINUX)).toBe(
+    "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab server.",
+  );
+  expect(store.screen.value).toEqual({ kind: "files" });
+  expect(store.tabs.value).toHaveLength(1);
 });
 
 test("a failed start shows the problem and lists nothing (catches a failure read as an empty list)", async () => {

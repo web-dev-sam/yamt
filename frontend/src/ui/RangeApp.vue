@@ -5,6 +5,7 @@ import Check from "~icons/lucide/check";
 
 import { log, onWindowClose, type RangeEntry, type RangeLineCounts } from "../ipc";
 import AgentSettings from "./AgentSettings.vue";
+import AiSetting from "./AiSetting.vue";
 import FileList from "./FileList.vue";
 import MergeRequestDiscussionSetting from "./MergeRequestDiscussionSetting.vue";
 import MergeRequestsButton from "./MergeRequestsButton.vue";
@@ -204,6 +205,7 @@ function viewOf(file: RangeEntry): RangeViewKind {
         </div>
         <SettingsView v-if="screen.kind === 'settings'">
           <MergeRequestDiscussionSetting />
+          <AiSetting />
           <AgentSettings v-if="ai !== null" />
         </SettingsView>
         <MergeRequestsView v-if="screen.kind === 'mergeRequests'" :asking="question !== null" />

@@ -13,6 +13,7 @@ export type SettingsStore = Pick<
   | "setTheme"
   | "setAntialiasing"
   | "setDiscussionDetails"
+  | "setAi"
   | "moveSettings"
   | "addKey"
   | "changeKey"

@@ -79,8 +79,12 @@ function projectScript(
   log: Log,
   script: MergeRequestScript | null,
 ): Pick<MergeRequestSource, "findGitLabProject" | "askGitLabAgain"> {
+  const notOnGitLab: Generated.GitLabProject = {
+    kind: "none",
+    why: { kind: "notOnGitLab", folder: "/home/sam/notes" },
+  };
   const project: Generated.GitLabProject =
-    script === null ? { kind: "none" } : { kind: "found", repository: FIXTURE_REPOSITORY };
+    script === null ? notOnGitLab : { kind: "found", repository: FIXTURE_REPOSITORY };
   return {
     async findGitLabProject() {
       return { ok: true, value: project };

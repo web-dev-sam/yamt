@@ -51,7 +51,7 @@ const SENTENCES: Readonly<Record<AgentFailure["kind"], readonly [AgentFailure, s
   busy: [{ kind: "busy" }, "The AI is still answering in this thread."],
   app: [
     { kind: "app", failure: { kind: "AiOff" } },
-    "The AI could not answer: the AI is off; start yamt with --ai to use it.",
+    "The AI could not answer: the AI is off; turn it on in Settings, then open the window again.",
   ],
 };
 

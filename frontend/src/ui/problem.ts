@@ -5,6 +5,7 @@ import {
   type Column,
   type KeyProblem,
   type MergeView,
+  type NoProject,
   type OperationKind,
   type SourceFailure,
   type SourceResult,
@@ -73,6 +74,7 @@ export type Problem =
     }
   | { readonly action: "push"; readonly branch: string; readonly cause: ProblemCause }
   | { readonly action: "close" }
+  | { readonly action: "openMergeRequests"; readonly why: NoProject }
   | {
       readonly action: "closeMerge";
       readonly merge: MergeView | null;
@@ -146,7 +148,7 @@ function mergeFields(merge: MergeView | null): Record<string, string> {
 }
 
 function failureFields(
-  problem: Exclude<Problem, { action: "close" | "stopped" }>,
+  problem: Exclude<Problem, { action: "close" | "stopped" | "openMergeRequests" }>,
 ): Record<string, string | number | boolean> {
   switch (problem.action) {
     case "list":
@@ -192,6 +194,10 @@ export function logProblem(problem: Problem): void {
   }
   if (problem.action === "stopped") {
     log.info("store.stopped", stoppedFields(problem));
+    return;
+  }
+  if (problem.action === "openMergeRequests") {
+    log.info("store.mergeRequests_without_project", { ...problem.why });
     return;
   }
   log.error(`store.${problem.action}_failed`, failureFields(problem));

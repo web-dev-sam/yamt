@@ -1,4 +1,5 @@
 import type { AgentFailure, EditDiff, FileEdit, StepStatus } from "../agent";
+import type { Ai } from "../ipc";
 import type { ProblemCause } from "./problem";
 import { problemText } from "./problemText";
 
@@ -21,6 +22,19 @@ export const AI_SETTINGS_TEXT = {
   use: "Use",
   reset: "Default",
 } as const;
+
+export const AI_SWITCH_TEXT: {
+  readonly title: string;
+  readonly options: readonly { readonly value: Ai; readonly label: string }[];
+  readonly hint: string;
+} = {
+  title: "AI agent",
+  options: [
+    { value: "off", label: "Off" },
+    { value: "on", label: "On" },
+  ],
+  hint: "Takes effect in windows opened from now on: range windows answer review comments with the AI, and so do the changes windows the merge-request page opens.",
+};
 
 export const YOLO_NOTE =
   "yamt allows the AI's commands, and its deletes and moves only inside its checkout. With omp's approval mode set to yolo, omp asks yamt nothing about deletes and moves, so they are allowed anywhere.";

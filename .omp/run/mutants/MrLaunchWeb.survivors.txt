@@ -1,0 +1,3 @@
+just mutants HEAD (last run, after the fixture fix): All files 90.37% — 2299 killed, 73 survived, 172 no coverage; start.ts has no node tests (0/151 covered)
+frontend/src/ui/startScreen.ts:33 ConditionalExpression `case "looking": return;` removed — equivalent: it falls through to the end of the function, which returns too.
+frontend/src/ui/startScreen.ts:33 StringLiteral `case ""` — equivalent: looking then matches no case and the function returns the same way.

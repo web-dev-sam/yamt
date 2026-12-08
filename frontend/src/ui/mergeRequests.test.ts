@@ -11,6 +11,7 @@ import {
   type ContinueMergeReply,
   type DescriptionReply,
   type DiscussionDetails,
+  type GitLabProject,
   type ListEnd,
   type LocalMerge,
   type MergeRequestIid,
@@ -43,6 +44,7 @@ import {
   type ListLoad,
   type MergeRequests,
   type Opening,
+  type ProjectState,
 } from "./mergeRequests";
 import type { ReviewSort } from "./mergeRequestsShown";
 import { registerMergeRequests, useMergeRequests, windowMergeRequests } from "./mergeRequestsStore";
@@ -298,16 +300,30 @@ test("the seam refuses use before a slice is registered", () => {
   );
 });
 
-test("findProject shows the GitLab project; a failed call is reported and leaves none (catches an IPC failure not reported)", async () => {
+test("findProject shows the GitLab project; a failed call is reported and leaves it looking (catches an IPC failure not reported)", async () => {
   const found = rig();
-  expect(found.slice.project.value).toEqual({ kind: "none" });
   await found.slice.findProject();
   expect(found.slice.project.value).toEqual({ kind: "found", repository: REPOSITORY });
 
   const failing = rig({ findGitLabProject: async () => ({ ok: false, failure: STOPPED }) });
   await failing.slice.findProject();
-  expect(failing.slice.project.value).toEqual({ kind: "none" });
+  expect(failing.slice.project.value).toEqual({ kind: "looking" });
   expect(failing.problems).toEqual([{ action: "mergeRequests", step: "find", cause: STOPPED }]);
+});
+
+test("the_project_is_looking_until_the_first_answer", async () => {
+  const none: GitLabProject = {
+    kind: "none",
+    why: { kind: "folderGone", folder: "/home/sam/gone" },
+  };
+  const looking: ProjectState = { kind: "looking" };
+  const live = rig({ findGitLabProject: async () => ({ ok: true, value: none }) });
+  expect(live.slice.project.value).toEqual(looking);
+
+  await live.slice.findProject();
+
+  expect(live.slice.project.value).toEqual(none);
+  expect(live.problems).toEqual([]);
 });
 
 test("show opens the page and starts the first load; close returns to the files", () => {

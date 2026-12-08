@@ -62,6 +62,9 @@ export function createTauriSettings(): SettingsSource {
     async setDiscussionDetails(current, details) {
       return toSettingsResult(await commands.setDiscussionDetails(current, details));
     },
+    async setAi(current, ai) {
+      return toSettingsResult(await commands.setAi(current, ai));
+    },
     async setKeys(current, changes) {
       return toSettingsResult(await commands.setKeys(current, [...changes]));
     },

@@ -245,7 +245,7 @@ test.each<[ProblemCause, string]>([
     "that message is an AI answer; only your own comments can be changed.",
   ],
   [{ kind: "SendRunning" }, "a send to GitLab is still running; try again when it is done."],
-  [{ kind: "AiOff" }, "the AI is off; start yamt with --ai to use it."],
+  [{ kind: "AiOff" }, "the AI is off; turn it on in Settings, then open the window again."],
 ])("the review failure %o has its fixed reason", (cause, reason) => {
   expect(text({ action: "openRange", cause })).toBe(`Could not open the range: ${reason}`);
 });
@@ -315,14 +315,37 @@ test.each([
 });
 
 test.each([
-  ["ask", "The AI could not answer: the AI is off; start yamt with --ai to use it."],
-  ["diff", "Could not show the diff: the AI is off; start yamt with --ai to use it."],
+  [
+    "ask",
+    "The AI could not answer: the AI is off; turn it on in Settings, then open the window again.",
+  ],
+  [
+    "diff",
+    "Could not show the diff: the AI is off; turn it on in Settings, then open the window again.",
+  ],
   [
     "discard",
-    "The AI's checkout could not be removed: the AI is off; start yamt with --ai to use it.",
+    "The AI's checkout could not be removed: the AI is off; turn it on in Settings, then open the window again.",
   ],
 ] as const)("a failed AI call at %s says what failed", (step, words) => {
   expect(text({ action: "ai", step, cause: { kind: "AiOff" } })).toBe(words);
+});
+
+test.each([
+  [
+    { kind: "notRemembered" },
+    "Could not open the merge requests: yamt has not opened a project yet. Start yamt once in a repository (yamt --mr there opens its merge requests); later starts from the Dock or the app menu open that project's merge requests.",
+  ],
+  [
+    { kind: "folderGone", folder: "/home/sam/taskboard" },
+    "Could not open the merge requests: /home/sam/taskboard, the project yamt opened last, is gone.",
+  ],
+  [
+    { kind: "notOnGitLab", folder: "/home/sam/notes" },
+    "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab server.",
+  ],
+] as const)("the page asked for without a project %o says why", (why, words) => {
+  expect(text({ action: "openMergeRequests", why })).toBe(words);
 });
 
 test.each([

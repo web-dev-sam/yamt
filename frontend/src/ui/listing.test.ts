@@ -90,6 +90,7 @@ function sourceListing(answers: SourceResult<Listing>[]): ChunkSource {
     setAddedServers: notUsed,
     setAgent: notUsed,
     setDiscussionDetails: notUsed,
+    setAi: notUsed,
   };
 }
 

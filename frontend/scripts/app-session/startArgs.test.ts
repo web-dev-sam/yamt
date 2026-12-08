@@ -32,9 +32,9 @@ test("start-app --diff --dir starts the compare window in that folder and passes
   expect(parseCommand(["start-app", "--name", "c", "--diff"])).toMatchObject({
     opens: { kind: "diff", startDir: null },
   });
-  expect(
-    appArgs({ kind: "diff", startDir: "/var/tmp/rr" }, null, { ai: false, mr: false }),
-  ).toEqual(["--diff"]);
+  expect(appArgs({ kind: "diff", startDir: "/var/tmp/rr" }, null, { mr: false })).toEqual([
+    "--diff",
+  ]);
 });
 
 test("a compare session starts in its --dir folder, asked about once; without --dir or --diff in the session folder", () => {
@@ -47,6 +47,17 @@ test("a compare session starts in its --dir folder, asked about once; without --
   expect(asked).toEqual(["/var/tmp/rr"]);
   expect(startFolder({ kind: "diff", startDir: null }, "/tmp/s", () => false)).toBe("/tmp/s");
   expect(startFolder({ kind: "fresh" }, "/tmp/s", () => false)).toBe("/tmp/s");
+});
+
+test("a --last-project session makes no repository and starts the driver in the session folder", () => {
+  const asked: string[] = [];
+  const dir = startFolder({ kind: "lastProject" }, "/tmp/s", (path) => {
+    asked.push(path);
+    return false;
+  });
+  expect(dir).toBe("/tmp/s");
+  expect(asked).toEqual([]);
+  expect(appArgs({ kind: "lastProject" }, null, { mr: false })).toEqual(["--last-project"]);
 });
 
 test("a --dir folder that does not exist is refused at start, naming it (catches a driver started nowhere)", () => {
@@ -97,14 +108,14 @@ test("start-fixture --mr adds the merge-request script to the compare or range f
 
 test("start-fixture --mr refuses the merge window, which has no merge-request page", () => {
   expect(() => parseCommand(["start-fixture", "--name", "fx", "--mr", "list"])).toThrow(
-    /--mr only with --diff, --diff-case or --range-case/,
+    /--mr and --open-mr only with --diff, --diff-case or --range-case/,
   );
   expect(() => parseCommand(["start-fixture", "--name", "fx", "--diff", "--mr"])).toThrow(
     /--mr needs a value/,
   );
 });
 
-test("start-fixture --open-mr opens the merge-request page at start, only with an --mr script", () => {
+test("start-fixture --open-mr asks for the merge-request page at start, with an --mr script or without one", () => {
   const fixture = ["start-fixture", "--name", "fx"];
   expect(parseCommand([...fixture, "--diff", "--mr", "list", "--open-mr"])).toMatchObject({
     search: "?diff&mr=list&open=mergeRequests",
@@ -112,12 +123,15 @@ test("start-fixture --open-mr opens the merge-request page at start, only with a
   expect(
     parseCommand([...fixture, "--range-case", "review", "--mr", "list", "--open-mr"]),
   ).toMatchObject({ search: "?range=review&mr=list&open=mergeRequests" });
-  expect(() => parseCommand([...fixture, "--diff", "--open-mr"])).toThrow(
-    "start-fixture takes --open-mr only with --mr <script>",
-  );
-  expect(() => parseCommand([...fixture, "--mr", "list", "--open-mr"])).toThrow(
-    /--mr only with --diff, --diff-case or --range-case/,
-  );
+  expect(parseCommand([...fixture, "--diff", "--open-mr"])).toMatchObject({
+    search: "?diff&open=mergeRequests",
+  });
+  expect(parseCommand([...fixture, "--range-case", "review", "--open-mr"])).toMatchObject({
+    search: "?range=review&open=mergeRequests",
+  });
+  const merge = /--mr and --open-mr only with --diff, --diff-case or --range-case/;
+  expect(() => parseCommand([...fixture, "--mr", "list", "--open-mr"])).toThrow(merge);
+  expect(() => parseCommand([...fixture, "--open-mr"])).toThrow(merge);
 });
 
 test("start-fixture --reviewed seeded adds &reviewed=seeded to a range fixture page, only with --range-case", () => {
@@ -227,7 +241,7 @@ test("start-app --mr-title, --mr-source and --mr-target reach the app right afte
     "--mr-target",
     "main",
   ];
-  const command = parseCommand([...reviewed, ...named, "--ai"]);
+  const command = parseCommand([...reviewed, ...named]);
   expect(command).toMatchObject({
     opens: {
       review: {
@@ -247,7 +261,6 @@ test("start-app --mr-title, --mr-source and --mr-target reach the app right afte
     "--mr-target=main",
     "--repo",
     "/tmp/rr",
-    "--ai",
   ]);
 });
 

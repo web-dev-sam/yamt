@@ -1,0 +1,1684 @@
+diff --git a/frontend/scripts/app-session/args.test.ts b/frontend/scripts/app-session/args.test.ts
+index e5f9ebd..7377149 100644
+--- a/frontend/scripts/app-session/args.test.ts
++++ b/frontend/scripts/app-session/args.test.ts
+@@ -15,7 +15,6 @@ test("start-app takes the brief's defaults: debug binary, 1600x1000, no recordin
+     record: null,
+     home: null,
+     glab: null,
+-    ai: false,
+     mr: false,
+   });
+ });
+@@ -50,7 +49,6 @@ test("start-app reads every option of the acceptance run", () => {
+     record: { file: "/tmp/s.mkv", seconds: 5 },
+     home: "/tmp/h-home",
+     glab: null,
+-    ai: false,
+     mr: false,
+   });
+ });
+@@ -94,7 +92,7 @@ test("start-app --range needs --repo and takes neither --fresh-repo nor --diff",
+ });
+ 
+ test("the app opens the range window with --diff=<range> and --repo, the compare window with --diff alone, a folder with --repo", () => {
+-  const off = { ai: false, mr: false };
++  const off = { mr: false };
+   const range = {
+     kind: "range",
+     range: "main...feature",
+@@ -107,17 +105,44 @@ test("the app opens the range window with --diff=<range> and --repo, the compare
+   expect(appArgs({ kind: "fresh" }, "/tmp/s/repo", off)).toEqual(["--repo", "/tmp/s/repo"]);
+ });
+ 
+-test("start-app --ai reaches the app as its own --ai after the repository", () => {
++test("start-app --ai is refused, naming the setting that replaced it", () => {
+   const range = ["start-app", "--name", "r", "--range", "main...feature", "--repo", "/tmp/rr"];
+-  expect(parseCommand([...range, "--ai"])).toMatchObject({ ai: true });
+-  expect(parseCommand(range)).toMatchObject({ ai: false });
+-  const on = { ai: true, mr: false };
+-  const opens = { kind: "range", range: "a...b", dir: "rr", review: null } as const;
+-  expect(appArgs(opens, "/tmp/rr", on)).toEqual(["--diff=a...b", "--repo", "/tmp/rr", "--ai"]);
+-  expect(appArgs({ kind: "diff", startDir: null }, null, on)).toEqual(["--diff", "--ai"]);
++  expect(() => parseCommand([...range, "--ai"])).toThrow(
++    `start-app --ai is gone: the AI is a setting now; pass --settings '{"ai":"on"}'`,
++  );
++  expect(() => parseCommand(["start-app", "--name", "c", "--diff", "--ai"])).toThrow(
++    "start-app --ai is gone",
++  );
++  expect(parseCommand([...range, "--settings", '{"ai":"on"}'])).toMatchObject({
++    settings: '{"ai":"on"}',
++  });
+   expect(() => parseCommand([...range, "--ai-case", "crash"])).toThrow(/unknown option --ai-case/);
+ });
+ 
++test("start-app --last-project is an opening of its own: the app gets only --last-project and no repository", () => {
++  const last = ["start-app", "--name", "l", "--last-project"];
++  expect(parseCommand(last)).toMatchObject({ opens: { kind: "lastProject" }, mr: false });
++  expect(parseCommand([...last, "--glab", "lined-up"])).toMatchObject({
++    opens: { kind: "lastProject" },
++    glab: "lined-up",
++  });
++  expect(appArgs({ kind: "lastProject" }, null, { mr: false })).toEqual(["--last-project"]);
++  expect(appArgs({ kind: "lastProject" }, "/tmp/r", { mr: true })).toEqual(["--last-project"]);
++});
++
++test.each([
++  [["--repo", "/r"], "--repo"],
++  [["--fresh-repo"], "--fresh-repo"],
++  [["--diff"], "--diff"],
++  [["--range", "a...b"], "--range"],
++  [["--mr"], "--mr"],
++  [["--repo", "/r", "--range", "a...b", "--mr"], "--repo, --range, --mr"],
++])("start-app --last-project with %j is refused, naming %s", (others, named) => {
++  expect(() => parseCommand(["start-app", "--name", "l", "--last-project", ...others])).toThrow(
++    `start-app --last-project goes alone, not with ${named}: the app opens the project it remembers`,
++  );
++});
++
+ test("start-app --mr reaches the app as its own --mr, only for the compare and range windows", () => {
+   const range = ["start-app", "--name", "r", "--range", "main...feature", "--repo", "/tmp/rr"];
+   expect(parseCommand([...range, "--mr"])).toMatchObject({ mr: true });
+@@ -130,26 +155,17 @@ test("start-app --mr reaches the app as its own --mr, only for the compare and r
+   expect(() => parseCommand(["start-app", "--name", "r", "--fresh-repo", "--mr"])).toThrow(
+     needsWindow,
+   );
+-  const both = { ai: true, mr: true };
++  const both = { mr: true };
+   const opens = { kind: "range", range: "a...b", dir: "rr", review: null } as const;
+-  expect(appArgs(opens, "/tmp/rr", both)).toEqual([
+-    "--diff=a...b",
+-    "--repo",
+-    "/tmp/rr",
+-    "--ai",
+-    "--mr",
+-  ]);
+-  expect(appArgs({ kind: "diff", startDir: null }, null, { ai: false, mr: true })).toEqual([
+-    "--diff",
+-    "--mr",
+-  ]);
++  expect(appArgs(opens, "/tmp/rr", both)).toEqual(["--diff=a...b", "--repo", "/tmp/rr", "--mr"]);
++  expect(appArgs({ kind: "diff", startDir: null }, null, { mr: true })).toEqual(["--diff", "--mr"]);
+ });
+ 
+ test("start-app --glab names a tests/glab scenario by its form, only with --range or --diff", () => {
+   const range = ["start-app", "--name", "r", "--range", "main...feature", "--repo", "/tmp/rr"];
+   expect(parseCommand([...range, "--glab", "lined-up"])).toMatchObject({ glab: "lined-up" });
+   expect(parseCommand(range)).toMatchObject({ glab: null });
+-  const needsWindow = /--glab <scenario> needs --range or --diff/;
++  const needsWindow = /--glab <scenario> needs --range, --diff or --last-project/;
+   expect(() =>
+     parseCommand(["start-app", "--name", "r", "--repo", "/r", "--glab", "moved"]),
+   ).toThrow(needsWindow);
+diff --git a/frontend/scripts/app-session/args.ts b/frontend/scripts/app-session/args.ts
+index ccb0c2f..1979f53 100644
+--- a/frontend/scripts/app-session/args.ts
++++ b/frontend/scripts/app-session/args.ts
+@@ -18,11 +18,14 @@ const USAGE = `usage: app-session <command> …   (relative paths are taken from
+   start-app     --name <n> [--binary target/debug/yamt] [--repo <dir> | --fresh-repo
+                 | --diff [--dir <start folder>] [--glab <tests/glab scenario>]
+                 | --range <a..b or a...b> --repo <dir> [--glab <tests/glab scenario>]
+-                  [--review-of <project!iid> [--mr-title <text> --mr-source <branch> --mr-target <branch>]]]
+-                [--ai]
++                  [--review-of <project!iid> [--mr-title <text> --mr-source <branch> --mr-target <branch>]]
++                | --last-project [--glab <tests/glab scenario>]]
+                 [--mr]   (with --diff or --range: the window opens on its merge-request page)
+                 [--settings <json text>] [--size 1600x1000] [--record <file.mkv> --record-seconds <s>]
+                 [--home <dir>]   (the app's home; created when missing; stop keeps it)
++                --last-project: the app gets only that flag (a Dock or app-menu start); no repository is
++                made, tauri-driver starts in the session folder
++                the AI is a setting: --settings '{"ai":"on"}' (start-app --ai is refused)
+                 --dir: tauri-driver and so the compare window start in that folder
+                 --glab: scripts/fake-glab and scripts/fake-open first on PATH; the scenario is the link
+                 <folder>/glab/scenario, opened addresses go to <folder>/glab/opened.log
+@@ -30,8 +33,9 @@ const USAGE = `usage: app-session <command> …   (relative paths are taken from
+                 | --range-case <range fixture> [--threads seeded] [--gitlab <script>] [--reviewed seeded]
+                   [--heading <mergeRequest|fork|hiddenFork|unnamed>]
+                   [--ai [--ai-case <agent fixture: crash, checkout-fails, cancelled, …>] [--ai-changes]]]
+-                [--mr <merge-request script: list, slow, many, …> [--open-mr]]
+-                  (with --diff, --diff-case or --range-case; --open-mr: on the merge-request page)
++                [--mr <merge-request script: list, slow, many, …>] [--open-mr]
++                  (with --diff, --diff-case or --range-case; --open-mr: asks for the merge-request page,
++                  without --mr the window has no project and says why)
+   click         --name <n> <accessible name or css> [--role <role>] [--nth <i, from 0>] [--x11] [--double]
+   drag          --name <n> <accessible name or css> --dx <px> [--dy <px>] [--role <role>] [--nth <i>]
+   press         --name <n> <key> [<key> …] [--x11]     keys: "Ctrl+Z", "Shift+Tab", "Enter", "a"
+@@ -106,7 +110,7 @@ const SPECS: Readonly<Record<CommandKind, Spec>> = {
+       "mr-source",
+       "mr-target",
+     ],
+-    flags: ["fresh-repo", "diff", "ai", "mr"],
++    flags: ["fresh-repo", "diff", "ai", "mr", "last-project"],
+   },
+   "start-fixture": {
+     values: [
+diff --git a/frontend/scripts/app-session/start.ts b/frontend/scripts/app-session/start.ts
+index 289d0f2..ab35705 100644
+--- a/frontend/scripts/app-session/start.ts
++++ b/frontend/scripts/app-session/start.ts
+@@ -89,6 +89,7 @@ function prepareApp(command: StartApp, folder: string): Prepared {
+ function repoFolder(opens: StartApp["opens"], folder: string): string | null {
+   switch (opens.kind) {
+     case "diff":
++    case "lastProject":
+       return null;
+     case "dir":
+     case "range":
+diff --git a/frontend/scripts/app-session/startArgs.test.ts b/frontend/scripts/app-session/startArgs.test.ts
+index d52c207..93b794f 100644
+--- a/frontend/scripts/app-session/startArgs.test.ts
++++ b/frontend/scripts/app-session/startArgs.test.ts
+@@ -32,9 +32,9 @@ test("start-app --diff --dir starts the compare window in that folder and passes
+   expect(parseCommand(["start-app", "--name", "c", "--diff"])).toMatchObject({
+     opens: { kind: "diff", startDir: null },
+   });
+-  expect(
+-    appArgs({ kind: "diff", startDir: "/var/tmp/rr" }, null, { ai: false, mr: false }),
+-  ).toEqual(["--diff"]);
++  expect(appArgs({ kind: "diff", startDir: "/var/tmp/rr" }, null, { mr: false })).toEqual([
++    "--diff",
++  ]);
+ });
+ 
+ test("a compare session starts in its --dir folder, asked about once; without --dir or --diff in the session folder", () => {
+@@ -49,6 +49,17 @@ test("a compare session starts in its --dir folder, asked about once; without --
+   expect(startFolder({ kind: "fresh" }, "/tmp/s", () => false)).toBe("/tmp/s");
+ });
+ 
++test("a --last-project session makes no repository and starts the driver in the session folder", () => {
++  const asked: string[] = [];
++  const dir = startFolder({ kind: "lastProject" }, "/tmp/s", (path) => {
++    asked.push(path);
++    return false;
++  });
++  expect(dir).toBe("/tmp/s");
++  expect(asked).toEqual([]);
++  expect(appArgs({ kind: "lastProject" }, null, { mr: false })).toEqual(["--last-project"]);
++});
++
+ test("a --dir folder that does not exist is refused at start, naming it (catches a driver started nowhere)", () => {
+   expect(() =>
+     startFolder({ kind: "diff", startDir: "/var/tmp/nosuch" }, "/tmp/s", () => false),
+@@ -97,14 +108,14 @@ test("start-fixture --mr adds the merge-request script to the compare or range f
+ 
+ test("start-fixture --mr refuses the merge window, which has no merge-request page", () => {
+   expect(() => parseCommand(["start-fixture", "--name", "fx", "--mr", "list"])).toThrow(
+-    /--mr only with --diff, --diff-case or --range-case/,
++    /--mr and --open-mr only with --diff, --diff-case or --range-case/,
+   );
+   expect(() => parseCommand(["start-fixture", "--name", "fx", "--diff", "--mr"])).toThrow(
+     /--mr needs a value/,
+   );
+ });
+ 
+-test("start-fixture --open-mr opens the merge-request page at start, only with an --mr script", () => {
++test("start-fixture --open-mr asks for the merge-request page at start, with an --mr script or without one", () => {
+   const fixture = ["start-fixture", "--name", "fx"];
+   expect(parseCommand([...fixture, "--diff", "--mr", "list", "--open-mr"])).toMatchObject({
+     search: "?diff&mr=list&open=mergeRequests",
+@@ -112,12 +123,15 @@ test("start-fixture --open-mr opens the merge-request page at start, only with a
+   expect(
+     parseCommand([...fixture, "--range-case", "review", "--mr", "list", "--open-mr"]),
+   ).toMatchObject({ search: "?range=review&mr=list&open=mergeRequests" });
+-  expect(() => parseCommand([...fixture, "--diff", "--open-mr"])).toThrow(
+-    "start-fixture takes --open-mr only with --mr <script>",
+-  );
+-  expect(() => parseCommand([...fixture, "--mr", "list", "--open-mr"])).toThrow(
+-    /--mr only with --diff, --diff-case or --range-case/,
+-  );
++  expect(parseCommand([...fixture, "--diff", "--open-mr"])).toMatchObject({
++    search: "?diff&open=mergeRequests",
++  });
++  expect(parseCommand([...fixture, "--range-case", "review", "--open-mr"])).toMatchObject({
++    search: "?range=review&open=mergeRequests",
++  });
++  const merge = /--mr and --open-mr only with --diff, --diff-case or --range-case/;
++  expect(() => parseCommand([...fixture, "--mr", "list", "--open-mr"])).toThrow(merge);
++  expect(() => parseCommand([...fixture, "--open-mr"])).toThrow(merge);
+ });
+ 
+ test("start-fixture --reviewed seeded adds &reviewed=seeded to a range fixture page, only with --range-case", () => {
+@@ -227,7 +241,7 @@ test("start-app --mr-title, --mr-source and --mr-target reach the app right afte
+     "--mr-target",
+     "main",
+   ];
+-  const command = parseCommand([...reviewed, ...named, "--ai"]);
++  const command = parseCommand([...reviewed, ...named]);
+   expect(command).toMatchObject({
+     opens: {
+       review: {
+@@ -247,7 +261,6 @@ test("start-app --mr-title, --mr-source and --mr-target reach the app right afte
+     "--mr-target=main",
+     "--repo",
+     "/tmp/rr",
+-    "--ai",
+   ]);
+ });
+ 
+diff --git a/frontend/scripts/app-session/startArgs.ts b/frontend/scripts/app-session/startArgs.ts
+index 46ac9a2..6ea8f53 100644
+--- a/frontend/scripts/app-session/startArgs.ts
++++ b/frontend/scripts/app-session/startArgs.ts
+@@ -14,7 +14,8 @@ type Opening =
+       readonly review: Review | null;
+     }
+   | { readonly kind: "diff"; readonly startDir: string | null }
+-  | { readonly kind: "fresh" };
++  | { readonly kind: "fresh" }
++  | { readonly kind: "lastProject" };
+ 
+ export type Recording = { readonly file: string; readonly seconds: number };
+ 
+@@ -29,7 +30,6 @@ export type StartCommand =
+       readonly record: Recording | null;
+       readonly home: string | null;
+       readonly glab: string | null;
+-      readonly ai: boolean;
+       readonly mr: boolean;
+     }
+   | {
+@@ -39,7 +39,7 @@ export type StartCommand =
+       readonly search: string;
+     };
+ 
+-type AppFlags = { readonly ai: boolean; readonly mr: boolean };
++type AppFlags = { readonly mr: boolean };
+ 
+ const DEFAULT_SIZE: Size = { width: 1600, height: 1000 };
+ const DEFAULT_BINARY = "target/debug/yamt";
+@@ -57,6 +57,19 @@ function size(parsed: Parsed): Size {
+   return { width: Number(width), height: Number(height) };
+ }
+ 
++function lastProjectOpening(parsed: Parsed): Opening {
++  const others = [
++    ...["repo", "range"].filter((name) => parsed.values.has(name)),
++    ...["fresh-repo", "diff", "mr"].filter((name) => parsed.flags.has(name)),
++  ];
++  if (others.length > 0) {
++    throw new Error(
++      `start-app --last-project goes alone, not with ${others.map((name) => `--${name}`).join(", ")}: the app opens the project it remembers`,
++    );
++  }
++  return { kind: "lastProject" };
++}
++
+ function opening(parsed: Parsed): Opening {
+   const dir = parsed.values.get("repo");
+   const range = parsed.values.get("range");
+@@ -72,6 +85,9 @@ function opening(parsed: Parsed): Opening {
+       "start-app --review-of <project!iid> goes with --range: the range window's marks",
+     );
+   }
++  if (parsed.flags.has("last-project")) {
++    return lastProjectOpening(parsed);
++  }
+   if (range !== undefined) {
+     if (dir === undefined || diff || fresh) {
+       throw new Error("start-app --range needs --repo <dir>, and neither --fresh-repo nor --diff");
+@@ -138,10 +154,7 @@ function mergeRequestSearch(parsed: Parsed): string {
+   const script = parsed.values.get("mr");
+   const open = parsed.flags.has("open-mr");
+   if (script === undefined) {
+-    if (open) {
+-      throw new Error("start-fixture takes --open-mr only with --mr <script>");
+-    }
+-    return "";
++    return open ? "&open=mergeRequests" : "";
+   }
+   return `&mr=${encodeURIComponent(script)}${open ? "&open=mergeRequests" : ""}`;
+ }
+@@ -151,7 +164,7 @@ function fixtureSearch(parsed: Parsed): string {
+   const mergeRequests = mergeRequestSearch(parsed);
+   if (mergeRequests !== "" && search === "") {
+     throw new Error(
+-      "start-fixture takes --mr only with --diff, --diff-case or --range-case: the merge window has no merge-request page",
++      "start-fixture takes --mr and --open-mr only with --diff, --diff-case or --range-case: the merge window has no merge-request page",
+     );
+   }
+   return `${search}${mergeRequests}`;
+@@ -185,9 +198,9 @@ function glabScenario(parsed: Parsed, opens: Opening): string | null {
+   if (scenario === undefined) {
+     return null;
+   }
+-  if (opens.kind !== "range" && opens.kind !== "diff") {
++  if (opens.kind !== "range" && opens.kind !== "diff" && opens.kind !== "lastProject") {
+     throw new Error(
+-      "start-app --glab <scenario> needs --range or --diff: only the range and compare windows run glab",
++      "start-app --glab <scenario> needs --range, --diff or --last-project: only the range and compare windows run glab",
+     );
+   }
+   if (!/^[a-z0-9-]+$/.test(scenario)) {
+@@ -239,13 +252,9 @@ function settingsText(parsed: Parsed): string | null {
+ export function appArgs(
+   opens: Opening,
+   repoDir: string | null,
+-  { ai, mr }: AppFlags,
++  { mr }: AppFlags,
+ ): readonly string[] {
+-  const options = [
+-    ...(repoDir === null ? [] : ["--repo", repoDir]),
+-    ...(ai ? ["--ai"] : []),
+-    ...(mr ? ["--mr"] : []),
+-  ];
++  const options = [...(repoDir === null ? [] : ["--repo", repoDir]), ...(mr ? ["--mr"] : [])];
+   switch (opens.kind) {
+     case "diff":
+       return ["--diff", ...options];
+@@ -254,6 +263,8 @@ export function appArgs(
+     case "dir":
+     case "fresh":
+       return options;
++    case "lastProject":
++      return ["--last-project"];
+   }
+ }
+ 
+@@ -263,6 +274,11 @@ export function startCommand(kind: StartCommand["kind"], parsed: Parsed): StartC
+   if (kind === "start-fixture") {
+     return { kind, name, size: size(parsed), search: fixtureSearch(parsed) };
+   }
++  if (parsed.flags.has("ai")) {
++    throw new Error(
++      `start-app --ai is gone: the AI is a setting now; pass --settings '{"ai":"on"}'`,
++    );
++  }
+   const opens = opening(parsed);
+   return {
+     kind,
+@@ -274,7 +290,6 @@ export function startCommand(kind: StartCommand["kind"], parsed: Parsed): StartC
+     record: recording(parsed),
+     home: parsed.values.get("home") ?? null,
+     glab: glabScenario(parsed, opens),
+-    ai: parsed.flags.has("ai"),
+     mr: startsOnMergeRequests(parsed, opens),
+   };
+ }
+diff --git a/frontend/src/ipc/AGENTS.md b/frontend/src/ipc/AGENTS.md
+index 31a0a9e..118ebdc 100644
+--- a/frontend/src/ipc/AGENTS.md
++++ b/frontend/src/ipc/AGENTS.md
+@@ -28,6 +28,8 @@ A failed job's log (request `docs/slices/request-ci-job-log.md`, plan §2 row 15
+ 
+ Each row's open discussions (request `docs/slices/request-mr-discussions.md`, plan §2 rows 162–164, 179): `readDiscussions(iids)` → `RowDiscussions[]` (a non-empty prefix of at most Rust's `DISCUSSION_BATCH` distinct iids, in order, for a non-empty ask; the caller asks again for the rest), converted by `discussionDomain.ts` `toRowDiscussions(raw, index, uploadedPicture)`: the iid branded, each discussion's `id` a `DiscussionId` (`domain.ts` `isDiscussionId`: 40 lowercase hex digits; anything else throws), its `first` person comment (`FirstComment { createdAt, body }`, the starter: `earlier[0]`, else `last`; `createdAt` in milliseconds, `body` through `toDescription`, request `docs/slices/request-mr-person-discussions.md` D1, D2), its `earlier` person comments (`TurnComment { author, mentions }`) and its `last` note with `createdAt` in milliseconds, `author` the domain `Person` (its picture as `toMergeRequestPage` makes it; `mergeRequestDomain.ts` `toPerson`), `page` through `toWebPage` and its `mentions` as sent; the refusals `glabMissing`, `notLoggedIn { detail }`, `failed { message }` as sent; a bad iid, id, time or page (`first.body`'s links too) throws with its field path. The discussion types live in `discussionDomain.ts`; `index.ts` re-exports those the window imports. Fixture mode: one `DiscussionStore` per source (`fixtureMergeRequestDiscussions.ts` `createDiscussionStore(listedRows)`, made in `createFixtureMergeRequests`), each merge request's discussions seeded at its first ask and changed by the thread script's writes; every stored note's number comes from `takeNote(store)`, starting above every listed row's notes (`7000 + 10 × listedRows`); `openDiscussion` takes `first` from the discussion's first stored comment (its `createdAt` and `body`); `discussionsScript(log, store)` logs `mergeRequests.fixture_discussions { iids }` (comma-joined) and answers after `DISCUSSIONS_PAUSE_MS` (400 ms) the first `FIXTURE_ANSWERED` (10) distinct iids by `fixtureDiscussions(iid, store)`, the unresolved ones only: !637 (`THREADS_IID`, 13) and !636 (`LOCKED_THREADS_IID`, 3) the turn rule's cases of `docs/slices/briefs/mr-threads-fixtures.md` "!90's" and "!91's discussions" (`fixtureMergeRequestTurnCases.ts`, ids `d01` to `d16`: the decimal serial padded to 40 digits, `…0001` to `…0016`, the same ids as `tests/glab/mr-threads`; the first comment 48 h before the store was made, the last of the n-th discussion n hours before; a comment's mentions are the `@username`s of `PEOPLE` in its text, `@all` and a group none); the person view's cases of `docs/slices/briefs/mr-person-discussions-design.md` §2.7 (`fixtureMergeRequestPersonCases.ts` `personCases`, through `scripted`; ids `…0017` to `…0023`, p1 to p7; each first comment 48 h before the store, each last `serial` hours before, so no two share an hour; no mentions; rows neither sam's nor anna's, none reviewed by either, so the earlier smokes' review orders hold): !624 (`ANNA_CASES_IID`) p1 anna → ben → chiara → dmitri, anna's first formatted (bold, inline code, a link, a 160 px web image, six lines: the clamp cuts; Anna's turn), p2 sam → anna (Me's turn, Anna wrote), p3 anna → ben → anna (Anna started); !628 (`SAM_CASES_IID`) p4 sam → chiara → sam (Me started), p5 ben → chiara → sam (Me wrote); !609 (`FOLD_CASE_IID`) p6, fourteen comments among ben, chiara, dmitri, anna and a deleted user ending with chiara (the writers row's `+N` fold; Anna's turn); !607 (`OTHERS_CASE_IID`) p7 dmitri → chiara (neither's); the reviewer group comes from the generated rows (sam: !638, anna: !632), pinned by `the_listed_rows_give_sam_and_anna_each_a_reviewer_group_discussion`; every other row its `openDiscussions` one-comment discussions — discussion 0's by the next row's author, discussion 1's (newer) by the row's first reviewer, so both turns occur for `sam` and another reviewer waits (review mode's orders, pinned by `the_review_orders_the_smoke_expects`) —, a markup text, !638's 400-character line, pageless notes on every sixth row, ids `iid × 100 + n` in decimal digits; !615 (`DISCUSSIONS_FAILED_IID`, reviewed by chiara, none of sam's) `failed`, !629 (`DISCUSSIONS_LOGGED_OUT_IID`) `notLoggedIn`, an iid no row has `failed`. The setting: `setDiscussionDetails(current, details)` on `ChunkSource`/`SettingsSource` as `setAntialiasing`, in `tauri.ts` and `fixtureSettings.ts`; `DiscussionDetails` (`"full" | "lazy" | "off"`) aliases the generated type in `domain.ts`.
+ 
++The AI switch and the page's why (request `docs/slices/request-mr-review-launch.md` part D, plan §2 #210): `setAi(current, ai)` on `ChunkSource`/`SettingsSource` as `setDiscussionDetails`, in `tauri.ts` and `fixtureSettings.ts`; `Ai` (`"off" | "on"`) aliases the generated type in `domain.ts`. `findGitLabProject`'s `none` carries `why: NoProject` (`mergeRequestDomain.ts`, `notRemembered | folderGone { folder } | notOnGitLab { folder }`); fixture mode answers no script (`?mr` absent, empty or unknown) with `projectScript`'s `notOnGitLab` (`/home/sam/notes`).
++
+ A discussion's thread, replies, resolves, the review's submit and the preview (request `docs/slices/request-mr-threads.md`, plan §2 rows 180–182): `readDiscussionThread(iid, discussion)` → `DiscussionThreadReply` (`read { thread }`: the `discussion` as the box gets it, `resolved`, every person `comments` (`DiscussionComment { author, createdAt, edited: NoteEdit { at, by } | null, body: Description, page }`), the viewer's `drafts` here (`PendingDraft { text }`), `pending` on the merge request, `commenting` `allowed | locked | notAllowed`, `mayResolve`; or `notFound`, `glabMissing`, `notLoggedIn { detail }`, `failed { message }`), converted by `discussionDomain.ts` `toDiscussionThreadReply(raw, uploadedPicture)` (times in ms, people as `toPerson`, pages through `toWebPage`, bodies through `descriptionDomain.ts` `toDescription(raw, field)`); `replyToDiscussion(iid, discussion, kind: comment | draft, text)`, `resolveDiscussion(iid, discussion, resolve)` and `submitReview(iid)` → `DiscussionWriteReply` (`sent`, `refused { reason }`, `glabMissing`, `notLoggedIn`, `failed`) as sent; `previewMarkdown(iid, text)` → `MarkdownPreviewReply` (`read { preview: Description }`, …) through `toMarkdownPreviewReply`. Fixture mode (`fixtureMergeRequestThreads.ts` `threadsScript(log, store)`, the discussions script's store): a read logs `mergeRequests.fixture_thread { iid, discussion }` and answers after 400 ms; a write logs `mergeRequests.fixture_write { kind: comment|draft|resolve|unresolve|submit, iid, discussion }` (`discussion` empty for submit) and a preview `mergeRequests.fixture_preview { iid }`, both answering after 300 ms; no log line holds a text. d01 of !637 is the rich thread (anna's first comment !640's description blocks, a both-sized image and a mention of ben; sam's edited by dmitri; dmitri's with a `width: 50%` image beside a code `@sam`; anna's last edited by herself); drafts in d01 ("I'll take the second option.") and d05, so `pending: 2`; any other discussion's comments are one paragraph per line. `commenting` is `locked` on !636, else `allowed`; `mayResolve` false on !636's first discussion. Scripted words: a blank text → `refused` "There is nothing to send."; a text starting `refuse` → `refused` "403 Forbidden"; starting `fail` → `failed` "glab timed out"; an unknown iid or discussion → `notFound` to a read, `refused` "404 Not Found" to a write; any other comment, draft or resolve on !636 → `refused` "403 Forbidden"; else `sent`: a comment appends sam's comment (now) as the discussion's `last`, a draft appends a `PendingDraft`, resolve/unresolve set `resolved` (a resolved discussion leaves the next `readDiscussions`), submit turns every draft of the merge request into sam's comments. A comment's body and a preview are rendered by `fixtureMergeRequestRendering.ts` (`renderedText`; `textComment` builds a stored comment): blank → no blocks; a preview starting `fail` → `failed` "glab timed out"; else a paragraph per non-empty line, `**x**` strong, `@name` a link to `https://gitlab.com/name`.
+ 
+ A merge request's description (request `docs/slices/request-mr-description.md`, plan §2 rows 171–175, 184): `readDescription(iid)` → `DescriptionReply` (`read { description }`, the blocks Rust reduced GitLab's rendering to, or `glabMissing`, `notLoggedIn { detail }`, `failed { message }`), asked afresh on every call and converted by `descriptionDomain.ts` `toDescriptionReply` (its body `toDescription(raw, field)`, shared with thread comments and previews), which brands every link's page at any depth as `WebPage` through `domain.ts` `isLinkedPage` (http or https; anything else throws, naming `<field>.link.page`); an inline image's `size` (`ImageSize`: width, height or both of `ImageLength` pixels or percent) passes as sent; the description types live in `descriptionDomain.ts` and `index.ts` re-exports them from there. An `uploaded` image names only an `UploadKey`: `uploadedImage(key)` is the one address its `<img>` loads (in the app `convertFileSrc(key, PICTURE_SCHEME)`, `yamt-picture://localhost/upload~<secret>`, served once a reply offered the key); a `web` image loads its own https address. Fixture mode: `fixtureMergeRequestDescriptions.ts` `descriptionScript(log, listedRows)` (rows' `hasDescription` is false on every 7th row from !638) logs `mergeRequests.fixture_description { iid }` and answers through `toDescriptionReply` after 400 ms: !640 every element of rule 3 (upload `…01` loads a 16×16 PNG, `…02` is broken, the `web` image a `data:` PNG standing in for another site), then four sized web images (width 120 px, 40 %, 4000 px, height 60 px alone), !639 120 paragraphs, !637 no blocks, !636 `failed` on its first ask and !640's afterwards, !635 paragraphs whose text is planted markup, a row without a description no blocks, every other "Description of !<iid>.".
+diff --git a/frontend/src/ipc/ChunkSource.ts b/frontend/src/ipc/ChunkSource.ts
+index 11aab30..4a3aab2 100644
+--- a/frontend/src/ipc/ChunkSource.ts
++++ b/frontend/src/ipc/ChunkSource.ts
+@@ -1,6 +1,7 @@
+ import type {
+   AddedServer,
+   AgentSettings,
++  Ai,
+   Antialiasing,
+   ContinueReply,
+   DiscussionDetails,
+@@ -47,6 +48,7 @@ export interface ChunkSource {
+     current: StoredSettings,
+     details: DiscussionDetails,
+   ): Promise<SourceResult<SettingsRead>>;
++  setAi(current: StoredSettings, ai: Ai): Promise<SourceResult<SettingsRead>>;
+   setKeys(
+     current: StoredSettings,
+     changes: readonly KeysChange[],
+@@ -74,6 +76,7 @@ export type SettingsSource = Pick<
+   | "setTheme"
+   | "setAntialiasing"
+   | "setDiscussionDetails"
++  | "setAi"
+   | "setKeys"
+   | "moveSettings"
+   | "setServerAnswer"
+diff --git a/frontend/src/ipc/domain.ts b/frontend/src/ipc/domain.ts
+index 878a03d..c36e8f4 100644
+--- a/frontend/src/ipc/domain.ts
++++ b/frontend/src/ipc/domain.ts
+@@ -46,6 +46,7 @@ export type WriteReply = Generated.WriteReply;
+ export type Theme = Generated.Theme;
+ export type Antialiasing = Generated.Antialiasing;
+ export type DiscussionDetails = Generated.DiscussionDetails;
++export type Ai = Generated.Ai;
+ export type ClipboardSelection = Generated.ClipboardSelection;
+ 
+ export type LanguageServerSettings = Required<Generated.LanguageServerSettings>;
+@@ -91,7 +92,6 @@ export type SettingsRead = {
+ };
+ 
+ export type OperationView = Generated.OperationView;
+-
+ export type ProgressView = Generated.ProgressView;
+ 
+ export type OperationKind = OperationView["kind"];
+diff --git a/frontend/src/ipc/fixtureMergeRequests.test.ts b/frontend/src/ipc/fixtureMergeRequests.test.ts
+index 7d9b3ee..40c0a7c 100644
+--- a/frontend/src/ipc/fixtureMergeRequests.test.ts
++++ b/frontend/src/ipc/fixtureMergeRequests.test.ts
+@@ -29,6 +29,8 @@ import { branded } from "./validate";
+ 
+ type Listed = { readonly pages: readonly MergeRequestPage[]; readonly end: ListEnd | null };
+ 
++const NO_PROJECT = { kind: "none", why: { kind: "notOnGitLab", folder: "/home/sam/notes" } };
++
+ afterEach(() => {
+   vi.useRealTimers();
+ });
+@@ -53,14 +55,14 @@ async function listed(mergeRequests: MergeRequestSource): Promise<Listed> {
+   return { pages, end: result.ok ? result.value : null };
+ }
+ 
+-test("without ?mr the window has no GitLab project and lists nothing (catches every fixture page growing a button)", async () => {
++test("without ?mr the window has no GitLab project, says it is not on GitLab, and lists nothing (catches every fixture page growing a button)", async () => {
+   const lines: string[] = [];
+   const plain = source("?diff=sample", lines);
+-  expect(await plain.findGitLabProject()).toEqual({ ok: true, value: { kind: "none" } });
++  expect(await plain.findGitLabProject()).toEqual({ ok: true, value: NO_PROJECT });
+   expect(await listed(plain)).toEqual({ pages: [], end: { kind: "loaded" } });
+   expect(await source("?mr=", lines).findGitLabProject()).toEqual({
+     ok: true,
+-    value: { kind: "none" },
++    value: NO_PROJECT,
+   });
+   expect(lines).toEqual([]);
+ });
+@@ -68,7 +70,7 @@ test("without ?mr the window has no GitLab project and lists nothing (catches ev
+ test("an unknown script is logged with the known ones and means no project", async () => {
+   const lines: string[] = [];
+   const unknown = source("?mr=nope", lines);
+-  expect(await unknown.findGitLabProject()).toEqual({ ok: true, value: { kind: "none" } });
++  expect(await unknown.findGitLabProject()).toEqual({ ok: true, value: NO_PROJECT });
+   expect(lines).toEqual([
+     'mergeRequests.fixture_miss {"mr":"nope","known":"list, local, slow, many, empty, noGlab, loggedOut, timeout, refused, pageFails"}',
+   ]);
+@@ -323,7 +325,7 @@ test("the compare and range fixtures answer ?mr beside their own parameters", as
+   expect(await range.findGitLabProject()).toEqual(found);
+   expect(await createFixtureRangeSource(quietLog(), "?range=review").findGitLabProject()).toEqual({
+     ok: true,
+-    value: { kind: "none" },
++    value: NO_PROJECT,
+   });
+ });
+ 
+diff --git a/frontend/src/ipc/fixtureMergeRequests.ts b/frontend/src/ipc/fixtureMergeRequests.ts
+index 9b14e45..2d36d1b 100644
+--- a/frontend/src/ipc/fixtureMergeRequests.ts
++++ b/frontend/src/ipc/fixtureMergeRequests.ts
+@@ -79,8 +79,12 @@ function projectScript(
+   log: Log,
+   script: MergeRequestScript | null,
+ ): Pick<MergeRequestSource, "findGitLabProject" | "askGitLabAgain"> {
++  const notOnGitLab: Generated.GitLabProject = {
++    kind: "none",
++    why: { kind: "notOnGitLab", folder: "/home/sam/notes" },
++  };
+   const project: Generated.GitLabProject =
+-    script === null ? { kind: "none" } : { kind: "found", repository: FIXTURE_REPOSITORY };
++    script === null ? notOnGitLab : { kind: "found", repository: FIXTURE_REPOSITORY };
+   return {
+     async findGitLabProject() {
+       return { ok: true, value: project };
+diff --git a/frontend/src/ipc/fixtureSettings.test.ts b/frontend/src/ipc/fixtureSettings.test.ts
+index a8b7296..d2150a4 100644
+--- a/frontend/src/ipc/fixtureSettings.test.ts
++++ b/frontend/src/ipc/fixtureSettings.test.ts
+@@ -13,6 +13,7 @@ const IN_USE: StoredSettings = {
+   languageServers: NO_SERVERS,
+   agent: NO_AGENT,
+   discussionDetails: "full",
++  ai: "off",
+ };
+ const LIGHT: StoredSettings = {
+   theme: "light",
+@@ -21,6 +22,7 @@ const LIGHT: StoredSettings = {
+   languageServers: NO_SERVERS,
+   agent: NO_AGENT,
+   discussionDetails: "full",
++  ai: "off",
+ };
+ const REPOSITORY = "/fixture/repository";
+ const OXLINT = { command: ["oxlint", "--lsp"], fileTypes: ["ts", "vue"] };
+@@ -48,6 +50,7 @@ test("setTheme replaces the theme and keeps the keys and unknown actions", async
+     languageServers: NO_SERVERS,
+     agent: NO_AGENT,
+     discussionDetails: "full",
++    ai: "off",
+   });
+ 
+   const read = await settings.setTheme(
+@@ -58,6 +61,7 @@ test("setTheme replaces the theme and keeps the keys and unknown actions", async
+       languageServers: NO_SERVERS,
+       agent: NO_AGENT,
+       discussionDetails: "full",
++      ai: "off",
+     },
+     "light",
+   );
+@@ -74,6 +78,7 @@ test("setTheme replaces the theme and keeps the keys and unknown actions", async
+         languageServers: NO_SERVERS,
+         agent: NO_AGENT,
+         discussionDetails: "full",
++        ai: "off",
+       },
+     },
+   });
+@@ -93,6 +98,7 @@ test("setAntialiasing replaces the antialiasing, keeps the rest, and the next lo
+     languageServers: NO_SERVERS,
+     agent: NO_AGENT,
+     discussionDetails: "full",
++    ai: "off",
+   };
+   expect(read).toEqual({
+     ok: true,
+@@ -120,6 +126,21 @@ test("setDiscussionDetails_replaces_the_value_keeps_the_rest_and_the_next_load_r
+   expect(load).toEqual(read);
+ });
+ 
++test("setAi_replaces_the_value_keeps_the_rest_and_the_next_load_reads_it", async () => {
++  const settings = createFixtureSettings();
++  await settings.loadSettings({ ...LIGHT, keys: { "later-action": ["Mod-q"] } });
++
++  const read = await settings.setAi(LIGHT, "on");
++  const load = await settings.loadSettings(IN_USE);
++
++  const stored = { ...LIGHT, keys: { "later-action": ["Mod-q"] }, ai: "on" };
++  expect(read).toEqual({
++    ok: true,
++    value: { path: DEFAULT_PATH, defaultPath: DEFAULT_PATH, stored },
++  });
++  expect(load).toEqual(read);
++});
++
+ test("setKeys sets an entry with a list, removes it with null, and leaves the others", async () => {
+   const settings = createFixtureSettings();
+   await settings.loadSettings({
+@@ -129,6 +150,7 @@ test("setKeys sets an entry with a list, removes it with null, and leaves the ot
+     languageServers: NO_SERVERS,
+     agent: NO_AGENT,
+     discussionDetails: "full",
++    ai: "off",
+   });
+ 
+   const read = await settings.setKeys(IN_USE, [
+@@ -156,6 +178,7 @@ test("a change before any load creates the file from the settings in use", async
+     languageServers: NO_SERVERS,
+     agent: NO_AGENT,
+     discussionDetails: "full",
++    ai: "off",
+   });
+ });
+ 
+diff --git a/frontend/src/ipc/fixtureSettings.ts b/frontend/src/ipc/fixtureSettings.ts
+index 429fcc5..44dee76 100644
+--- a/frontend/src/ipc/fixtureSettings.ts
++++ b/frontend/src/ipc/fixtureSettings.ts
+@@ -34,6 +34,7 @@ function copied({
+   languageServers,
+   agent,
+   discussionDetails,
++  ai,
+ }: StoredSettings): StoredSettings {
+   return {
+     theme,
+@@ -48,6 +49,7 @@ function copied({
+     },
+     agent: copiedAgent(agent),
+     discussionDetails,
++    ai,
+   };
+ }
+ 
+@@ -150,6 +152,9 @@ export function createFixtureSettings(): SettingsSource {
+     async setDiscussionDetails(current, discussionDetails) {
+       return change(files, current, (stored) => ({ ...stored, discussionDetails }));
+     },
++    async setAi(current, ai) {
++      return change(files, current, (stored) => ({ ...stored, ai }));
++    },
+     async setKeys(current, changes) {
+       return change(files, current, (stored) => ({
+         ...stored,
+diff --git a/frontend/src/ipc/index.ts b/frontend/src/ipc/index.ts
+index c97357c..59b57b8 100644
+--- a/frontend/src/ipc/index.ts
++++ b/frontend/src/ipc/index.ts
+@@ -22,6 +22,7 @@ export type {
+   AddedServer,
+   AgentRun,
+   AgentSettings,
++  Ai,
+   Antialiasing,
+   Chunk,
+   CheckoutFolder,
+@@ -121,6 +122,7 @@ export type {
+   MergeRequestPage,
+   MergeRequestPeople,
+   MergeRequestRow,
++  NoProject,
+   OpenReply,
+   PageOpened,
+   PeopleChange,
+diff --git a/frontend/src/ipc/mergeRequestDomain.ts b/frontend/src/ipc/mergeRequestDomain.ts
+index 1edd832..6a91c57 100644
+--- a/frontend/src/ipc/mergeRequestDomain.ts
++++ b/frontend/src/ipc/mergeRequestDomain.ts
+@@ -3,6 +3,7 @@ import { isMergeRequestIid, isWebPage, type MergeRequestIid, type WebPage } from
+ import { branded } from "./validate";
+ 
+ export type GitLabProject = Readonly<Generated.GitLabProject>;
++export type NoProject = Readonly<Generated.NoProject>;
+ type FailedJob = Readonly<Omit<Generated.FailedJob, "page">> & {
+   readonly page: WebPage | null;
+ };
+diff --git a/frontend/src/ipc/tauri.test.ts b/frontend/src/ipc/tauri.test.ts
+index c19c775..84c2655 100644
+--- a/frontend/src/ipc/tauri.test.ts
++++ b/frontend/src/ipc/tauri.test.ts
+@@ -28,6 +28,7 @@ const commands = vi.hoisted(() => ({
+   setAddedServers: vi.fn(),
+   setAgent: vi.fn(),
+   setDiscussionDetails: vi.fn(),
++  setAi: vi.fn(),
+   serversContext: vi.fn(),
+   startServer: vi.fn(),
+   sendToServer: vi.fn(),
+@@ -431,6 +432,7 @@ const STORED: StoredSettings = {
+   languageServers: { repositories: { "/home/me/yamt": "start" }, off: {}, added: [] },
+   agent: { command: ["omp", "acp", "--trace"], firstMessage: null },
+   discussionDetails: "full",
++  ai: "off",
+ };
+ const SETTINGS_DTO: Generated.SettingsRead = {
+   path: "/home/me/.config/yamt/settings.json",
+@@ -599,6 +601,20 @@ test("setDiscussionDetails sends the settings in use and the value, and returns
+   ]);
+ });
+ 
++test("setAi sends the settings in use and the switch, and returns the read or the error", async () => {
++  const broken = { kind: "SettingsBroken", path: SETTINGS_DTO.path, message: "x" };
++  commands.setAi.mockResolvedValueOnce({ status: "ok", data: SETTINGS_DTO });
++  commands.setAi.mockResolvedValueOnce({ status: "error", error: broken });
++  const source = createTauriSource();
++
++  expect(await source.setAi(STORED, "on")).toEqual({ ok: true, value: SETTINGS_READ });
++  expect(await source.setAi(STORED, "off")).toEqual({ ok: false, failure: broken });
++  expect(commands.setAi.mock.calls).toEqual([
++    [STORED, "on"],
++    [STORED, "off"],
++  ]);
++});
++
+ type ChannelLike = { readonly onmessage: (event: Generated.HostEvent) => void };
+ 
+ test("the server host starts a run with a channel whose messages reach onEvent, branding the run", async () => {
+diff --git a/frontend/src/ipc/tauri.ts b/frontend/src/ipc/tauri.ts
+index b047062..01df311 100644
+--- a/frontend/src/ipc/tauri.ts
++++ b/frontend/src/ipc/tauri.ts
+@@ -62,6 +62,9 @@ export function createTauriSettings(): SettingsSource {
+     async setDiscussionDetails(current, details) {
+       return toSettingsResult(await commands.setDiscussionDetails(current, details));
+     },
++    async setAi(current, ai) {
++      return toSettingsResult(await commands.setAi(current, ai));
++    },
+     async setKeys(current, changes) {
+       return toSettingsResult(await commands.setKeys(current, [...changes]));
+     },
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 28379a2..ebb8757 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -62,7 +62,9 @@ Merge requests (plan §2 #128–#135): one `mergeRequests.ts` slice per window,
+ 
+ The list's age (request `docs/slices/request-mr-starts.md` part A): the slice's `listedAt` is when the list now on screen finished loading, null until one has; `ended` writes it (its only writer) only on an end without a failure text, the end that swaps the rows in, so a Refresh in flight, a failed or thrown call and a failure end keep it (`listing`'s `at`, the stale reload's clock, is every end's). Left of Refresh, in one `ml-auto` group with it, the header shows `useListAge(listedAt)`: `mergeRequests/` `agoText(listedAt, now)` in `text-fg-muted` with `timeTitle` as its `v-tooltip` (`HH:MM` on today's local day, else `dateTimeText`), nothing while null. Its `now` is its own: read when `listedAt` changes and by a timeout set for the next whole minute after `listedAt` (rule A1: "just now" only under a minute), so the rows keep the page's minute `now` and never re-render for the header.
+ 
+-The start screen (request `docs/slices/request-mr-starts.md` part B, plan §2 #167): `yamt --mr` reaches the window as `<html data-open="mergeRequests">` (the fixture page: `?open=mergeRequests`); `main.ts` reads it once through `startScreen.ts` `startScreenOf` (only that word means the page) into the one `WindowStart { theme, screen }` both `createCompareStore` and `createRangeStore` take. `openAtStart` (the stores' start-up step beside `loadSettings`) awaits `findProject` and calls the slice's `show` only when started on the page and the project is `found`, so no project or a failed lookup leaves the window on its files with the lookup's problem as before. No other code opens the page at start.
++The start screen (request `docs/slices/request-mr-starts.md` part B, plan §2 #167): `yamt --mr` reaches the window as `<html data-open="mergeRequests">` (the fixture page: `?open=mergeRequests`); `main.ts` reads it once through `startScreen.ts` `startScreenOf` (only that word means the page) into the one `WindowStart { theme, screen }` both `createCompareStore` and `createRangeStore` take. Both stores' start-up runs `windowStartSteps(state, settings, mergeRequests, screen)` beside their own opening: `loadSettings` and `openAtStart(mergeRequests, screen, report)` with `(problem) => report(state, problem)`. `openAtStart` awaits `findProject`; only when started on the page it calls the slice's `show` for `found` and reports `{ action: "openMergeRequests", why }` to the window's problem bar for `none` (request `docs/slices/request-mr-review-launch.md` part D, plan §2 #210: `--mr`, `--diff=<range> --mr` and a Dock or app-menu start). The slice's `project` is `ProjectState` (`{ kind: "looking" } | GitLabProject`): `looking` until the first answer, and still `looking` after a failed lookup, whose own problem is the only one shown. A start on the files reports nothing. No other code opens the page at start. `problemText.ts` says "Could not open the merge requests: " and then `noProjectText.ts` `noProjectText(why)` (`notRemembered`, `folderGone`, `notOnGitLab`); `logProblem` logs it as `store.mergeRequests_without_project` (info: a start, not a failed call).
++
++The AI switch (plan §2 #210): `AiSetting.vue` is Settings → "AI agent" (`aiText.ts` `AI_SWITCH_TEXT`: Off/On through `ChoiceButtons`, `setAi` on the settings seam, the hint under it), built as `MergeRequestDiscussionSetting.vue`; the compare and the range root put it into `SettingsView`'s slot after "Discussion details" (range: before `AgentSettings`). `SettingsInUse.ai` (`startSettings`: `"off"`) is what the file says; a window's AI is read once at its start by the app (`data-ai`), so a pick takes effect in windows opened later. It is not one of the range window's AI views (`windowFence.ts` `AI_FILES`): the compare window shows it.
+ 
+ Hover (plan §2 #154, #155): `tooltip.ts` `vTooltip` is the page's only hover text (one tip per window, `tooltipPlacement`, 400 ms, at once within 300 ms of the last; it mirrors its text into `aria-description` unless that equals the `aria-label`); no `MergeRequest*`/`CiStatus*` component has a `title` (detector `mergeRequestTitles.test.ts`). WebKit sends no pointer events to a disabled button, so a control that can be disabled (a CI job without a log, the row action, open changes while fetching) carries its tip on a wrapper and the button `disabled:pointer-events-none`. `useHoverBox` is a box the pointer enters (CI, people, labels: opens at once on hover or focus); it and the due-date box close on a scroll outside them (`useScrollOutside`, capture phase, the one copy of that rule). `useHoverMenu` is one `useDropdownMenu` (`opened` with `kept`/`moved` focus; `dismiss` returns focus only from inside) for several hover-opened openers (300 ms close, a click pins): the View holds one `useHoverMenu<ListFilter | "review">` for the three filters and review mode's picker (at most one list open), finds each part's exposed `opener`/`menu`/`narrowBox` through its template refs, and focuses the narrowing box after an opener click; Escape with a list open closes the list, the page's only Escape (`MergeRequestsPage.test.ts`). `MergeRequestMenu.vue` is the one menu box of the filters and the picker (generic over the choice's value): the container (placed `above` or below, `keydown` → `menuKey`), above `NARROW_FROM` choices the narrowing box (`narrowLabel`/`narrowPlaceholder` of the list's name, emptied on each opening), and its default slot gets the `shown` choices (`narrowed` by the typed text); each menu exposes the box's `menu`/`narrowBox` as its own (detector `MergeRequestFilter.test.ts`: both menus render the same box).
+ 
+diff --git a/frontend/src/ui/AiSetting.vue b/frontend/src/ui/AiSetting.vue
+new file mode 100644
+index 0000000..357b6a7
+--- /dev/null
++++ b/frontend/src/ui/AiSetting.vue
+@@ -0,0 +1,15 @@
++<script setup lang="ts">
++import { AI_SWITCH_TEXT } from "./aiText";
++import ChoiceButtons from "./ChoiceButtons.vue";
++import { useSettingsStore } from "./settingsStore";
++
++const { settings, setAi } = useSettingsStore();
++</script>
++
++<template>
++  <section aria-labelledby="settings-ai-switch">
++    <h3 id="settings-ai-switch" class="mb-2 font-semibold">{{ AI_SWITCH_TEXT.title }}</h3>
++    <ChoiceButtons :options="AI_SWITCH_TEXT.options" :pressed="settings.ai" @pick="setAi" />
++    <p class="mt-1 text-fg-muted">{{ AI_SWITCH_TEXT.hint }}</p>
++  </section>
++</template>
+diff --git a/frontend/src/ui/CompareApp.vue b/frontend/src/ui/CompareApp.vue
+index 4c262b2..ffac5c2 100644
+--- a/frontend/src/ui/CompareApp.vue
++++ b/frontend/src/ui/CompareApp.vue
+@@ -3,6 +3,7 @@ import { useEventListener, useWindowFocus } from "@vueuse/core";
+ import { onMounted, watch } from "vue";
+ 
+ import { log, onWindowClose } from "../ipc";
++import AiSetting from "./AiSetting.vue";
+ import { useCompareStore } from "./compareStore";
+ import CompareTabList from "./CompareTabList.vue";
+ import CompareView from "./CompareView.vue";
+@@ -92,6 +93,7 @@ async function watchWindowClose(): Promise<void> {
+         />
+         <SettingsView v-if="screen.kind === 'settings'">
+           <MergeRequestDiscussionSetting />
++          <AiSetting />
+         </SettingsView>
+         <MergeRequestsView v-if="screen.kind === 'mergeRequests'" :asking="question !== null" />
+       </div>
+diff --git a/frontend/src/ui/RangeApp.vue b/frontend/src/ui/RangeApp.vue
+index d8f9253..2d0bbfe 100644
+--- a/frontend/src/ui/RangeApp.vue
++++ b/frontend/src/ui/RangeApp.vue
+@@ -5,6 +5,7 @@ import Check from "~icons/lucide/check";
+ 
+ import { log, onWindowClose, type RangeEntry, type RangeLineCounts } from "../ipc";
+ import AgentSettings from "./AgentSettings.vue";
++import AiSetting from "./AiSetting.vue";
+ import FileList from "./FileList.vue";
+ import MergeRequestDiscussionSetting from "./MergeRequestDiscussionSetting.vue";
+ import MergeRequestsButton from "./MergeRequestsButton.vue";
+@@ -204,6 +205,7 @@ function viewOf(file: RangeEntry): RangeViewKind {
+         </div>
+         <SettingsView v-if="screen.kind === 'settings'">
+           <MergeRequestDiscussionSetting />
++          <AiSetting />
+           <AgentSettings v-if="ai !== null" />
+         </SettingsView>
+         <MergeRequestsView v-if="screen.kind === 'mergeRequests'" :asking="question !== null" />
+diff --git a/frontend/src/ui/aiText.test.ts b/frontend/src/ui/aiText.test.ts
+index ce49ee9..251f37f 100644
+--- a/frontend/src/ui/aiText.test.ts
++++ b/frontend/src/ui/aiText.test.ts
+@@ -51,7 +51,7 @@ const SENTENCES: Readonly<Record<AgentFailure["kind"], readonly [AgentFailure, s
+   busy: [{ kind: "busy" }, "The AI is still answering in this thread."],
+   app: [
+     { kind: "app", failure: { kind: "AiOff" } },
+-    "The AI could not answer: the AI is off; start yamt with --ai to use it.",
++    "The AI could not answer: the AI is off; turn it on in Settings, then open the window again.",
+   ],
+ };
+ 
+diff --git a/frontend/src/ui/aiText.ts b/frontend/src/ui/aiText.ts
+index 1180b9f..829055b 100644
+--- a/frontend/src/ui/aiText.ts
++++ b/frontend/src/ui/aiText.ts
+@@ -1,4 +1,5 @@
+ import type { AgentFailure, EditDiff, FileEdit, StepStatus } from "../agent";
++import type { Ai } from "../ipc";
+ import type { ProblemCause } from "./problem";
+ import { problemText } from "./problemText";
+ 
+@@ -22,6 +23,19 @@ export const AI_SETTINGS_TEXT = {
+   reset: "Default",
+ } as const;
+ 
++export const AI_SWITCH_TEXT: {
++  readonly title: string;
++  readonly options: readonly { readonly value: Ai; readonly label: string }[];
++  readonly hint: string;
++} = {
++  title: "AI agent",
++  options: [
++    { value: "off", label: "Off" },
++    { value: "on", label: "On" },
++  ],
++  hint: "Takes effect in windows opened from now on: range windows answer review comments with the AI, and so do the changes windows the merge-request page opens.",
++};
++
+ export const YOLO_NOTE =
+   "yamt allows the AI's commands, and its deletes and moves only inside its checkout. With omp's approval mode set to yolo, omp asks yamt nothing about deletes and moves, so they are allowed anywhere.";
+ 
+diff --git a/frontend/src/ui/compareStore.test.ts b/frontend/src/ui/compareStore.test.ts
+index 5e41c1a..e84ea73 100644
+--- a/frontend/src/ui/compareStore.test.ts
++++ b/frontend/src/ui/compareStore.test.ts
+@@ -151,7 +151,7 @@ test("start-up lists the stored tabs, sets the column limit and loads the settin
+ test("start-up finds the GitLab project for the one slice the window registers (catches a button that never shows)", async () => {
+   const store = createCompareStore(createFixtureCompareSource(log, "?mr=list", {}), ON_FILES);
+   expect(useMergeRequests()).toBe(store.mergeRequests);
+-  expect(store.mergeRequests.project.value).toEqual({ kind: "none" });
++  expect(store.mergeRequests.project.value).toEqual({ kind: "looking" });
+ 
+   await store.startUp();
+ 
+@@ -213,6 +213,21 @@ test("a window started on its merge-request page stays on its tabs when the proj
+   });
+ });
+ 
++test("start-up asked for the page with no project puts the openMergeRequests problem in the window's bar", async () => {
++  spyConsole();
++  const store = createCompareStore(compareSource(), { theme: "dark", screen: "mergeRequests" });
++
++  await store.startUp();
++
++  const why = { kind: "notOnGitLab", folder: "/home/sam/notes" };
++  expect(store.problem.value).toEqual({ action: "openMergeRequests", why });
++  expect(store.problem.value === null ? "" : problemText(store.problem.value, LINUX)).toBe(
++    "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab server.",
++  );
++  expect(store.screen.value).toEqual({ kind: "files" });
++  expect(store.tabs.value).toHaveLength(1);
++});
++
+ test("a failed start shows the problem and lists nothing (catches a failure read as an empty list)", async () => {
+   const lines = spyConsole();
+   const store = await started(() => ({ openCompare: () => failed(GONE) }));
+diff --git a/frontend/src/ui/compareStore.ts b/frontend/src/ui/compareStore.ts
+index 8b85272..a0870ea 100644
+--- a/frontend/src/ui/compareStore.ts
++++ b/frontend/src/ui/compareStore.ts
+@@ -26,7 +26,7 @@ import type { Question } from "./question";
+ import { settingsScreen, type Screen } from "./screen";
+ import { preferencesOf, settingsActions, startSettings, type SettingsInUse } from "./settings";
+ import { registerSettingsStore, type SettingsStore } from "./settingsStore";
+-import { openAtStart, type WindowStart } from "./startScreen";
++import { windowStartSteps, type WindowStart } from "./startScreen";
+ import type { Preferences } from "./useMergeController";
+ 
+ export type ColumnSend = {
+@@ -132,8 +132,7 @@ export function createCompareStore(source: CompareSource, start: WindowStart): C
+     preferences: computed(() => preferencesOf(refs.settings.value)),
+     mergeRequests,
+     ...settings,
+-    startUp: () =>
+-      startUp(state, [settings.loadSettings(), openAtStart(mergeRequests, start.screen)]),
++    startUp: () => startUp(state, windowStartSteps(state, settings, mergeRequests, start.screen)),
+     ...tabActions(state),
+     ...columnActions(state),
+     ...createCompareNotices(state),
+diff --git a/frontend/src/ui/diskChanges.test.ts b/frontend/src/ui/diskChanges.test.ts
+index a00965e..4cb0cec 100644
+--- a/frontend/src/ui/diskChanges.test.ts
++++ b/frontend/src/ui/diskChanges.test.ts
+@@ -48,6 +48,7 @@ const SOURCE: ChunkSource = {
+   setAddedServers: notUsed,
+   setAgent: notUsed,
+   setDiscussionDetails: notUsed,
++  setAi: notUsed,
+ };
+ 
+ function searchOver(files: Files): Searching<Pane> {
+diff --git a/frontend/src/ui/listing.test.ts b/frontend/src/ui/listing.test.ts
+index a415543..1432141 100644
+--- a/frontend/src/ui/listing.test.ts
++++ b/frontend/src/ui/listing.test.ts
+@@ -90,6 +90,7 @@ function sourceListing(answers: SourceResult<Listing>[]): ChunkSource {
+     setAddedServers: notUsed,
+     setAgent: notUsed,
+     setDiscussionDetails: notUsed,
++    setAi: notUsed,
+   };
+ }
+ 
+diff --git a/frontend/src/ui/mergeRequests.test.ts b/frontend/src/ui/mergeRequests.test.ts
+index 7268179..1ee4ed2 100644
+--- a/frontend/src/ui/mergeRequests.test.ts
++++ b/frontend/src/ui/mergeRequests.test.ts
+@@ -11,6 +11,7 @@ import {
+   type ContinueMergeReply,
+   type DescriptionReply,
+   type DiscussionDetails,
++  type GitLabProject,
+   type ListEnd,
+   type LocalMerge,
+   type MergeRequestIid,
+@@ -43,6 +44,7 @@ import {
+   type ListLoad,
+   type MergeRequests,
+   type Opening,
++  type ProjectState,
+ } from "./mergeRequests";
+ import type { ReviewSort } from "./mergeRequestsShown";
+ import { registerMergeRequests, useMergeRequests, windowMergeRequests } from "./mergeRequestsStore";
+@@ -298,18 +300,32 @@ test("the seam refuses use before a slice is registered", () => {
+   );
+ });
+ 
+-test("findProject shows the GitLab project; a failed call is reported and leaves none (catches an IPC failure not reported)", async () => {
++test("findProject shows the GitLab project; a failed call is reported and leaves it looking (catches an IPC failure not reported)", async () => {
+   const found = rig();
+-  expect(found.slice.project.value).toEqual({ kind: "none" });
+   await found.slice.findProject();
+   expect(found.slice.project.value).toEqual({ kind: "found", repository: REPOSITORY });
+ 
+   const failing = rig({ findGitLabProject: async () => ({ ok: false, failure: STOPPED }) });
+   await failing.slice.findProject();
+-  expect(failing.slice.project.value).toEqual({ kind: "none" });
++  expect(failing.slice.project.value).toEqual({ kind: "looking" });
+   expect(failing.problems).toEqual([{ action: "mergeRequests", step: "find", cause: STOPPED }]);
+ });
+ 
++test("the_project_is_looking_until_the_first_answer", async () => {
++  const none: GitLabProject = {
++    kind: "none",
++    why: { kind: "folderGone", folder: "/home/sam/gone" },
++  };
++  const looking: ProjectState = { kind: "looking" };
++  const live = rig({ findGitLabProject: async () => ({ ok: true, value: none }) });
++  expect(live.slice.project.value).toEqual(looking);
++
++  await live.slice.findProject();
++
++  expect(live.slice.project.value).toEqual(none);
++  expect(live.problems).toEqual([]);
++});
++
+ test("show opens the page and starts the first load; close returns to the files", () => {
+   const live = rig();
+   live.slice.show();
+diff --git a/frontend/src/ui/mergeRequests.ts b/frontend/src/ui/mergeRequests.ts
+index 4b9b2ba..b2afddc 100644
+--- a/frontend/src/ui/mergeRequests.ts
++++ b/frontend/src/ui/mergeRequests.ts
+@@ -50,9 +50,10 @@ export type {
+ export { rowPeopleAsks } from "./mergeRequestPeople";
+ export type { RerequestAsk } from "./mergeRequestRerequests";
+ export type { ListLoad } from "./mergeRequestsList";
+-
+ export type { Opening } from "./mergeRequestsPages";
+ 
++export type ProjectState = { readonly kind: "looking" } | GitLabProject;
++
+ export type MergeRequests = RowActions &
+   Rerequests &
+   JobLogs &
+@@ -68,7 +69,7 @@ export type MergeRequests = RowActions &
+   PeopleChanges & {
+     /** The mention list's own search (request rule 6): a second instance, never the people box's. */
+     readonly mentionSearch: PeopleSearcher;
+-    readonly project: Readonly<ShallowRef<GitLabProject>>;
++    readonly project: Readonly<ShallowRef<ProjectState>>;
+     readonly me: Readonly<ShallowRef<string | null>>;
+     readonly rows: Readonly<ShallowRef<readonly MergeRequestRow[]>>;
+     readonly listing: Readonly<ShallowRef<ListLoad>>;
+@@ -94,7 +95,7 @@ type Deps = {
+ 
+ type State = Deps &
+   ListState & {
+-    readonly project: ShallowRef<GitLabProject>;
++    readonly project: ShallowRef<ProjectState>;
+     readonly repository: ComputedRef<string | null>;
+     readonly openings: ShallowRef<ReadonlyMap<MergeRequestIid, Opening>>;
+     readonly search: ShallowRef<string>;
+@@ -186,7 +187,7 @@ function repliesOf(deps: Deps, rows: State["rows"]): Pick<State, "toasts" | "row
+ }
+ 
+ function createState(deps: Deps): State {
+-  const project = shallowRef<GitLabProject>({ kind: "none" });
++  const project = shallowRef<ProjectState>({ kind: "looking" });
+   const repository = computed(() =>
+     project.value.kind === "found" ? project.value.repository : null,
+   );
+diff --git a/frontend/src/ui/noProjectText.ts b/frontend/src/ui/noProjectText.ts
+new file mode 100644
+index 0000000..8cd01c1
+--- /dev/null
++++ b/frontend/src/ui/noProjectText.ts
+@@ -0,0 +1,12 @@
++import type { NoProject } from "../ipc";
++
++export function noProjectText(why: NoProject): string {
++  switch (why.kind) {
++    case "notRemembered":
++      return "yamt has not opened a project yet. Start yamt once in a repository (yamt --mr there opens its merge requests); later starts from the Dock or the app menu open that project's merge requests.";
++    case "folderGone":
++      return `${why.folder}, the project yamt opened last, is gone.`;
++    case "notOnGitLab":
++      return `${why.folder} is not in a git repository with a remote on a GitLab server.`;
++  }
++}
+diff --git a/frontend/src/ui/problem.test.ts b/frontend/src/ui/problem.test.ts
+index 5448cd9..55f7081 100644
+--- a/frontend/src/ui/problem.test.ts
++++ b/frontend/src/ui/problem.test.ts
+@@ -95,6 +95,14 @@ test("a failed AI call logs its step and cause (catches a log line without the s
+   ]);
+ });
+ 
++test("the page asked for without a project logs why under its own event", () => {
++  expect(
++    logged({ action: "openMergeRequests", why: { kind: "folderGone", folder: "/home/sam/gone" } }),
++  ).toEqual([
++    '[info] store.mergeRequests_without_project {kind: "folderGone", folder: "/home/sam/gone"}',
++  ]);
++});
++
+ test("a failed merge-request call logs its step and cause (catches a log line without the step)", () => {
+   expect(
+     logged({ action: "mergeRequests", step: "open", cause: { kind: "WorkerStopped" } }),
+diff --git a/frontend/src/ui/problem.ts b/frontend/src/ui/problem.ts
+index 4bd540a..c4f777a 100644
+--- a/frontend/src/ui/problem.ts
++++ b/frontend/src/ui/problem.ts
+@@ -5,6 +5,7 @@ import {
+   type Column,
+   type KeyProblem,
+   type MergeView,
++  type NoProject,
+   type OperationKind,
+   type SourceFailure,
+   type SourceResult,
+@@ -73,6 +74,7 @@ export type Problem =
+     }
+   | { readonly action: "push"; readonly branch: string; readonly cause: ProblemCause }
+   | { readonly action: "close" }
++  | { readonly action: "openMergeRequests"; readonly why: NoProject }
+   | {
+       readonly action: "closeMerge";
+       readonly merge: MergeView | null;
+@@ -146,7 +148,7 @@ function mergeFields(merge: MergeView | null): Record<string, string> {
+ }
+ 
+ function failureFields(
+-  problem: Exclude<Problem, { action: "close" | "stopped" }>,
++  problem: Exclude<Problem, { action: "close" | "stopped" | "openMergeRequests" }>,
+ ): Record<string, string | number | boolean> {
+   switch (problem.action) {
+     case "list":
+@@ -194,6 +196,10 @@ export function logProblem(problem: Problem): void {
+     log.info("store.stopped", stoppedFields(problem));
+     return;
+   }
++  if (problem.action === "openMergeRequests") {
++    log.info("store.mergeRequests_without_project", { ...problem.why });
++    return;
++  }
+   log.error(`store.${problem.action}_failed`, failureFields(problem));
+ }
+ 
+diff --git a/frontend/src/ui/problemText.test.ts b/frontend/src/ui/problemText.test.ts
+index b254f0c..e6ddb47 100644
+--- a/frontend/src/ui/problemText.test.ts
++++ b/frontend/src/ui/problemText.test.ts
+@@ -245,7 +245,7 @@ test.each<[ProblemCause, string]>([
+     "that message is an AI answer; only your own comments can be changed.",
+   ],
+   [{ kind: "SendRunning" }, "a send to GitLab is still running; try again when it is done."],
+-  [{ kind: "AiOff" }, "the AI is off; start yamt with --ai to use it."],
++  [{ kind: "AiOff" }, "the AI is off; turn it on in Settings, then open the window again."],
+ ])("the review failure %o has its fixed reason", (cause, reason) => {
+   expect(text({ action: "openRange", cause })).toBe(`Could not open the range: ${reason}`);
+ });
+@@ -315,16 +315,39 @@ test.each([
+ });
+ 
+ test.each([
+-  ["ask", "The AI could not answer: the AI is off; start yamt with --ai to use it."],
+-  ["diff", "Could not show the diff: the AI is off; start yamt with --ai to use it."],
++  [
++    "ask",
++    "The AI could not answer: the AI is off; turn it on in Settings, then open the window again.",
++  ],
++  [
++    "diff",
++    "Could not show the diff: the AI is off; turn it on in Settings, then open the window again.",
++  ],
+   [
+     "discard",
+-    "The AI's checkout could not be removed: the AI is off; start yamt with --ai to use it.",
++    "The AI's checkout could not be removed: the AI is off; turn it on in Settings, then open the window again.",
+   ],
+ ] as const)("a failed AI call at %s says what failed", (step, words) => {
+   expect(text({ action: "ai", step, cause: { kind: "AiOff" } })).toBe(words);
+ });
+ 
++test.each([
++  [
++    { kind: "notRemembered" },
++    "Could not open the merge requests: yamt has not opened a project yet. Start yamt once in a repository (yamt --mr there opens its merge requests); later starts from the Dock or the app menu open that project's merge requests.",
++  ],
++  [
++    { kind: "folderGone", folder: "/home/sam/taskboard" },
++    "Could not open the merge requests: /home/sam/taskboard, the project yamt opened last, is gone.",
++  ],
++  [
++    { kind: "notOnGitLab", folder: "/home/sam/notes" },
++    "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab server.",
++  ],
++] as const)("the page asked for without a project %o says why", (why, words) => {
++  expect(text({ action: "openMergeRequests", why })).toBe(words);
++});
++
+ test.each([
+   ["find", "Could not look for the GitLab project: yamt's worker stopped; try again."],
+   ["list", "Could not list the merge requests: yamt's worker stopped; try again."],
+diff --git a/frontend/src/ui/problemText.ts b/frontend/src/ui/problemText.ts
+index f8e15e4..aa9dfbb 100644
+--- a/frontend/src/ui/problemText.ts
++++ b/frontend/src/ui/problemText.ts
+@@ -1,6 +1,7 @@
+ import { keyLabel, type KeyProblem, type MergeView } from "../ipc";
+ import { columnLimitText } from "./compareText";
+ import { ACTION_NAMES } from "./keyText";
++import { noProjectText } from "./noProjectText";
+ import { continueAction, mergeOfText, operationName } from "./operationText";
+ import type {
+   AiAttempt,
+@@ -11,7 +12,7 @@ import type {
+   ThreadStep,
+ } from "./problem";
+ 
+-type CausedProblem = Exclude<Problem, { action: "stopped" | "close" }>;
++type CausedProblem = Exclude<Problem, { action: "stopped" | "close" | "openMergeRequests" }>;
+ 
+ type SteppedProblem = Extract<
+   CausedProblem,
+@@ -59,7 +60,7 @@ const FIXED_REASONS: Readonly<Record<FixedKind, string>> = {
+   MessagePending: "that message is already pending on GitLab.",
+   NotANote: "that message is an AI answer; only your own comments can be changed.",
+   SendRunning: "a send to GitLab is still running; try again when it is done.",
+-  AiOff: "the AI is off; start yamt with --ai to use it.",
++  AiOff: "the AI is off; turn it on in Settings, then open the window again.",
+ };
+ 
+ const THREAD_STEP_WORDS: Readonly<Record<ThreadStep, string>> = {
+@@ -283,6 +284,9 @@ export function problemText(problem: Problem, platform: string): string {
+   if (problem.action === "close") {
+     return "Git is still running; close yamt when it is done.";
+   }
++  if (problem.action === "openMergeRequests") {
++    return `Could not open the merge requests: ${noProjectText(problem.why)}`;
++  }
+   if (problem.action !== "stopped") {
+     return causedText(problem, platform);
+   }
+diff --git a/frontend/src/ui/rangeAiView.test.ts b/frontend/src/ui/rangeAiView.test.ts
+index 16f5250..8d9e04b 100644
+--- a/frontend/src/ui/rangeAiView.test.ts
++++ b/frontend/src/ui/rangeAiView.test.ts
+@@ -115,7 +115,7 @@ test("a turn is answering while it runs without an end; Stop gives way to Ask AI
+ });
+ 
+ test("an answer not shown reads why: no AI, loading, gone, or the failure in words", () => {
+-  expect(answerText(null, LINUX)).toBe("An AI answer — start yamt with --ai to see it");
++  expect(answerText(null, LINUX)).toBe("An AI answer — turn on the AI in Settings to see it");
+   expect(answerText({ kind: "loading" }, LINUX)).toBe("Loading the AI's answer…");
+   expect(answerText({ kind: "gone" }, LINUX)).toBe("omp no longer has this answer");
+   expect(answerText({ kind: "failed", failure: { kind: "noCommand" } }, LINUX)).toBe(
+@@ -133,7 +133,7 @@ test("Post offers a note's text, a loaded answer's final text, or why it cannot"
+   expect(postBody(answer, LOADED)).toEqual({ kind: "text", text: "second" });
+   expect(postBody(answer, null)).toEqual({
+     kind: "none",
+-    why: "An AI answer — start yamt with --ai to see it",
++    why: "An AI answer — turn on the AI in Settings to see it",
+   });
+   expect(postBody(answer, IDLE)).toEqual({ kind: "none", why: "Loading the AI's answer…" });
+   expect(postBody(answerOf("s0", 0), LOADED)).toEqual({
+diff --git a/frontend/src/ui/rangeStore.test.ts b/frontend/src/ui/rangeStore.test.ts
+index 45498af..9a3c649 100644
+--- a/frontend/src/ui/rangeStore.test.ts
++++ b/frontend/src/ui/rangeStore.test.ts
+@@ -211,6 +211,21 @@ test("a window started on its merge-request page stays on its files when the pro
+   });
+ });
+ 
++test("start-up asked for the page with no project puts the openMergeRequests problem in the window's bar", async () => {
++  quiet();
++  const store = createRangeStore(source(2), { theme: "dark", screen: "mergeRequests" }, null);
++
++  await store.startUp();
++
++  const why = { kind: "notOnGitLab", folder: "/home/sam/notes" };
++  expect(store.problem.value).toEqual({ action: "openMergeRequests", why });
++  expect(store.problem.value === null ? "" : problemText(store.problem.value, LINUX)).toBe(
++    "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab server.",
++  );
++  expect(store.screen.value).toEqual({ kind: "files" });
++  expect(store.shownPath.value).toBe("src/f00.ts");
++});
++
+ test("before openRange answers: the files screen, the start theme's preferences, no file to show", async () => {
+   quiet();
+   const other = await started(4);
+diff --git a/frontend/src/ui/rangeStore.ts b/frontend/src/ui/rangeStore.ts
+index 1baf853..01cb83e 100644
+--- a/frontend/src/ui/rangeStore.ts
++++ b/frontend/src/ui/rangeStore.ts
+@@ -37,7 +37,7 @@ import { settingsScreen, type Screen } from "./screen";
+ import type { Searching } from "./searching";
+ import { preferencesOf, settingsActions, startSettings, type SettingsInUse } from "./settings";
+ import { registerSettingsStore, type SettingsStore } from "./settingsStore";
+-import { openAtStart, type WindowStart } from "./startScreen";
++import { windowStartSteps, type WindowStart } from "./startScreen";
+ import type { Preferences } from "./useMergeController";
+ 
+ /** What `main.ts` builds only under `data-ai` / `?ai` (plan row 108). */
+@@ -216,7 +216,7 @@ export function createRangeStore(
+     }),
+     mergeRequests,
+     ...settings,
+-    startUp: () => startUp(state, [settings.loadSettings(), openAtStart(mergeRequests, screen)]),
++    startUp: () => startUp(state, windowStartSteps(state, settings, mergeRequests, screen)),
+     loadFile: (entry) => loadFile(state, entry),
+     mayClose: () => mayClose(state),
+     deleteNote: (message) => deleteNote(state, message),
+diff --git a/frontend/src/ui/rangeThreadText.ts b/frontend/src/ui/rangeThreadText.ts
+index 59708ce..1681f05 100644
+--- a/frontend/src/ui/rangeThreadText.ts
++++ b/frontend/src/ui/rangeThreadText.ts
+@@ -19,7 +19,7 @@ import { sideLabel } from "./rangeText";
+ export const CHECKING_TEXT = "Checking GitLab…";
+ export const NOTHING_QUEUED = "Nothing queued";
+ export const PENDING_TEXT = "Pending on GitLab";
+-export const AI_ANSWER_TEXT = "An AI answer — start yamt with --ai to see it";
++export const AI_ANSWER_TEXT = "An AI answer — turn on the AI in Settings to see it";
+ export const ANSWER_LOADING_TEXT = "Loading the AI's answer…";
+ export const ANSWER_GONE_TEXT = "omp no longer has this answer";
+ export const ANSWER_UNLOADED_TEXT = "The AI's conversation could not be loaded";
+diff --git a/frontend/src/ui/saving.test.ts b/frontend/src/ui/saving.test.ts
+index 2c74d20..d3e08b5 100644
+--- a/frontend/src/ui/saving.test.ts
++++ b/frontend/src/ui/saving.test.ts
+@@ -150,6 +150,7 @@ function writeTarget(
+     setAddedServers: notUsed,
+     setAgent: notUsed,
+     setDiscussionDetails: notUsed,
++    setAi: notUsed,
+   };
+   return {
+     source,
+diff --git a/frontend/src/ui/settings.test.ts b/frontend/src/ui/settings.test.ts
+index 6bcea4d..cce07c7 100644
+--- a/frontend/src/ui/settings.test.ts
++++ b/frontend/src/ui/settings.test.ts
+@@ -70,6 +70,10 @@ function settingsTarget(loads: StoredSettings[]): {
+         ? { ok: false, failure: BROKEN }
+         : read({ ...current, discussionDetails });
+     },
++    setAi: async (current, ai) => {
++      sent.push(["setAi", current, ai]);
++      return read({ ...current, ai });
++    },
+     setKeys: async () => read(startStored()),
+     moveSettings: async () => read(startStored()),
+     setServerSwitch: async (current, server, on) => {
+@@ -115,6 +119,7 @@ function startStored(): StoredSettings {
+     languageServers: NO_SERVERS,
+     agent: NO_AGENT,
+     discussionDetails: "full",
++    ai: "off",
+   };
+ }
+ 
+@@ -398,3 +403,47 @@ test("a_load_whose_only_difference_is_the_discussion_details_is_adopted", async
+ 
+   expect(target.settings.value.discussionDetails).toBe("off");
+ });
++
++test("the_settings_in_use_start_with_the_ai_off", async () => {
++  const { actions, target, sent } = settingsTarget([]);
++
++  expect(target.settings.value.ai).toBe("off");
++
++  await actions.loadSettings();
++
++  expect(sent).toEqual([["loadSettings", { ...startStored(), ai: "off" }]]);
++});
++
++test("setAi_sends_the_settings_in_use_and_adopts_the_answer", async () => {
++  const lazyLight: StoredSettings = {
++    ...startStored(),
++    theme: "light",
++    antialiasing: "greyscale",
++    keys: { undo: ["Alt-u"] },
++    languageServers: SERVERS,
++    agent: AGENT,
++    discussionDetails: "lazy",
++  };
++  const { actions, target, sent } = settingsTarget([lazyLight]);
++  await actions.loadSettings();
++
++  await actions.setAi("on");
++  expect(sent[1]).toEqual(["setAi", lazyLight, "on"]);
++  expect(target.settings.value.ai).toBe("on");
++
++  await actions.setTheme("dark");
++  expect(sent[2]).toEqual(["setTheme", { ...lazyLight, ai: "on" }, "dark"]);
++});
++
++test("a_load_whose_only_difference_is_the_ai_is_adopted", async () => {
++  const { actions, target } = settingsTarget([
++    { ...startStored(), ai: "on" },
++    { ...startStored(), ai: "off" },
++  ]);
++  await actions.loadSettings();
++  expect(target.settings.value.ai).toBe("on");
++
++  await actions.loadSettings();
++
++  expect(target.settings.value.ai).toBe("off");
++});
+diff --git a/frontend/src/ui/settings.ts b/frontend/src/ui/settings.ts
+index d1f4327..772ba9e 100644
+--- a/frontend/src/ui/settings.ts
++++ b/frontend/src/ui/settings.ts
+@@ -7,6 +7,7 @@ import {
+   keyText,
+   type AddedServer,
+   type AgentSettings,
++  type Ai,
+   type Antialiasing,
+   type DiscussionDetails,
+   type Key,
+@@ -34,6 +35,7 @@ export type SettingsInUse = {
+   readonly languageServers: LanguageServerSettings;
+   readonly agent: AgentSettings;
+   readonly discussionDetails: DiscussionDetails;
++  readonly ai: Ai;
+ };
+ 
+ type SettingsTarget = {
+@@ -49,6 +51,7 @@ export type SettingsActions = {
+   setTheme(theme: Theme): Promise<void>;
+   setAntialiasing(antialiasing: Antialiasing): Promise<void>;
+   setDiscussionDetails(details: DiscussionDetails): Promise<void>;
++  setAi(ai: Ai): Promise<void>;
+   addKey(action: KeyAction, key: Key): Promise<void>;
+   changeKey(action: KeyAction, from: Key, to: Key): Promise<void>;
+   removeKey(action: KeyAction, key: Key): Promise<void>;
+@@ -72,6 +75,7 @@ export function startSettings(theme: Theme): SettingsInUse {
+     languageServers: { repositories: {}, off: {}, added: [] },
+     agent: { command: null, firstMessage: null },
+     discussionDetails: "full",
++    ai: "off",
+   };
+ }
+ 
+@@ -90,6 +94,7 @@ function storedSettings({
+   languageServers,
+   agent,
+   discussionDetails,
++  ai,
+ }: SettingsInUse): StoredSettings {
+   const changed = KEY_ACTIONS.filter((action) => !isDefault(action, keys.bindings[action]));
+   return {
+@@ -99,6 +104,7 @@ function storedSettings({
+     languageServers,
+     agent,
+     discussionDetails,
++    ai,
+   };
+ }
+ 
+@@ -156,7 +162,7 @@ function sameStored(inUse: SettingsRead | null, read: SettingsRead): boolean {
+   if (inUse === null || inUse.path !== read.path) {
+     return false;
+   }
+-  const { theme, antialiasing, keys, languageServers, agent, discussionDetails, ...rest } =
++  const { theme, antialiasing, keys, languageServers, agent, discussionDetails, ai, ...rest } =
+     read.stored;
+   rest satisfies Record<string, never>;
+   const before = inUse.stored;
+@@ -164,6 +170,7 @@ function sameStored(inUse: SettingsRead | null, read: SettingsRead): boolean {
+     theme === before.theme &&
+     antialiasing === before.antialiasing &&
+     discussionDetails === before.discussionDetails &&
++    ai === before.ai &&
+     sameServers(before.languageServers, languageServers) &&
+     sameKeys(before.keys, keys) &&
+     sameAgent(before.agent, agent)
+@@ -197,7 +204,8 @@ function showKeyProblems(target: SettingsTarget, read: SettingsRead, before: Set
+ function adopt(target: SettingsTarget, read: SettingsRead): void {
+   const before = target.settings.value;
+   if (!sameStored(before.read, read)) {
+-    const { theme, antialiasing, keys, languageServers, agent, discussionDetails } = read.stored;
++    const { theme, antialiasing, keys, languageServers, agent, discussionDetails, ai } =
++      read.stored;
+     target.settings.value = {
+       read,
+       theme,
+@@ -206,6 +214,7 @@ function adopt(target: SettingsTarget, read: SettingsRead): void {
+       languageServers,
+       agent,
+       discussionDetails,
++      ai,
+     };
+   }
+   showKeyProblems(target, read, before);
+@@ -258,6 +267,7 @@ export function settingsActions(target: SettingsTarget): SettingsActions {
+       send(target, (current) => source.setAntialiasing(current, antialiasing)),
+     setDiscussionDetails: (details) =>
+       send(target, (current) => source.setDiscussionDetails(current, details)),
++    setAi: (ai) => send(target, (current) => source.setAi(current, ai)),
+     addKey: (action, key) => editKeys(target, { kind: "add", action, key }),
+     changeKey: (action, from, to) => editKeys(target, { kind: "change", action, from, to }),
+     removeKey: (action, key) => editKeys(target, { kind: "remove", action, key }),
+diff --git a/frontend/src/ui/settingsStore.test.ts b/frontend/src/ui/settingsStore.test.ts
+index 2d44437..c0f5c03 100644
+--- a/frontend/src/ui/settingsStore.test.ts
++++ b/frontend/src/ui/settingsStore.test.ts
+@@ -21,6 +21,7 @@ function settingsStore(settings = shallowRef(startSettings("dark"))): SettingsSt
+     setTheme: nothing,
+     setAntialiasing: nothing,
+     setDiscussionDetails: nothing,
++    setAi: nothing,
+     moveSettings: nothing,
+     addKey: nothing,
+     changeKey: nothing,
+diff --git a/frontend/src/ui/settingsStore.ts b/frontend/src/ui/settingsStore.ts
+index ef59059..8526db2 100644
+--- a/frontend/src/ui/settingsStore.ts
++++ b/frontend/src/ui/settingsStore.ts
+@@ -13,6 +13,7 @@ export type SettingsStore = Pick<
+   | "setTheme"
+   | "setAntialiasing"
+   | "setDiscussionDetails"
++  | "setAi"
+   | "moveSettings"
+   | "addKey"
+   | "changeKey"
+diff --git a/frontend/src/ui/startScreen.test.ts b/frontend/src/ui/startScreen.test.ts
+index 34ff67f..0999d16 100644
+--- a/frontend/src/ui/startScreen.test.ts
++++ b/frontend/src/ui/startScreen.test.ts
+@@ -1,6 +1,53 @@
+-import { expect, test } from "vitest";
++import { afterEach, beforeEach, expect, test, vi } from "vitest";
++import { shallowRef } from "vue";
+ 
+-import { startScreenOf } from "./startScreen";
++import {
++  createFixtureCompareSource,
++  log,
++  type GitLabProject,
++  type NoProject,
++  type SourceResult,
++} from "../ipc";
++import { createMergeRequests } from "./mergeRequests";
++import type { Problem } from "./problem";
++import type { Screen } from "./screen";
++import { openAtStart, startScreenOf, type StartScreen } from "./startScreen";
++
++const FOUND: GitLabProject = { kind: "found", repository: "/home/sam/taskboard/.git" };
++const STOPPED = { kind: "WorkerStopped" } as const;
++const WHYS: readonly NoProject[] = [
++  { kind: "notRemembered" },
++  { kind: "folderGone", folder: "/home/sam/gone" },
++  { kind: "notOnGitLab", folder: "/home/sam/notes" },
++];
++
++beforeEach(() => {
++  vi.spyOn(console, "info").mockImplementation(() => undefined);
++  vi.spyOn(console, "error").mockImplementation(() => undefined);
++});
++
++afterEach(() => {
++  vi.restoreAllMocks();
++});
++
++async function started(
++  answer: SourceResult<GitLabProject>,
++  screen: StartScreen,
++): Promise<{ readonly reported: readonly Problem[]; readonly shown: Screen }> {
++  const shown = shallowRef<Screen>({ kind: "files" });
++  const sliceProblems: Problem[] = [];
++  const mergeRequests = createMergeRequests({
++    source: { ...createFixtureCompareSource(log, "", {}), findGitLabProject: async () => answer },
++    screen: shown,
++    report: (problem) => sliceProblems.push(problem),
++    discussionDetails: () => "off",
++  });
++  const reported: Problem[] = [];
++  await openAtStart(mergeRequests, screen, (problem) => {
++    reported.push(problem);
++  });
++  return { reported: [...sliceProblems, ...reported], shown: shown.value };
++}
+ 
+ test("only the marker mergeRequests starts a window on its merge-request page (catches any other value read as --mr)", () => {
+   expect(startScreenOf("mergeRequests")).toBe("mergeRequests");
+@@ -9,3 +56,34 @@ test("only the marker mergeRequests starts a window on its merge-request page (c
+   expect(startScreenOf("")).toBe("files");
+   expect(startScreenOf("mergerequests")).toBe("files");
+ });
++
++test("asked_for_the_page_without_a_project_the_window_says_why", async () => {
++  for (const why of WHYS) {
++    const start = await started({ ok: true, value: { kind: "none", why } }, "mergeRequests");
++    expect(start.reported).toEqual([{ action: "openMergeRequests", why }]);
++    expect(start.shown).toEqual({ kind: "files" });
++  }
++});
++
++test("a_files_start_without_a_project_reports_nothing", async () => {
++  for (const why of WHYS) {
++    const start = await started({ ok: true, value: { kind: "none", why } }, "files");
++    expect(start.reported).toEqual([]);
++    expect(start.shown).toEqual({ kind: "files" });
++  }
++});
++
++test("a_found_project_opens_the_page_and_reports_nothing", async () => {
++  const start = await started({ ok: true, value: FOUND }, "mergeRequests");
++  expect(start.reported).toEqual([]);
++  expect(start.shown).toEqual({ kind: "mergeRequests" });
++
++  const files = await started({ ok: true, value: FOUND }, "files");
++  expect(files.shown).toEqual({ kind: "files" });
++});
++
++test("a_failed_find_reports_only_its_own_problem", async () => {
++  const start = await started({ ok: false, failure: STOPPED }, "mergeRequests");
++  expect(start.reported).toEqual([{ action: "mergeRequests", step: "find", cause: STOPPED }]);
++  expect(start.shown).toEqual({ kind: "files" });
++});
+diff --git a/frontend/src/ui/startScreen.ts b/frontend/src/ui/startScreen.ts
+index fe0af2d..1ff44f4 100644
+--- a/frontend/src/ui/startScreen.ts
++++ b/frontend/src/ui/startScreen.ts
+@@ -1,6 +1,8 @@
+ import type { Theme } from "../ipc";
+ import type { MergeRequests } from "./mergeRequests";
++import { report, type Problem } from "./problem";
+ import type { Screen } from "./screen";
++import type { SettingsActions } from "./settings";
+ 
+ /** The screen a compare or range window opens on: `--mr` asks for its merge-request page. */
+ export type StartScreen = Extract<Screen["kind"], "files" | "mergeRequests">;
+@@ -14,9 +16,36 @@ export function startScreenOf(open: string | null | undefined): StartScreen {
+ export async function openAtStart(
+   mergeRequests: MergeRequests,
+   screen: StartScreen,
++  report: (problem: Problem) => void,
+ ): Promise<void> {
+   await mergeRequests.findProject();
+-  if (screen === "mergeRequests" && mergeRequests.project.value.kind === "found") {
+-    mergeRequests.show();
++  if (screen !== "mergeRequests") {
++    return;
+   }
++  const project = mergeRequests.project.value;
++  switch (project.kind) {
++    case "found":
++      mergeRequests.show();
++      return;
++    case "none":
++      report({ action: "openMergeRequests", why: project.why });
++      return;
++    case "looking":
++      return;
++  }
++}
++
++/** The compare and range windows' start-up steps beside opening their own content. */
++export function windowStartSteps(
++  target: Parameters<typeof report>[0],
++  settings: Pick<SettingsActions, "loadSettings">,
++  mergeRequests: MergeRequests,
++  screen: StartScreen,
++): readonly Promise<void>[] {
++  return [
++    settings.loadSettings(),
++    openAtStart(mergeRequests, screen, (problem) => {
++      report(target, problem);
++    }),
++  ];
+ }
+diff --git a/frontend/src/ui/stops.test.ts b/frontend/src/ui/stops.test.ts
+index 9408974..3506368 100644
+--- a/frontend/src/ui/stops.test.ts
++++ b/frontend/src/ui/stops.test.ts
+@@ -108,6 +108,7 @@ function writesSource(finishes: WriteRequest[], aborts: string[]): ChunkSource {
+     setAddedServers: notUsed,
+     setAgent: notUsed,
+     setDiscussionDetails: notUsed,
++    setAi: notUsed,
+   };
+ }
+ 
+diff --git a/frontend/src/ui/store.test.ts b/frontend/src/ui/store.test.ts
+index dda9687..ea08570 100644
+--- a/frontend/src/ui/store.test.ts
++++ b/frontend/src/ui/store.test.ts
+@@ -53,6 +53,7 @@ const NO_SETTINGS: SettingsSource = {
+   setTheme: () => Promise.reject(new Error("not used")),
+   setAntialiasing: () => Promise.reject(new Error("not used")),
+   setDiscussionDetails: () => Promise.reject(new Error("not used")),
++  setAi: () => Promise.reject(new Error("not used")),
+   setKeys: () => Promise.reject(new Error("not used")),
+   moveSettings: () => Promise.reject(new Error("not used")),
+   setServerAnswer: () => Promise.reject(new Error("not used")),
+@@ -68,6 +69,7 @@ const DARK = {
+   languageServers: NO_SERVERS,
+   agent: DEFAULT_AGENT,
+   discussionDetails: "full",
++  ai: "off",
+ } satisfies Omit<StoredSettings, "keys">;
+ const LIGHT = {
+   theme: "light",
+@@ -75,6 +77,7 @@ const LIGHT = {
+   languageServers: NO_SERVERS,
+   agent: DEFAULT_AGENT,
+   discussionDetails: "full",
++  ai: "off",
+ } satisfies Omit<StoredSettings, "keys">;
+ 
+ afterEach(() => {
+@@ -1859,6 +1862,7 @@ test("settings start with the start theme and the default keys, before any file
+     languageServers: NO_SERVERS,
+     agent: DEFAULT_AGENT,
+     discussionDetails: "full",
++    ai: "off",
+   });
+   expect(store.preferences.value).toEqual({ theme: "light", keys: DEFAULT_KEYS });
+ });

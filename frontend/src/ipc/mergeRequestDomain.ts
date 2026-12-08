@@ -3,6 +3,7 @@ import { isMergeRequestIid, isWebPage, type MergeRequestIid, type WebPage } from
 import { branded } from "./validate";
 
 export type GitLabProject = Readonly<Generated.GitLabProject>;
+export type NoProject = Readonly<Generated.NoProject>;
 type FailedJob = Readonly<Omit<Generated.FailedJob, "page">> & {
   readonly page: WebPage | null;
 };

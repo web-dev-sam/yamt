@@ -13,6 +13,7 @@ const IN_USE: StoredSettings = {
   languageServers: NO_SERVERS,
   agent: NO_AGENT,
   discussionDetails: "full",
+  ai: "off",
 };
 const LIGHT: StoredSettings = {
   theme: "light",
@@ -21,6 +22,7 @@ const LIGHT: StoredSettings = {
   languageServers: NO_SERVERS,
   agent: NO_AGENT,
   discussionDetails: "full",
+  ai: "off",
 };
 const REPOSITORY = "/fixture/repository";
 const OXLINT = { command: ["oxlint", "--lsp"], fileTypes: ["ts", "vue"] };
@@ -48,6 +50,7 @@ test("setTheme replaces the theme and keeps the keys and unknown actions", async
     languageServers: NO_SERVERS,
     agent: NO_AGENT,
     discussionDetails: "full",
+    ai: "off",
   });
 
   const read = await settings.setTheme(
@@ -58,6 +61,7 @@ test("setTheme replaces the theme and keeps the keys and unknown actions", async
       languageServers: NO_SERVERS,
       agent: NO_AGENT,
       discussionDetails: "full",
+      ai: "off",
     },
     "light",
   );
@@ -74,6 +78,7 @@ test("setTheme replaces the theme and keeps the keys and unknown actions", async
         languageServers: NO_SERVERS,
         agent: NO_AGENT,
         discussionDetails: "full",
+        ai: "off",
       },
     },
   });
@@ -93,6 +98,7 @@ test("setAntialiasing replaces the antialiasing, keeps the rest, and the next lo
     languageServers: NO_SERVERS,
     agent: NO_AGENT,
     discussionDetails: "full",
+    ai: "off",
   };
   expect(read).toEqual({
     ok: true,
@@ -120,6 +126,21 @@ test("setDiscussionDetails_replaces_the_value_keeps_the_rest_and_the_next_load_r
   expect(load).toEqual(read);
 });
 
+test("setAi_replaces_the_value_keeps_the_rest_and_the_next_load_reads_it", async () => {
+  const settings = createFixtureSettings();
+  await settings.loadSettings({ ...LIGHT, keys: { "later-action": ["Mod-q"] } });
+
+  const read = await settings.setAi(LIGHT, "on");
+  const load = await settings.loadSettings(IN_USE);
+
+  const stored = { ...LIGHT, keys: { "later-action": ["Mod-q"] }, ai: "on" };
+  expect(read).toEqual({
+    ok: true,
+    value: { path: DEFAULT_PATH, defaultPath: DEFAULT_PATH, stored },
+  });
+  expect(load).toEqual(read);
+});
+
 test("setKeys sets an entry with a list, removes it with null, and leaves the others", async () => {
   const settings = createFixtureSettings();
   await settings.loadSettings({
@@ -129,6 +150,7 @@ test("setKeys sets an entry with a list, removes it with null, and leaves the ot
     languageServers: NO_SERVERS,
     agent: NO_AGENT,
     discussionDetails: "full",
+    ai: "off",
   });
 
   const read = await settings.setKeys(IN_USE, [
@@ -156,6 +178,7 @@ test("a change before any load creates the file from the settings in use", async
     languageServers: NO_SERVERS,
     agent: NO_AGENT,
     discussionDetails: "full",
+    ai: "off",
   });
 });
 

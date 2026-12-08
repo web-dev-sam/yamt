@@ -21,6 +21,7 @@ function settingsStore(settings = shallowRef(startSettings("dark"))): SettingsSt
     setTheme: nothing,
     setAntialiasing: nothing,
     setDiscussionDetails: nothing,
+    setAi: nothing,
     moveSettings: nothing,
     addKey: nothing,
     changeKey: nothing,

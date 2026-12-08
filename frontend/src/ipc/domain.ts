@@ -46,6 +46,7 @@ export type WriteReply = Generated.WriteReply;
 export type Theme = Generated.Theme;
 export type Antialiasing = Generated.Antialiasing;
 export type DiscussionDetails = Generated.DiscussionDetails;
+export type Ai = Generated.Ai;
 export type ClipboardSelection = Generated.ClipboardSelection;
 
 export type LanguageServerSettings = Required<Generated.LanguageServerSettings>;
@@ -91,7 +92,6 @@ export type SettingsRead = {
 };
 
 export type OperationView = Generated.OperationView;
-
 export type ProgressView = Generated.ProgressView;
 
 export type OperationKind = OperationView["kind"];

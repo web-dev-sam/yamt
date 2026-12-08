@@ -150,6 +150,7 @@ function writeTarget(
     setAddedServers: notUsed,
     setAgent: notUsed,
     setDiscussionDetails: notUsed,
+    setAi: notUsed,
   };
   return {
     source,

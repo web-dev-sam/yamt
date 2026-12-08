@@ -14,7 +14,8 @@ type Opening =
       readonly review: Review | null;
     }
   | { readonly kind: "diff"; readonly startDir: string | null }
-  | { readonly kind: "fresh" };
+  | { readonly kind: "fresh" }
+  | { readonly kind: "lastProject" };
 
 export type Recording = { readonly file: string; readonly seconds: number };
 
@@ -29,7 +30,6 @@ export type StartCommand =
       readonly record: Recording | null;
       readonly home: string | null;
       readonly glab: string | null;
-      readonly ai: boolean;
       readonly mr: boolean;
     }
   | {
@@ -39,7 +39,7 @@ export type StartCommand =
       readonly search: string;
     };
 
-type AppFlags = { readonly ai: boolean; readonly mr: boolean };
+type AppFlags = { readonly mr: boolean };
 
 const DEFAULT_SIZE: Size = { width: 1600, height: 1000 };
 const DEFAULT_BINARY = "target/debug/yamt";
@@ -57,6 +57,19 @@ function size(parsed: Parsed): Size {
   return { width: Number(width), height: Number(height) };
 }
 
+function lastProjectOpening(parsed: Parsed): Opening {
+  const others = [
+    ...["repo", "range"].filter((name) => parsed.values.has(name)),
+    ...["fresh-repo", "diff", "mr"].filter((name) => parsed.flags.has(name)),
+  ];
+  if (others.length > 0) {
+    throw new Error(
+      `start-app --last-project goes alone, not with ${others.map((name) => `--${name}`).join(", ")}: the app opens the project it remembers`,
+    );
+  }
+  return { kind: "lastProject" };
+}
+
 function opening(parsed: Parsed): Opening {
   const dir = parsed.values.get("repo");
   const range = parsed.values.get("range");
@@ -71,6 +84,9 @@ function opening(parsed: Parsed): Opening {
     throw new Error(
       "start-app --review-of <project!iid> goes with --range: the range window's marks",
     );
+  }
+  if (parsed.flags.has("last-project")) {
+    return lastProjectOpening(parsed);
   }
   if (range !== undefined) {
     if (dir === undefined || diff || fresh) {
@@ -138,10 +154,7 @@ function mergeRequestSearch(parsed: Parsed): string {
   const script = parsed.values.get("mr");
   const open = parsed.flags.has("open-mr");
   if (script === undefined) {
-    if (open) {
-      throw new Error("start-fixture takes --open-mr only with --mr <script>");
-    }
-    return "";
+    return open ? "&open=mergeRequests" : "";
   }
   return `&mr=${encodeURIComponent(script)}${open ? "&open=mergeRequests" : ""}`;
 }
@@ -151,7 +164,7 @@ function fixtureSearch(parsed: Parsed): string {
   const mergeRequests = mergeRequestSearch(parsed);
   if (mergeRequests !== "" && search === "") {
     throw new Error(
-      "start-fixture takes --mr only with --diff, --diff-case or --range-case: the merge window has no merge-request page",
+      "start-fixture takes --mr and --open-mr only with --diff, --diff-case or --range-case: the merge window has no merge-request page",
     );
   }
   return `${search}${mergeRequests}`;
@@ -185,9 +198,9 @@ function glabScenario(parsed: Parsed, opens: Opening): string | null {
   if (scenario === undefined) {
     return null;
   }
-  if (opens.kind !== "range" && opens.kind !== "diff") {
+  if (opens.kind !== "range" && opens.kind !== "diff" && opens.kind !== "lastProject") {
     throw new Error(
-      "start-app --glab <scenario> needs --range or --diff: only the range and compare windows run glab",
+      "start-app --glab <scenario> needs --range, --diff or --last-project: only the range and compare windows run glab",
     );
   }
   if (!/^[a-z0-9-]+$/.test(scenario)) {
@@ -239,13 +252,9 @@ function settingsText(parsed: Parsed): string | null {
 export function appArgs(
   opens: Opening,
   repoDir: string | null,
-  { ai, mr }: AppFlags,
+  { mr }: AppFlags,
 ): readonly string[] {
-  const options = [
-    ...(repoDir === null ? [] : ["--repo", repoDir]),
-    ...(ai ? ["--ai"] : []),
-    ...(mr ? ["--mr"] : []),
-  ];
+  const options = [...(repoDir === null ? [] : ["--repo", repoDir]), ...(mr ? ["--mr"] : [])];
   switch (opens.kind) {
     case "diff":
       return ["--diff", ...options];
@@ -254,6 +263,8 @@ export function appArgs(
     case "dir":
     case "fresh":
       return options;
+    case "lastProject":
+      return ["--last-project"];
   }
 }
 
@@ -262,6 +273,11 @@ export function startCommand(kind: StartCommand["kind"], parsed: Parsed): StartC
   const name = sessionName(parsed);
   if (kind === "start-fixture") {
     return { kind, name, size: size(parsed), search: fixtureSearch(parsed) };
+  }
+  if (parsed.flags.has("ai")) {
+    throw new Error(
+      `start-app --ai is gone: the AI is a setting now; pass --settings '{"ai":"on"}'`,
+    );
   }
   const opens = opening(parsed);
   return {
@@ -274,7 +290,6 @@ export function startCommand(kind: StartCommand["kind"], parsed: Parsed): StartC
     record: recording(parsed),
     home: parsed.values.get("home") ?? null,
     glab: glabScenario(parsed, opens),
-    ai: parsed.flags.has("ai"),
     mr: startsOnMergeRequests(parsed, opens),
   };
 }

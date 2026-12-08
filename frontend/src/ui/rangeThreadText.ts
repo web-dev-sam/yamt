@@ -19,7 +19,7 @@ import { sideLabel } from "./rangeText";
 export const CHECKING_TEXT = "Checking GitLab…";
 export const NOTHING_QUEUED = "Nothing queued";
 export const PENDING_TEXT = "Pending on GitLab";
-export const AI_ANSWER_TEXT = "An AI answer — start yamt with --ai to see it";
+export const AI_ANSWER_TEXT = "An AI answer — turn on the AI in Settings to see it";
 export const ANSWER_LOADING_TEXT = "Loading the AI's answer…";
 export const ANSWER_GONE_TEXT = "omp no longer has this answer";
 export const ANSWER_UNLOADED_TEXT = "The AI's conversation could not be loaded";

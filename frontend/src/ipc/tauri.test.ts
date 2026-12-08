@@ -28,6 +28,7 @@ const commands = vi.hoisted(() => ({
   setAddedServers: vi.fn(),
   setAgent: vi.fn(),
   setDiscussionDetails: vi.fn(),
+  setAi: vi.fn(),
   serversContext: vi.fn(),
   startServer: vi.fn(),
   sendToServer: vi.fn(),
@@ -431,6 +432,7 @@ const STORED: StoredSettings = {
   languageServers: { repositories: { "/home/me/yamt": "start" }, off: {}, added: [] },
   agent: { command: ["omp", "acp", "--trace"], firstMessage: null },
   discussionDetails: "full",
+  ai: "off",
 };
 const SETTINGS_DTO: Generated.SettingsRead = {
   path: "/home/me/.config/yamt/settings.json",
@@ -595,6 +597,20 @@ test("setDiscussionDetails sends the settings in use and the value, and returns 
   expect(await source.setDiscussionDetails(STORED, "off")).toEqual({ ok: false, failure: broken });
   expect(commands.setDiscussionDetails.mock.calls).toEqual([
     [STORED, "lazy"],
+    [STORED, "off"],
+  ]);
+});
+
+test("setAi sends the settings in use and the switch, and returns the read or the error", async () => {
+  const broken = { kind: "SettingsBroken", path: SETTINGS_DTO.path, message: "x" };
+  commands.setAi.mockResolvedValueOnce({ status: "ok", data: SETTINGS_DTO });
+  commands.setAi.mockResolvedValueOnce({ status: "error", error: broken });
+  const source = createTauriSource();
+
+  expect(await source.setAi(STORED, "on")).toEqual({ ok: true, value: SETTINGS_READ });
+  expect(await source.setAi(STORED, "off")).toEqual({ ok: false, failure: broken });
+  expect(commands.setAi.mock.calls).toEqual([
+    [STORED, "on"],
     [STORED, "off"],
   ]);
 });

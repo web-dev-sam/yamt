@@ -7,6 +7,7 @@ import {
   keyText,
   type AddedServer,
   type AgentSettings,
+  type Ai,
   type Antialiasing,
   type DiscussionDetails,
   type Key,
@@ -34,6 +35,7 @@ export type SettingsInUse = {
   readonly languageServers: LanguageServerSettings;
   readonly agent: AgentSettings;
   readonly discussionDetails: DiscussionDetails;
+  readonly ai: Ai;
 };
 
 type SettingsTarget = {
@@ -49,6 +51,7 @@ export type SettingsActions = {
   setTheme(theme: Theme): Promise<void>;
   setAntialiasing(antialiasing: Antialiasing): Promise<void>;
   setDiscussionDetails(details: DiscussionDetails): Promise<void>;
+  setAi(ai: Ai): Promise<void>;
   addKey(action: KeyAction, key: Key): Promise<void>;
   changeKey(action: KeyAction, from: Key, to: Key): Promise<void>;
   removeKey(action: KeyAction, key: Key): Promise<void>;
@@ -72,6 +75,7 @@ export function startSettings(theme: Theme): SettingsInUse {
     languageServers: { repositories: {}, off: {}, added: [] },
     agent: { command: null, firstMessage: null },
     discussionDetails: "full",
+    ai: "off",
   };
 }
 
@@ -90,6 +94,7 @@ function storedSettings({
   languageServers,
   agent,
   discussionDetails,
+  ai,
 }: SettingsInUse): StoredSettings {
   const changed = KEY_ACTIONS.filter((action) => !isDefault(action, keys.bindings[action]));
   return {
@@ -99,6 +104,7 @@ function storedSettings({
     languageServers,
     agent,
     discussionDetails,
+    ai,
   };
 }
 
@@ -156,7 +162,7 @@ function sameStored(inUse: SettingsRead | null, read: SettingsRead): boolean {
   if (inUse === null || inUse.path !== read.path) {
     return false;
   }
-  const { theme, antialiasing, keys, languageServers, agent, discussionDetails, ...rest } =
+  const { theme, antialiasing, keys, languageServers, agent, discussionDetails, ai, ...rest } =
     read.stored;
   rest satisfies Record<string, never>;
   const before = inUse.stored;
@@ -164,6 +170,7 @@ function sameStored(inUse: SettingsRead | null, read: SettingsRead): boolean {
     theme === before.theme &&
     antialiasing === before.antialiasing &&
     discussionDetails === before.discussionDetails &&
+    ai === before.ai &&
     sameServers(before.languageServers, languageServers) &&
     sameKeys(before.keys, keys) &&
     sameAgent(before.agent, agent)
@@ -197,7 +204,8 @@ function showKeyProblems(target: SettingsTarget, read: SettingsRead, before: Set
 function adopt(target: SettingsTarget, read: SettingsRead): void {
   const before = target.settings.value;
   if (!sameStored(before.read, read)) {
-    const { theme, antialiasing, keys, languageServers, agent, discussionDetails } = read.stored;
+    const { theme, antialiasing, keys, languageServers, agent, discussionDetails, ai } =
+      read.stored;
     target.settings.value = {
       read,
       theme,
@@ -206,6 +214,7 @@ function adopt(target: SettingsTarget, read: SettingsRead): void {
       languageServers,
       agent,
       discussionDetails,
+      ai,
     };
   }
   showKeyProblems(target, read, before);
@@ -258,6 +267,7 @@ export function settingsActions(target: SettingsTarget): SettingsActions {
       send(target, (current) => source.setAntialiasing(current, antialiasing)),
     setDiscussionDetails: (details) =>
       send(target, (current) => source.setDiscussionDetails(current, details)),
+    setAi: (ai) => send(target, (current) => source.setAi(current, ai)),
     addKey: (action, key) => editKeys(target, { kind: "add", action, key }),
     changeKey: (action, from, to) => editKeys(target, { kind: "change", action, from, to }),
     removeKey: (action, key) => editKeys(target, { kind: "remove", action, key }),

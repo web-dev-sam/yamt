@@ -26,7 +26,7 @@ import type { Question } from "./question";
 import { settingsScreen, type Screen } from "./screen";
 import { preferencesOf, settingsActions, startSettings, type SettingsInUse } from "./settings";
 import { registerSettingsStore, type SettingsStore } from "./settingsStore";
-import { openAtStart, type WindowStart } from "./startScreen";
+import { windowStartSteps, type WindowStart } from "./startScreen";
 import type { Preferences } from "./useMergeController";
 
 export type ColumnSend = {
@@ -132,8 +132,7 @@ export function createCompareStore(source: CompareSource, start: WindowStart): C
     preferences: computed(() => preferencesOf(refs.settings.value)),
     mergeRequests,
     ...settings,
-    startUp: () =>
-      startUp(state, [settings.loadSettings(), openAtStart(mergeRequests, start.screen)]),
+    startUp: () => startUp(state, windowStartSteps(state, settings, mergeRequests, start.screen)),
     ...tabActions(state),
     ...columnActions(state),
     ...createCompareNotices(state),

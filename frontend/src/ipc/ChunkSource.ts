@@ -1,6 +1,7 @@
 import type {
   AddedServer,
   AgentSettings,
+  Ai,
   Antialiasing,
   ContinueReply,
   DiscussionDetails,
@@ -47,6 +48,7 @@ export interface ChunkSource {
     current: StoredSettings,
     details: DiscussionDetails,
   ): Promise<SourceResult<SettingsRead>>;
+  setAi(current: StoredSettings, ai: Ai): Promise<SourceResult<SettingsRead>>;
   setKeys(
     current: StoredSettings,
     changes: readonly KeysChange[],
@@ -74,6 +76,7 @@ export type SettingsSource = Pick<
   | "setTheme"
   | "setAntialiasing"
   | "setDiscussionDetails"
+  | "setAi"
   | "setKeys"
   | "moveSettings"
   | "setServerAnswer"

@@ -115,7 +115,7 @@ test("a turn is answering while it runs without an end; Stop gives way to Ask AI
 });
 
 test("an answer not shown reads why: no AI, loading, gone, or the failure in words", () => {
-  expect(answerText(null, LINUX)).toBe("An AI answer — start yamt with --ai to see it");
+  expect(answerText(null, LINUX)).toBe("An AI answer — turn on the AI in Settings to see it");
   expect(answerText({ kind: "loading" }, LINUX)).toBe("Loading the AI's answer…");
   expect(answerText({ kind: "gone" }, LINUX)).toBe("omp no longer has this answer");
   expect(answerText({ kind: "failed", failure: { kind: "noCommand" } }, LINUX)).toBe(
@@ -133,7 +133,7 @@ test("Post offers a note's text, a loaded answer's final text, or why it cannot"
   expect(postBody(answer, LOADED)).toEqual({ kind: "text", text: "second" });
   expect(postBody(answer, null)).toEqual({
     kind: "none",
-    why: "An AI answer — start yamt with --ai to see it",
+    why: "An AI answer — turn on the AI in Settings to see it",
   });
   expect(postBody(answer, IDLE)).toEqual({ kind: "none", why: "Loading the AI's answer…" });
   expect(postBody(answerOf("s0", 0), LOADED)).toEqual({

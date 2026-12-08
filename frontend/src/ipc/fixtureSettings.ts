@@ -34,6 +34,7 @@ function copied({
   languageServers,
   agent,
   discussionDetails,
+  ai,
 }: StoredSettings): StoredSettings {
   return {
     theme,
@@ -48,6 +49,7 @@ function copied({
     },
     agent: copiedAgent(agent),
     discussionDetails,
+    ai,
   };
 }
 
@@ -149,6 +151,9 @@ export function createFixtureSettings(): SettingsSource {
     },
     async setDiscussionDetails(current, discussionDetails) {
       return change(files, current, (stored) => ({ ...stored, discussionDetails }));
+    },
+    async setAi(current, ai) {
+      return change(files, current, (stored) => ({ ...stored, ai }));
     },
     async setKeys(current, changes) {
       return change(files, current, (stored) => ({

@@ -3,6 +3,7 @@ import { useEventListener, useWindowFocus } from "@vueuse/core";
 import { onMounted, watch } from "vue";
 
 import { log, onWindowClose } from "../ipc";
+import AiSetting from "./AiSetting.vue";
 import { useCompareStore } from "./compareStore";
 import CompareTabList from "./CompareTabList.vue";
 import CompareView from "./CompareView.vue";
@@ -92,6 +93,7 @@ async function watchWindowClose(): Promise<void> {
         />
         <SettingsView v-if="screen.kind === 'settings'">
           <MergeRequestDiscussionSetting />
+          <AiSetting />
         </SettingsView>
         <MergeRequestsView v-if="screen.kind === 'mergeRequests'" :asking="question !== null" />
       </div>

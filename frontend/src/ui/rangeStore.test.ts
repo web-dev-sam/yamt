@@ -211,6 +211,21 @@ test("a window started on its merge-request page stays on its files when the pro
   });
 });
 
+test("start-up asked for the page with no project puts the openMergeRequests problem in the window's bar", async () => {
+  quiet();
+  const store = createRangeStore(source(2), { theme: "dark", screen: "mergeRequests" }, null);
+
+  await store.startUp();
+
+  const why = { kind: "notOnGitLab", folder: "/home/sam/notes" };
+  expect(store.problem.value).toEqual({ action: "openMergeRequests", why });
+  expect(store.problem.value === null ? "" : problemText(store.problem.value, LINUX)).toBe(
+    "Could not open the merge requests: /home/sam/notes is not in a git repository with a remote on a GitLab server.",
+  );
+  expect(store.screen.value).toEqual({ kind: "files" });
+  expect(store.shownPath.value).toBe("src/f00.ts");
+});
+
 test("before openRange answers: the files screen, the start theme's preferences, no file to show", async () => {
   quiet();
   const other = await started(4);
