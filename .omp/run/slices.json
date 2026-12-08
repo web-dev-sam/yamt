@@ -29,7 +29,15 @@
       "crates/merge-requests/src/lib.rs",
       "crates/merge-requests/src/detect.rs",
       "crates/merge-requests/tests/detect.rs",
-      "crates/merge-requests/AGENTS.md"
+      "crates/merge-requests/AGENTS.md",
+      "src-tauri/src/merge_requests/description.rs",
+      "src-tauri/src/merge_requests/discussion_thread.rs",
+      "src-tauri/src/merge_requests/discussions.rs",
+      "src-tauri/src/merge_requests/job_logs.rs",
+      "src-tauri/src/merge_requests/links.rs",
+      "src-tauri/src/merge_requests/list.rs",
+      "src-tauri/src/merge_requests/people.rs",
+      "src-tauri/src/merge_requests/pictures.rs"
     ]
   }
 }
