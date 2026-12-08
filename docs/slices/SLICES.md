@@ -6,6 +6,17 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Release 0.7.9 (session 65, owner: "release patch")
+
+0.7.9 = 0.7.8 plus the review-mode button's spinner while the order waits for discussions. The owner pushes `main`,
+waits for green ci, then tags.
+
+| row | slice                                                                                            | owner        | status  | evidence                            |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------- | ----------------------------------- |
+| 1   | release commit 0.7.9: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `b5ee6646` (`readmer check` exit 0) |
+| 2   | final run 0.7.9 before tagging (`briefs/release-0.7.9-verify.md`)                                | verifier     | running |                                     |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.9`, publish                                    | human        | todo    |                                     |
+
 ## Review-mode pick right after a Dock start (session 65; owner: "when I open via dock and immediately select a review mode person, the list doesnt change, when I press clear filters and repress the review mode person the list changes correctly")
 
 Defect, macOS 0.7.8, cause open; brief `briefs/mr-review-start-pick-web.md`; base `83400b17`. Shape given (OR13): the
