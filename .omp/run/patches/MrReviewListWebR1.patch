@@ -1,0 +1,13 @@
+diff --git a/frontend/src/ui/mergeRequestsText.ts b/frontend/src/ui/mergeRequestsText.ts
+index 8c90f27..d1344ae 100644
+--- a/frontend/src/ui/mergeRequestsText.ts
++++ b/frontend/src/ui/mergeRequestsText.ts
+@@ -101,7 +101,7 @@ export function listFailureText(end: ListEnd): string | null {
+ }
+ 
+ /** Why a row's discussions are missing: refused → glabRefusalText(answer); failed → problemText at step
+- *  "discussions". Shared by the discussions box and the review-mode button. */
++ *  "discussions". */
+ export function discussionsFailedText(failure: DiscussionFailure, platform: string): string {
+   return failure.kind === "refused"
+     ? glabRefusalText(failure.answer)

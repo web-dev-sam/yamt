@@ -101,7 +101,7 @@ export function listFailureText(end: ListEnd): string | null {
 }
 
 /** Why a row's discussions are missing: refused → glabRefusalText(answer); failed → problemText at step
- *  "discussions". Shared by the discussions box and the review-mode button. */
+ *  "discussions". */
 export function discussionsFailedText(failure: DiscussionFailure, platform: string): string {
   return failure.kind === "refused"
     ? glabRefusalText(failure.answer)

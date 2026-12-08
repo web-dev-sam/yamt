@@ -1,0 +1,2 @@
+just mutants HEAD: mergeRequestsText.ts only; 163 killed, 0 timeout, 0 survived, 8 no-cov, 0 errors (95.32%). The change is a comment only, so no mutants fall on changed lines.
+
