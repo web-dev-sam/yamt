@@ -73,8 +73,8 @@ Download from the [releases page](../../releases):
 yamt                         # in the repository, when git stops with conflicts
 yamt --diff                  # anywhere: compare any two texts side by side
 yamt --diff=main...feature   # in a repository: review the changes between two commits
-yamt --diff=main...feature --ai   # the same, with an AI to ask about each comment
 yamt --mr                    # in a repository with a GitLab remote: start on its merge requests
+yamt --last-project          # the merge requests of the last repository a yamt window opened
 ```
 
 `yamt --diff` opens a two-column compare instead of a merge: paste or type into both columns and the differences show as in the merge window. Format lays out JSON and XML (keys and values kept as written), the language drop-down picks the highlighting (Auto by default), and each comparison is a tab in the left panel. Tabs and their texts are kept between runs.
@@ -91,7 +91,9 @@ The links button beside it opens, on hover or focus, a box of the epics, issues 
 
 A row with conflicts has "Resolve conflicts of !12": in your own checkout (it refuses while you have uncommitted changes to tracked files, while git is busy with another operation, or when your local branch has commits GitLab's does not), yamt fetches the merge request's branch and its target, checks the branch out, merges the target into it without committing and opens the merge window. Commit merge then asks before pushing the branch to GitLab (never forced); Abort puts your checkout back as it was, branch included, even after a restart. While that merge is unfinished, its row offers "Continue merging" and the other rows wait. Merge requests from forks are not supported.
 
-With `--ai`, each thread has "Ask AI": the AI (`omp acp` by default, set in Settings) answers in the thread, working in a temporary checkout of the right-hand commit. Its thinking and steps open under the answer, its edits show as diffs, and closing the window asks whether to keep its changes. A window started with `--ai` (`yamt --diff --ai` too) passes it on to the changes windows its merge-request page opens. `YAMT_AI=1` in the environment (for example in your shell's profile) makes every start behave as with `--ai`; unset, empty or `0` leaves it off.
+With Settings → "AI agent" turned on (off by default; kept across restarts), each thread has "Ask AI": the AI (`omp acp` by default, set in Settings) answers in the thread, working in a temporary checkout of the right-hand commit. Its thinking and steps open under the answer, its edits show as diffs, and closing the window asks whether to keep its changes. The switch applies to windows opened afterwards, including the changes windows a merge-request page opens; windows already open keep what they started with.
+
+Started from the Dock (macOS) or the app menu (Linux: installed from the `.deb`, or an AppImage integrated by AppImageLauncher), yamt opens the merge requests of the last repository a yamt window opened, as `yamt --mr` in that folder would; `yamt --last-project` does the same from a terminal. Until a window has opened a repository, or when that folder is gone or has no GitLab remote, the window opens on its files and says why. A click while yamt is open only brings it forward. On macOS, a start from the Dock asks your login shell for its `PATH`, so `glab` and `git` are found as in a terminal.
 
 The gear opens the settings. Theme offers yamt's own Dark and Light and the default dark and light themes of WebStorm (Islands), VS Code (Dark/Light 2026), Zed (One) and Atom (One), in those editors' own colours: window, code and change colours, and their panel shapes.
 

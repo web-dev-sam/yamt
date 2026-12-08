@@ -7,6 +7,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Starting yamt from the Dock (macOS) or the app menu (Linux: the `.deb`, or an AppImage integrated with
+  AppImageLauncher) opens the merge requests of the last repository a yamt window opened. Before any project is
+  remembered, or when that folder is gone or has no GitLab remote, the window opens on its files and says why.
+  `yamt --last-project` does the same from a terminal. A click while yamt is already open brings it forward.
+- Started from the macOS Dock, yamt asks your login shell for its `PATH`, so glab, git and language servers are
+  found as in a terminal.
+- Settings → "AI agent" turns the AI on or off (off by default). The choice is kept and applies to windows opened
+  afterwards.
+
+### Changed
+
+- Picking a person in review mode now only sorts the list for that person; the Reviewer, Draft and other filters
+  and the search stay as they were.
+- The review-mode button's tooltip now says how the list is sorted, or why it could not be; the separate sort icon is
+  gone. When a merge request's discussions could not be read, the button's icon turns red.
+- The Discussions button moved to the page's top row, right of the "Merge requests" title.
+- A window started with `--mr` outside a GitLab repository now says why its merge-request page did not open.
+
+### Removed
+
+- The `--ai` option and the `YAMT_AI` variable: the AI is the Settings switch now, and `--ai` is refused as an
+  unknown argument.
+
 ## [0.7.7] - 2026-12-07
 
 ### Added

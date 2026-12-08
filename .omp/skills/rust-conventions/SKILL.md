@@ -66,7 +66,7 @@ The product owner is a Rust beginner and reads every crate (vision 1). Idiomatic
 `clippy::pedantic = warn`, `clippy::unwrap_used/expect_used/panic/unreachable = deny`,
 `clippy::wildcard_enum_match_arm = deny`, `clippy::too_many_lines = warn` (40),
 `unsafe_code = deny` + `clippy::undocumented_unsafe_blocks = deny`; every library crate `#![forbid(unsafe_code)]`; the
-one exception is the NVIDIA guard in `src-tauri/src/graphics.rs` (plan §2 #43, arch-check); `missing_docs = warn` on `merge-core` only.
+one exception is `src-tauri/src/start_environment.rs` `set_before_any_thread`, called only by `graphics.rs` and `login_path.rs` (plan §2 #43, #210, arch-check); `missing_docs = warn` on `merge-core` only.
 No `#[allow]`; `#[expect(…, reason)]` only (clippy `allow_attributes*`).
 
 - [RS17] env reads are `disallowed_methods`; each carries `#[expect(…, reason)]` naming the inherited-value case and its test.
