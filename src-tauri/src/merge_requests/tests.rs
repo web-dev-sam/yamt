@@ -140,26 +140,15 @@ fn list(window: &MergeRequestWindow) -> Vec<Value> {
 }
 
 #[test]
-fn show_diff_passes_no_ai_flag() {
-    let range = yamt_merge_requests::RangeToOpen {
-        root: "/home/sam/taskboard".into(),
-        spec: "a...b".to_owned(),
-        project: "taskboard/taskboard".to_owned(),
-        iid: MergeRequestIid(13),
-        names: yamt_range::MergeRequestNames {
-            title: "--ai".to_owned(),
-            source: "snooze".to_owned(),
-            target: "main".to_owned(),
-        },
-    };
+fn a_relative_folder_without_a_gitlab_remote_is_named_from_the_working_directory() {
+    let folder = std::env::current_dir().unwrap().join("rel");
 
-    let arguments = second_window::range_arguments(&range);
-
-    assert!(
-        !arguments.iter().any(|argument| argument == "--ai"),
-        "{arguments:?}"
+    assert_eq!(
+        not_on_gitlab(Path::new("rel")),
+        NoProject::NotOnGitLab {
+            folder: folder.to_string_lossy().into_owned()
+        }
     );
-    assert_eq!(arguments.len(), 7, "{arguments:?}");
 }
 
 #[cfg(unix)]

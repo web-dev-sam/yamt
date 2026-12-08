@@ -1,17 +1,16 @@
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::args::StartedBy;
+
 const START_MARKER: &str = "__YAMT_PATH_START__";
 const END_MARKER: &str = "__YAMT_PATH_END__";
-/// Prints `PATH` between the two markers, with no newline: what the shell's start files print stays outside them.
-const PRINT_PATH: &str = r#"printf '%s%s%s' __YAMT_PATH_START__ "$PATH" __YAMT_PATH_END__"#;
 #[cfg(target_os = "macos")]
 const SHELL_VAR: &str = "SHELL";
-#[cfg(target_os = "macos")]
 const DEFAULT_SHELL: &str = "/bin/zsh";
 #[cfg(target_os = "macos")]
 const PATH_VAR: &str = "PATH";
@@ -19,23 +18,36 @@ const PATH_VAR: &str = "PATH";
 const SHELL_WAIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(20);
 
+/// Only a launcher start asks the login shell for `PATH`: a command start already has its terminal's.
+pub(crate) fn asks_login_shell(started: StartedBy) -> bool {
+    match started {
+        StartedBy::Launcher => true,
+        StartedBy::Command => false,
+    }
+}
+
 /// A macOS launcher start gets Launch Services' `PATH` (the bundle's Info.plist); this asks the user's login shell
-/// (`SHELL`, else zsh) for the one a terminal has, so glab, git and the language servers are found (plan §2 #210).
+/// for the one a terminal has, so glab, git and the language servers are found (plan §2 #210).
 /// Runs before logging starts, so it answers what `run()` logs: the `PATH` taken, or why the old one stays.
 #[cfg(target_os = "macos")]
 pub(crate) fn take_login_shell_path() -> Result<String, String> {
-    let shell = std::env::var_os(SHELL_VAR)
-        .filter(|shell| !shell.is_empty())
-        .unwrap_or_else(|| DEFAULT_SHELL.into());
+    let shell = login_shell(std::env::var_os(SHELL_VAR));
     let output_file = std::env::temp_dir().join(format!("yamt-login-path.{}", std::process::id()));
     let path = login_shell_path(&shell, SHELL_WAIT, &output_file)?;
     crate::start_environment::set_before_any_thread(PATH_VAR, &path);
     Ok(path)
 }
 
-/// The `PATH` that `shell -i -l -c PRINT_PATH` prints, its stdout in `output_file` (a process the start files leave
-/// running keeps no pipe open; the file is removed), stdin null, stderr dropped; killed after `wait`. `Err` says why
-/// there is none.
+/// The login shell: `SHELL` when it is set and not empty, else zsh.
+fn login_shell(shell_variable: Option<OsString>) -> OsString {
+    shell_variable
+        .filter(|shell| !shell.is_empty())
+        .unwrap_or_else(|| DEFAULT_SHELL.into())
+}
+
+/// The `PATH` that `shell -i -l -c` prints between the two markers, its stdout in `output_file` (a process the start
+/// files leave running keeps no pipe open; the file is removed), stdin null, stderr dropped; killed after `wait`.
+/// `Err` says why there is none.
 fn login_shell_path(shell: &OsStr, wait: Duration, output_file: &Path) -> Result<String, String> {
     let printed = run_shell(shell, wait, output_file);
     let output = fs::read(output_file);
@@ -47,11 +59,13 @@ fn login_shell_path(shell: &OsStr, wait: Duration, output_file: &Path) -> Result
         .ok_or_else(|| format!("{} printed no PATH between the markers", shell.display()))
 }
 
+/// Runs `shell` printing `PATH` between the markers with no newline, so what its start files print stays outside them.
 fn run_shell(shell: &OsStr, wait: Duration, output_file: &Path) -> Result<(), String> {
     let stdout = File::create(output_file)
         .map_err(|error| format!("cannot create {}: {error}", output_file.display()))?;
+    let print_path = format!("printf '%s%s%s' {START_MARKER} \"$PATH\" {END_MARKER}");
     let mut child = Command::new(shell)
-        .args(["-i", "-l", "-c", PRINT_PATH])
+        .args(["-i", "-l", "-c", print_path.as_str()])
         .stdin(Stdio::null())
         .stdout(stdout)
         .stderr(Stdio::null())
@@ -117,12 +131,28 @@ mod tests {
             path_between_markers("__YAMT_PATH_START____YAMT_PATH_END__"),
             None
         );
-        assert_eq!(START_MARKER, "__YAMT_PATH_START__");
-        assert_eq!(END_MARKER, "__YAMT_PATH_END__");
+    }
+
+    #[test]
+    fn only_a_launcher_start_asks_the_login_shell() {
+        assert!(asks_login_shell(StartedBy::Launcher));
+        assert!(!asks_login_shell(StartedBy::Command));
+    }
+
+    #[test]
+    fn the_login_shell_is_shell_when_set_and_not_empty_else_zsh() {
+        assert_eq!(
+            login_shell(Some("/opt/fish".into())),
+            OsString::from("/opt/fish")
+        );
+        assert_eq!(
+            login_shell(Some(OsString::new())),
+            OsString::from("/bin/zsh")
+        );
+        assert_eq!(login_shell(None), OsString::from("/bin/zsh"));
     }
 
     /// A stand-in login shell named `name`: `body`, as `sh` runs it, with the four arguments yamt passes as `$1`–`$4`.
-    #[cfg(unix)]
     fn fake_shell(folder: &Path, name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let shell = folder.join(name);
@@ -133,7 +163,6 @@ mod tests {
 
     // A script just written may be "Text file busy" (ETXTBSY, execve(2)) while another test thread's fork still holds
     // its write descriptor: such a start is tried again.
-    #[cfg(unix)]
     fn path_from(shell: &Path, wait: Duration) -> Result<String, String> {
         let output_file = shell.with_extension("out");
         let mut path = login_shell_path(shell.as_os_str(), wait, &output_file);
@@ -150,7 +179,6 @@ mod tests {
         path
     }
 
-    #[cfg(unix)]
     #[test]
     fn the_login_shell_s_path_is_what_it_prints_after_its_own_noise() {
         let folder = TempDir::new().unwrap();
@@ -166,7 +194,6 @@ echo "a goodbye""#;
         assert_eq!(path, Ok("/from/the/login/shell:/usr/bin".to_owned()));
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_shell_that_fails_prints_no_markers_or_hangs_leaves_the_path_alone() {
         let folder = TempDir::new().unwrap();

@@ -20,7 +20,7 @@ mod frontend_log;
 mod graphics;
 mod ipc_error;
 mod last_project;
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", all(test, unix)))]
 mod login_path;
 mod merge;
 mod merge_request_lookup;
@@ -54,7 +54,7 @@ use crate::outcome::{Ending, Startup, startup};
 
 const LOG_FILTER_VAR: &str = "YAMT_LOG";
 /// Set by Launch Services from the macOS bundle's Info.plist `LSEnvironment`: a Dock or Finder start.
-const LAUNCHER_VAR: &str = "YAMT_LAUNCHER";
+pub(crate) const LAUNCHER_VAR: &str = "YAMT_LAUNCHER";
 
 #[must_use]
 pub fn run() -> ExitCode {
@@ -62,7 +62,7 @@ pub fn run() -> ExitCode {
     graphics::disable_dmabuf_on_nvidia();
     let started = started_by(std::env::var_os(LAUNCHER_VAR).as_deref());
     #[cfg(target_os = "macos")]
-    let shell_path = (started == StartedBy::Launcher).then(login_path::take_login_shell_path);
+    let shell_path = login_path::asks_login_shell(started).then(login_path::take_login_shell_path);
     let invocation = args::parse(std::env::args_os().skip(1).collect(), started);
     init_tracing(log_default(&invocation));
     #[cfg(target_os = "macos")]

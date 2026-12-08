@@ -121,6 +121,12 @@ if [ -f "$UNSAFE_HOME" ] && [ "$(grep -cw 'unsafe' "$UNSAFE_HOME")" -gt 1 ]; the
     echo "arch-check: $UNSAFE_HOME may hold one \`unsafe\` block" >&2
     failed=1
 fi
+readonly ENV_SETTER=set_before_any_thread
+readonly ENV_SETTER_FILES='^src-tauri/src/(start_environment|graphics|login_path)\.rs:'
+if grep -rnw --include='*.rs' "$ENV_SETTER" crates src-tauri/src | grep -vE "$ENV_SETTER_FILES" >&2; then
+    echo "arch-check: \`$ENV_SETTER\` is called only from graphics.rs and login_path.rs" >&2
+    failed=1
+fi
 
 if [ "$failed" -eq 0 ]; then
     echo "arch-check: ok"

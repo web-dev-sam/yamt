@@ -5,6 +5,8 @@ use std::thread;
 
 use yamt_merge_requests::{OpenReply, RangeToOpen};
 
+use crate::LAUNCHER_VAR;
+
 /// Starts a second yamt on the range, `yamt --diff=<spec> --repo <root> --review-of=<project>!<iid>
 /// --mr-title=<title> --mr-source=<source> --mr-target=<target>`; the AI comes from its settings, never an argument.
 pub(crate) fn start_range(range: &RangeToOpen) -> OpenReply {
@@ -19,19 +21,11 @@ pub(crate) fn start_merge(root: &Path) -> Result<(), String> {
     spawn(merge_arguments(root), root)
 }
 
-/// Starts yamt with `arguments` in `root` on its own: in a process group of its own, so it outlives this one and
-/// the terminal; a thread waits for its exit.
+/// Starts yamt with `arguments` in `root` on its own; a thread waits for its exit.
 fn spawn(arguments: Vec<OsString>, root: &Path) -> Result<(), String> {
     let exe = std::env::current_exe()
         .map_err(|error| format!("cannot find yamt's own program: {error}"))?;
-    let mut command = Command::new(program(running_appimage(), exe));
-    command
-        .args(arguments)
-        .current_dir(root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::inherit());
-    detach(&mut command);
+    let mut command = second_yamt(program(running_appimage(), exe), arguments, root);
     tracing::info!(program = ?command.get_program(), arguments = ?command.get_args(), "starting a second window");
     let child = command
         .spawn()
@@ -40,7 +34,22 @@ fn spawn(arguments: Vec<OsString>, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(crate) fn range_arguments(range: &RangeToOpen) -> Vec<OsString> {
+/// `program` with `arguments` in `root`, in a process group of its own, so it outlives this one and the terminal;
+/// without `YAMT_LAUNCHER`, since a second window is a command start.
+fn second_yamt(program: PathBuf, arguments: Vec<OsString>, root: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(arguments)
+        .current_dir(root)
+        .env_remove(LAUNCHER_VAR)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit());
+    detach(&mut command);
+    command
+}
+
+fn range_arguments(range: &RangeToOpen) -> Vec<OsString> {
     vec![
         format!("--diff={}", range.spec).into(),
         "--repo".into(),
@@ -101,6 +110,8 @@ fn reap(mut child: Child) {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::OsStr;
+
     use yamt_merge_requests::MergeRequestIid;
     use yamt_range::{MergeRequestNames, RangeSpec};
 
@@ -138,6 +149,10 @@ mod tests {
     #[test]
     fn the_second_yamt_is_asked_for_the_range_in_its_repository_with_the_windows_marks_and_names() {
         let arguments = range_arguments(&range_to_open());
+        assert!(
+            !arguments.contains(&OsString::from("--ai")),
+            "{arguments:?}"
+        );
 
         let wanted = Invocation::Range {
             spec: RangeSpec::parse(SPEC).unwrap(),
@@ -186,6 +201,21 @@ mod tests {
             crate::args::parse(arguments, StartedBy::Command),
             Ok(wanted)
         );
+    }
+
+    #[test]
+    fn a_second_yamt_is_a_command_start_whatever_started_this_one() {
+        let command = second_yamt(
+            EXE.into(),
+            merge_arguments(Path::new(ROOT)),
+            Path::new(ROOT),
+        );
+
+        let launcher: Vec<_> = command
+            .get_envs()
+            .filter(|(name, _)| *name == LAUNCHER_VAR)
+            .collect();
+        assert_eq!(launcher, [(OsStr::new(LAUNCHER_VAR), None)]);
     }
 
     #[test]

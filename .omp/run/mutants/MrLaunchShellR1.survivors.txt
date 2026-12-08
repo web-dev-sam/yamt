@@ -1,0 +1,3 @@
+just mutants HEAD → Found 26 mutants; 26 mutants tested in 5m: 2 missed, 7 caught, 17 unviable
+src-tauri/src/login_path.rs:34 take_login_shell_path → Ok(String::new()) — wiring: macOS-only cfg chain login_shell → login_shell_path → set_before_any_thread, no decision; its parts are tested; no macOS smoke here
+src-tauri/src/login_path.rs:34 take_login_shell_path → Ok("xyzzy".into()) — wiring: same reason as above

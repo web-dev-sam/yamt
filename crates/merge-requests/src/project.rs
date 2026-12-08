@@ -45,7 +45,7 @@ struct ProjectAnswer {
 }
 
 /// Why an action got no answer from GitLab: logged out, or a call failed.
-pub(crate) enum NoProject {
+pub(crate) enum ProjectRefusal {
     NotLoggedIn { detail: String },
     Failed { message: String },
 }
@@ -91,7 +91,7 @@ impl GitLabRepository {
     /// The remembered project; else `glab auth status` (logged out → `NotLoggedIn` with glab's first line, failed →
     /// `Failed`) and `glab api projects/:fullpath`, remembered when found. The lock is held while asking, so actions
     /// started together ask once; a refusal is never remembered. One `tracing::info!` per ask (outcome only).
-    pub(crate) fn logged_in_project(&self, glab: &Glab) -> Result<Project, NoProject> {
+    pub(crate) fn logged_in_project(&self, glab: &Glab) -> Result<Project, ProjectRefusal> {
         let mut remembered = self.remembered.held();
         if let Some(project) = remembered.as_ref() {
             return Ok(project.clone());
@@ -99,8 +99,8 @@ impl GitLabRepository {
         let asked = asked_project(glab, self.root());
         let outcome = match &asked {
             Ok(_) => "found",
-            Err(NoProject::NotLoggedIn { .. }) => "notLoggedIn",
-            Err(NoProject::Failed { .. }) => "failed",
+            Err(ProjectRefusal::NotLoggedIn { .. }) => "notLoggedIn",
+            Err(ProjectRefusal::Failed { .. }) => "failed",
         };
         tracing::info!(outcome, "asked glab for the login and the project");
         let project = asked?;
@@ -129,10 +129,10 @@ impl GitLabRepository {
 
     /// What an action replies for `message`, a failed call's words after the project was found: `NotLoggedIn` when
     /// `logged_out_after` says so, else `Failed` with `message`.
-    pub(crate) fn refusal(&self, glab: &Glab, message: String) -> NoProject {
+    pub(crate) fn refusal(&self, glab: &Glab, message: String) -> ProjectRefusal {
         match self.logged_out_after(glab, &message) {
-            Some(detail) => NoProject::NotLoggedIn { detail },
-            None => NoProject::Failed { message },
+            Some(detail) => ProjectRefusal::NotLoggedIn { detail },
+            None => ProjectRefusal::Failed { message },
         }
     }
 }
@@ -154,16 +154,16 @@ fn lost(words: &str) -> Option<Lost> {
 }
 
 /// `glab auth status`, then the project of the repository's remotes once it says glab is logged in.
-fn asked_project(glab: &Glab, root: &Path) -> Result<Project, NoProject> {
+fn asked_project(glab: &Glab, root: &Path) -> Result<Project, ProjectRefusal> {
     match glab.auth_status(root) {
         AuthStatus::LoggedIn => {}
-        AuthStatus::LoggedOut { detail } => return Err(NoProject::NotLoggedIn { detail }),
-        AuthStatus::Failed { message } => return Err(NoProject::Failed { message }),
+        AuthStatus::LoggedOut { detail } => return Err(ProjectRefusal::NotLoggedIn { detail }),
+        AuthStatus::Failed { message } => return Err(ProjectRefusal::Failed { message }),
     }
     let json = glab
         .get(root, &["api", PROJECT_ROUTE])
-        .map_err(|message| NoProject::Failed { message })?;
-    project_from(&json).map_err(|message| NoProject::Failed { message })
+        .map_err(|message| ProjectRefusal::Failed { message })?;
+    project_from(&json).map_err(|message| ProjectRefusal::Failed { message })
 }
 
 fn project_from(json: &[u8]) -> Result<Project, String> {
@@ -188,119 +188,119 @@ fn web_origin(web_url: &str) -> Option<String> {
     Some(format!("{HTTPS}{authority}"))
 }
 
-impl From<NoProject> for ListEnd {
-    fn from(refused: NoProject) -> ListEnd {
+impl From<ProjectRefusal> for ListEnd {
+    fn from(refused: ProjectRefusal) -> ListEnd {
         match refused {
-            NoProject::NotLoggedIn { detail } => ListEnd::NotLoggedIn { detail },
-            NoProject::Failed { message } => ListEnd::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => ListEnd::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => ListEnd::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for OpenReply {
-    fn from(refused: NoProject) -> OpenReply {
+impl From<ProjectRefusal> for OpenReply {
+    fn from(refused: ProjectRefusal) -> OpenReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => OpenReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => OpenReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => OpenReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => OpenReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for ResolveRefusal {
-    fn from(refused: NoProject) -> ResolveRefusal {
+impl From<ProjectRefusal> for ResolveRefusal {
+    fn from(refused: ProjectRefusal) -> ResolveRefusal {
         match refused {
-            NoProject::NotLoggedIn { detail } => ResolveRefusal::NotLoggedIn { detail },
-            NoProject::Failed { message } => ResolveRefusal::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => ResolveRefusal::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => ResolveRefusal::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for RerequestReply {
-    fn from(refused: NoProject) -> RerequestReply {
+impl From<ProjectRefusal> for RerequestReply {
+    fn from(refused: ProjectRefusal) -> RerequestReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => RerequestReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => RerequestReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => RerequestReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => RerequestReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for JobLogReply {
-    fn from(refused: NoProject) -> JobLogReply {
+impl From<ProjectRefusal> for JobLogReply {
+    fn from(refused: ProjectRefusal) -> JobLogReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => JobLogReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => JobLogReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => JobLogReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => JobLogReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for DiscussionsAnswer {
-    fn from(refused: NoProject) -> DiscussionsAnswer {
+impl From<ProjectRefusal> for DiscussionsAnswer {
+    fn from(refused: ProjectRefusal) -> DiscussionsAnswer {
         match refused {
-            NoProject::NotLoggedIn { detail } => DiscussionsAnswer::NotLoggedIn { detail },
-            NoProject::Failed { message } => DiscussionsAnswer::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => DiscussionsAnswer::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => DiscussionsAnswer::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for PeopleSearchReply {
-    fn from(refused: NoProject) -> PeopleSearchReply {
+impl From<ProjectRefusal> for PeopleSearchReply {
+    fn from(refused: ProjectRefusal) -> PeopleSearchReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => PeopleSearchReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => PeopleSearchReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => PeopleSearchReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => PeopleSearchReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for PeopleChangeReply {
-    fn from(refused: NoProject) -> PeopleChangeReply {
+impl From<ProjectRefusal> for PeopleChangeReply {
+    fn from(refused: ProjectRefusal) -> PeopleChangeReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => PeopleChangeReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => PeopleChangeReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => PeopleChangeReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => PeopleChangeReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for DescriptionReply {
-    fn from(refused: NoProject) -> DescriptionReply {
+impl From<ProjectRefusal> for DescriptionReply {
+    fn from(refused: ProjectRefusal) -> DescriptionReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => DescriptionReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => DescriptionReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => DescriptionReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => DescriptionReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for LinksReply {
-    fn from(refused: NoProject) -> LinksReply {
+impl From<ProjectRefusal> for LinksReply {
+    fn from(refused: ProjectRefusal) -> LinksReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => LinksReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => LinksReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => LinksReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => LinksReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for DiscussionThreadReply {
-    fn from(refused: NoProject) -> DiscussionThreadReply {
+impl From<ProjectRefusal> for DiscussionThreadReply {
+    fn from(refused: ProjectRefusal) -> DiscussionThreadReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => DiscussionThreadReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => DiscussionThreadReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => DiscussionThreadReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => DiscussionThreadReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for DiscussionWriteReply {
-    fn from(refused: NoProject) -> DiscussionWriteReply {
+impl From<ProjectRefusal> for DiscussionWriteReply {
+    fn from(refused: ProjectRefusal) -> DiscussionWriteReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => DiscussionWriteReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => DiscussionWriteReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => DiscussionWriteReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => DiscussionWriteReply::Failed { message },
         }
     }
 }
 
-impl From<NoProject> for MarkdownPreviewReply {
-    fn from(refused: NoProject) -> MarkdownPreviewReply {
+impl From<ProjectRefusal> for MarkdownPreviewReply {
+    fn from(refused: ProjectRefusal) -> MarkdownPreviewReply {
         match refused {
-            NoProject::NotLoggedIn { detail } => MarkdownPreviewReply::NotLoggedIn { detail },
-            NoProject::Failed { message } => MarkdownPreviewReply::Failed { message },
+            ProjectRefusal::NotLoggedIn { detail } => MarkdownPreviewReply::NotLoggedIn { detail },
+            ProjectRefusal::Failed { message } => MarkdownPreviewReply::Failed { message },
         }
     }
 }
