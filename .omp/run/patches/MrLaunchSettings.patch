@@ -1,0 +1,438 @@
+diff --git a/crates/settings/AGENTS.md b/crates/settings/AGENTS.md
+index e129068..cc9d10e 100644
+--- a/crates/settings/AGENTS.md
++++ b/crates/settings/AGENTS.md
+@@ -1 +1 @@
+-Owner skill: `skill://rust-conventions`. The per-user settings file (plan §2 #57, #60, #67, #83, #163): `lib.rs` (types crossing the IPC — incl. `LanguageServerSettings` { `repositories`: root path text → `RepositoryAnswer` `start`/`dontStart`, `off`: root path text → the keys of the found servers switched off there (`#[serde(default)]`: a 0.4.0 file reads with none; exported as optional `off?`), `added`: `AddedServer` { `command`, `fileTypes` } }, file key `languageServers`, one serde for the file and the IPC —, `DiscussionDetails` `full` (default)/`lazy`/`off`, file key `discussionDetails` (when the merge-request page reads each row's open discussions), `Error`, the ten operations: `read`, `set_theme`, `set_antialiasing`, `set_keys`, `set_repository_answer` (`None` forgets the root's answer), `set_server_switch` (off adds the key to the root's set, on removes it, a root left with none is removed), `set_added_servers`, `set_discussion_details`, `relocate`, `stored_at_start`), `places.rs` (`Places`: the default file, the `settings-location` file, `~/` expansion), `file.rs` (parsing into kept entries, writing through a temporary file and a rename; `keys` and `languageServers` are written only when not empty, `discussionDetails` only when not `full`, so a file without it follows a later default). No tauri, no git, no `yamt-*` crate (arch-check); action ids, key strings, server keys and repository roots are opaque text. Tests are integration tests on temp folders in `tests/` (`settings.rs`, `antialiasing.rs`, `relocate.rs`, `language_servers.rs`, `themes.rs` (the two first names, kebab names, unknown names Broken), `discussion_details.rs` (the three values, a missing key `full` and `full` not written, an unknown value Broken, unknown entries kept), helpers in `config/`), plus unit tests in `lib.rs`: `a_theme_name_is_its_serde_spelling` and `an_antialiasing_name_is_its_serde_spelling` (`name` = the serde spelling), `discussion_details_cross_the_ipc_spelled_as_in_the_file`, `the_language_server_entry_crosses_the_ipc_spelled_as_in_the_file`, the agent entry's.
++Owner skill: `skill://rust-conventions`. The per-user settings file (plan §2 #57, #60, #67, #83, #163, #210) and the last-project file `<data_dir>/yamt/last-project`: `lib.rs` (types crossing the IPC — incl. `LanguageServerSettings` { `repositories`: root path text → `RepositoryAnswer` `start`/`dontStart`, `off`: root path text → the keys of the found servers switched off there (`#[serde(default)]`: a 0.4.0 file reads with none; exported as optional `off?`), `added`: `AddedServer` { `command`, `fileTypes` } }, file key `languageServers`, one serde for the file and the IPC —, `DiscussionDetails` `full` (default)/`lazy`/`off`, file key `discussionDetails` (when the merge-request page reads each row's open discussions), `Ai` `off` (default)/`on`, file key `ai` (the AI agent switch, read once per window start), `Error`, the eleven operations: `read`, `set_theme`, `set_antialiasing`, `set_keys`, `set_repository_answer` (`None` forgets the root's answer), `set_server_switch` (off adds the key to the root's set, on removes it, a root left with none is removed), `set_added_servers`, `set_discussion_details`, `set_ai`, `relocate`, `stored_at_start`), `places.rs` (`Places`: the default file, the `settings-location` file, `~/` expansion), `file.rs` (parsing into kept entries, writing through a temporary file and a rename; `keys` and `languageServers` are written only when not empty, `discussionDetails` only when not `full`, `ai` only when `on`, so a file without them follows a later default), `last_project.rs` (`remember_project(folder, root)` writes one absolute repository root and a newline through `file.rs`'s temporary file and rename, last write wins; `last_project(folder)`: `None` without the file, an empty or relative line `Broken`). No tauri, no git, no `yamt-*` crate (arch-check); action ids, key strings, server keys and repository roots are opaque text. Tests are integration tests on temp folders in `tests/` (`settings.rs`, `antialiasing.rs`, `relocate.rs`, `language_servers.rs`, `themes.rs` (the two first names, kebab names, unknown names Broken), `discussion_details.rs` (the three values, a missing key `full` and `full` not written, an unknown value Broken, unknown entries kept), `ai.rs` (a missing key `off` and `off` not written, `on` written and read back, an unknown value Broken, the IPC spelling, unknown entries kept), `last_project.rs` (none before the first window, the last root wins, the folder created, a relative or empty line Broken, a CRLF line, an unreadable file), helpers in `config/`), plus unit tests in `lib.rs`: `a_theme_name_is_its_serde_spelling` and `an_antialiasing_name_is_its_serde_spelling` (`name` = the serde spelling), `discussion_details_cross_the_ipc_spelled_as_in_the_file`, `the_language_server_entry_crosses_the_ipc_spelled_as_in_the_file`, the agent entry's.
+diff --git a/crates/settings/src/file.rs b/crates/settings/src/file.rs
+index abd46fe..a1045c7 100644
+--- a/crates/settings/src/file.rs
++++ b/crates/settings/src/file.rs
+@@ -7,7 +7,7 @@ use serde::Serialize;
+ use serde::de::DeserializeOwned;
+ use serde_json::{Map, Value};
+ 
+-use crate::{AgentSettings, DiscussionDetails, Error, LanguageServerSettings, StoredSettings};
++use crate::{AgentSettings, Ai, DiscussionDetails, Error, LanguageServerSettings, StoredSettings};
+ 
+ const THEME: &str = "theme";
+ const ANTIALIASING: &str = "antialiasing";
+@@ -15,6 +15,7 @@ const KEYS: &str = "keys";
+ const LANGUAGE_SERVERS: &str = "languageServers";
+ const AGENT: &str = "agent";
+ const DISCUSSION_DETAILS: &str = "discussionDetails";
++const AI: &str = "ai";
+ 
+ /// Linux's MAXSYMLINKS (`include/linux/namei.h`): more links in a row than this is a cycle.
+ const MAX_LINK_HOPS: usize = 40;
+@@ -60,6 +61,9 @@ impl Loaded {
+             let details = Value::from(self.stored.discussion_details.name());
+             entries.insert(DISCUSSION_DETAILS.to_owned(), details);
+         }
++        if self.stored.ai != Ai::default() {
++            entries.insert(AI.to_owned(), Value::from(self.stored.ai.name()));
++        }
+         Ok(entries)
+     }
+ }
+@@ -114,6 +118,7 @@ fn parsed(path: &Path, text: &str) -> Result<Loaded, Error> {
+         language_servers: entry(path, LANGUAGE_SERVERS, others.remove(LANGUAGE_SERVERS))?,
+         agent: entry::<AgentSettings>(path, AGENT, others.remove(AGENT))?.without_empty_command(),
+         discussion_details: entry(path, DISCUSSION_DETAILS, others.remove(DISCUSSION_DETAILS))?,
++        ai: entry(path, AI, others.remove(AI))?,
+     };
+     Ok(Loaded { others, stored })
+ }
+diff --git a/crates/settings/src/last_project.rs b/crates/settings/src/last_project.rs
+new file mode 100644
+index 0000000..165bf6e
+--- /dev/null
++++ b/crates/settings/src/last_project.rs
+@@ -0,0 +1,39 @@
++use std::fs;
++use std::io::ErrorKind;
++use std::path::Path;
++
++use crate::Error;
++use crate::file::write_text;
++
++const FILE_NAME: &str = "last-project";
++
++/// Remembers `root` — a repository's absolute root as text — as the project the last yamt window opened:
++/// `<folder>/last-project`, the root and a newline, written through `file::write_text` (last write wins).
++pub fn remember_project(folder: &Path, root: &str) -> Result<(), Error> {
++    write_text(&folder.join(FILE_NAME), &format!("{root}\n"))
++}
++
++/// The root `remember_project` wrote last; `Ok(None)` when there is no such file. A file whose line (without its
++/// trailing newline) is empty or not an absolute path is `Error::Broken`; an unreadable one `Error::ReadFailed`.
++pub fn last_project(folder: &Path) -> Result<Option<String>, Error> {
++    let path = folder.join(FILE_NAME);
++    let text = match fs::read_to_string(&path) {
++        Ok(text) => text,
++        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
++        Err(error) => {
++            return Err(Error::ReadFailed {
++                path,
++                message: error.to_string(),
++            });
++        }
++    };
++    let line = text.strip_suffix('\n').unwrap_or(&text);
++    let root = line.strip_suffix('\r').unwrap_or(line);
++    if !Path::new(root).is_absolute() {
++        return Err(Error::Broken {
++            path,
++            message: format!("`{root}` is not an absolute path"),
++        });
++    }
++    Ok(Some(root.to_owned()))
++}
+diff --git a/crates/settings/src/lib.rs b/crates/settings/src/lib.rs
+index 6ea938a..bd3fe9a 100644
+--- a/crates/settings/src/lib.rs
++++ b/crates/settings/src/lib.rs
+@@ -2,6 +2,7 @@
+ #![forbid(unsafe_code)]
+ 
+ mod file;
++mod last_project;
+ mod places;
+ 
+ use std::collections::{BTreeMap, BTreeSet};
+@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
+ use serde::{Deserialize, Serialize};
+ 
+ use crate::file::Loaded;
++pub use crate::last_project::{last_project, remember_project};
+ pub use crate::places::Places;
+ 
+ #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+@@ -90,6 +92,27 @@ impl DiscussionDetails {
+     }
+ }
+ 
++/// The AI agent switch (plan §2 #210): every window started while it is `On` answers review comments with the AI in its
++/// range windows and passes it to the changes windows its merge-request page opens. Off by default.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
++#[serde(rename_all = "lowercase")]
++pub enum Ai {
++    #[default]
++    Off,
++    On,
++}
++
++impl Ai {
++    /// The spelling in the settings file.
++    #[must_use]
++    pub fn name(self) -> &'static str {
++        match self {
++            Ai::Off => "off",
++            Ai::On => "on",
++        }
++    }
++}
++
+ /// What the window holds and sends: `keys` = action id → key strings, only for actions whose
+ /// keys differ from the defaults (the window knows the defaults; Rust never does).
+ #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+@@ -102,6 +125,7 @@ pub struct StoredSettings {
+     pub agent: AgentSettings,
+     #[serde(rename = "discussionDetails")]
+     pub discussion_details: DiscussionDetails,
++    pub ai: Ai,
+ }
+ 
+ /// The AI agent the window starts and its first message; `None` = the window's default.
+@@ -223,6 +247,11 @@ pub fn set_discussion_details(
+     })
+ }
+ 
++/// Replaces `ai`; `Off` removes the key from the file.
++pub fn set_ai(places: &Places, current: &StoredSettings, ai: Ai) -> Result<SettingsRead, Error> {
++    change(places, current, |stored| stored.ai = ai)
++}
++
+ pub fn set_keys(
+     places: &Places,
+     current: &StoredSettings,
+diff --git a/crates/settings/tests/ai.rs b/crates/settings/tests/ai.rs
+new file mode 100644
+index 0000000..62625e9
+--- /dev/null
++++ b/crates/settings/tests/ai.rs
+@@ -0,0 +1,115 @@
++#![cfg(test)]
++
++#[expect(dead_code, reason = "these tests use part of the shared helpers")]
++mod config;
++
++use std::fs;
++
++use serde_json::json;
++use yamt_settings::{Ai, Error, StoredSettings, Theme, read, set_ai, set_theme, stored_at_start};
++
++use crate::config::{Config, json_at, write};
++
++#[test]
++fn a_file_without_ai_reads_as_off_and_off_is_not_written() {
++    let config = Config::new();
++    let text = r#"{"theme": "light"}"#;
++    write(&config.default_file(), text);
++    let current = StoredSettings::default();
++
++    let settings = read(&config.places, &current).unwrap();
++
++    assert_eq!(settings.stored.ai, Ai::Off);
++    assert_eq!(fs::read_to_string(config.default_file()).unwrap(), text);
++    set_ai(&config.places, &current, Ai::On).unwrap();
++    let back = set_ai(&config.places, &current, Ai::Off).unwrap();
++    assert_eq!(back.stored.ai, Ai::Off);
++    assert_eq!(
++        json_at(&config.default_file()),
++        json!({ "theme": "light", "antialiasing": "subpixel" })
++    );
++}
++
++#[test]
++fn ai_on_is_written_and_read_back() {
++    let config = Config::new();
++    let current = StoredSettings::default();
++
++    let settings = set_ai(&config.places, &current, Ai::On).unwrap();
++
++    assert_eq!(settings.stored.ai, Ai::On);
++    assert_eq!(
++        fs::read_to_string(config.default_file()).unwrap(),
++        "{\n  \"ai\": \"on\",\n  \"antialiasing\": \"subpixel\",\n  \"theme\": \"dark\"\n}\n"
++    );
++    let reread = read(&config.places, &current).unwrap();
++    assert_eq!(reread.stored.ai, Ai::On);
++    assert_eq!(stored_at_start(&config.places).ai, Ai::On);
++}
++
++#[test]
++fn an_unknown_ai_value_is_broken_and_nothing_is_written() {
++    let config = Config::new();
++    let text = r#"{"ai": "yes", "theme": "light"}"#;
++    write(&config.default_file(), text);
++    let current = StoredSettings::default();
++
++    let read_error = read(&config.places, &current).unwrap_err();
++
++    let Error::Broken { message, .. } = read_error else {
++        panic!("not broken: {read_error:?}");
++    };
++    assert!(message.starts_with("`ai`: "), "{message}");
++    assert!(message.contains("yes"), "{message}");
++    let set_error = set_ai(&config.places, &current, Ai::On).unwrap_err();
++    assert!(matches!(set_error, Error::Broken { .. }), "{set_error:?}");
++    let theme_error = set_theme(&config.places, &current, Theme::Dark).unwrap_err();
++    assert!(
++        matches!(theme_error, Error::Broken { .. }),
++        "{theme_error:?}"
++    );
++    assert_eq!(stored_at_start(&config.places).ai, Ai::Off);
++    assert_eq!(fs::read_to_string(config.default_file()).unwrap(), text);
++}
++
++#[test]
++fn ai_crosses_the_ipc_spelled_as_in_the_file() {
++    for (ai, spelling) in [(Ai::Off, "off"), (Ai::On, "on")] {
++        assert_eq!(ai.name(), spelling);
++        let sent = serde_json::Value::from(spelling);
++        assert_eq!(serde_json::to_value(ai).unwrap(), sent);
++        let read: Ai = serde_json::from_value(sent).unwrap();
++        assert_eq!(read, ai);
++
++        let stored = StoredSettings {
++            ai,
++            ..StoredSettings::default()
++        };
++        let sent = serde_json::to_value(&stored).unwrap();
++        assert_eq!(sent["ai"], spelling);
++        let read: StoredSettings = serde_json::from_value(sent).unwrap();
++        assert_eq!(read, stored);
++    }
++}
++
++#[test]
++fn unknown_entries_are_kept() {
++    let config = Config::new();
++    write(
++        &config.default_file(),
++        r#"{"window": {"x": 1}, "theme": "light"}"#,
++    );
++
++    let settings = set_ai(&config.places, &StoredSettings::default(), Ai::On).unwrap();
++
++    assert_eq!(settings.stored.theme, Theme::Light);
++    assert_eq!(
++        json_at(&config.default_file()),
++        json!({
++            "window": { "x": 1 },
++            "theme": "light",
++            "antialiasing": "subpixel",
++            "ai": "on",
++        })
++    );
++}
+diff --git a/crates/settings/tests/antialiasing.rs b/crates/settings/tests/antialiasing.rs
+index dc389e6..5bf1728 100644
+--- a/crates/settings/tests/antialiasing.rs
++++ b/crates/settings/tests/antialiasing.rs
+@@ -7,8 +7,8 @@ use std::fs;
+ 
+ use serde_json::json;
+ use yamt_settings::{
+-    AgentSettings, Antialiasing, DiscussionDetails, Error, LanguageServerSettings, StoredSettings,
+-    Theme, read, set_antialiasing, set_theme,
++    AgentSettings, Ai, Antialiasing, DiscussionDetails, Error, LanguageServerSettings,
++    StoredSettings, Theme, read, set_antialiasing, set_theme,
+ };
+ 
+ use crate::config::{Config, json_at, keys, write};
+@@ -77,6 +77,7 @@ fn set_antialiasing_keeps_unknown_entries_and_the_other_settings() {
+         language_servers: LanguageServerSettings::default(),
+         agent: AgentSettings::default(),
+         discussion_details: DiscussionDetails::Full,
++        ai: Ai::Off,
+     };
+     assert_eq!(settings.stored, expected);
+     assert_eq!(
+diff --git a/crates/settings/tests/config/mod.rs b/crates/settings/tests/config/mod.rs
+index 35edf85..edf41e8 100644
+--- a/crates/settings/tests/config/mod.rs
++++ b/crates/settings/tests/config/mod.rs
+@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
+ use serde_json::Value;
+ use tempfile::TempDir;
+ use yamt_settings::{
+-    AgentSettings, Antialiasing, DiscussionDetails, LanguageServerSettings, Places, StoredSettings,
+-    Theme,
++    AgentSettings, Ai, Antialiasing, DiscussionDetails, LanguageServerSettings, Places,
++    StoredSettings, Theme,
+ };
+ 
+ pub struct Config {
+@@ -75,5 +75,6 @@ pub fn light_with_apply() -> StoredSettings {
+         language_servers: LanguageServerSettings::default(),
+         agent: AgentSettings::default(),
+         discussion_details: DiscussionDetails::Full,
++        ai: Ai::Off,
+     }
+ }
+diff --git a/crates/settings/tests/last_project.rs b/crates/settings/tests/last_project.rs
+new file mode 100644
+index 0000000..423a125
+--- /dev/null
++++ b/crates/settings/tests/last_project.rs
+@@ -0,0 +1,86 @@
++#![cfg(test)]
++
++use std::fs;
++use std::path::PathBuf;
++
++use tempfile::TempDir;
++use yamt_settings::{Error, last_project, remember_project};
++
++fn data_folder() -> (TempDir, PathBuf) {
++    let dir = tempfile::tempdir().unwrap();
++    let folder = dir.path().join("data").join("yamt");
++    (dir, folder)
++}
++
++#[test]
++fn nothing_is_remembered_before_the_first_window() {
++    let (_dir, folder) = data_folder();
++
++    assert_eq!(last_project(&folder).unwrap(), None);
++}
++
++#[test]
++fn the_last_root_written_is_the_one_read() {
++    let (_dir, folder) = data_folder();
++
++    remember_project(&folder, "/work/first").unwrap();
++    remember_project(&folder, "/work/second").unwrap();
++
++    assert_eq!(
++        last_project(&folder).unwrap(),
++        Some("/work/second".to_owned())
++    );
++    assert_eq!(
++        fs::read_to_string(folder.join("last-project")).unwrap(),
++        "/work/second\n"
++    );
++}
++
++#[test]
++fn remembering_creates_the_folder() {
++    let (_dir, folder) = data_folder();
++    assert!(!folder.exists());
++
++    remember_project(&folder, "/work/project").unwrap();
++
++    let names: Vec<_> = fs::read_dir(&folder)
++        .unwrap()
++        .map(|entry| entry.unwrap().file_name())
++        .collect();
++    assert_eq!(names, ["last-project"]);
++}
++
++#[test]
++fn a_relative_or_empty_line_is_broken() {
++    let (_dir, folder) = data_folder();
++    fs::create_dir_all(&folder).unwrap();
++    for text in ["work/project\n", "\n", ""] {
++        fs::write(folder.join("last-project"), text).unwrap();
++
++        let error = last_project(&folder).unwrap_err();
++
++        assert!(matches!(error, Error::Broken { .. }), "{text:?}: {error:?}");
++    }
++}
++
++#[test]
++fn a_crlf_line_reads_as_its_root() {
++    let (_dir, folder) = data_folder();
++    fs::create_dir_all(&folder).unwrap();
++    fs::write(folder.join("last-project"), "/work/project\r\n").unwrap();
++
++    assert_eq!(
++        last_project(&folder).unwrap(),
++        Some("/work/project".to_owned())
++    );
++}
++
++#[test]
++fn an_unreadable_file_is_read_failed() {
++    let (_dir, folder) = data_folder();
++    fs::create_dir_all(folder.join("last-project")).unwrap();
++
++    let error = last_project(&folder).unwrap_err();
++
++    assert!(matches!(error, Error::ReadFailed { .. }), "{error:?}");
++}
+diff --git a/crates/settings/tests/settings.rs b/crates/settings/tests/settings.rs
+index 0f8602b..7f51d7a 100644
+--- a/crates/settings/tests/settings.rs
++++ b/crates/settings/tests/settings.rs
+@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
+ 
+ use serde_json::json;
+ use yamt_settings::{
+-    AgentSettings, Antialiasing, DiscussionDetails, Error, KeysChange, LanguageServerSettings,
++    AgentSettings, Ai, Antialiasing, DiscussionDetails, Error, KeysChange, LanguageServerSettings,
+     StoredSettings, Theme, read, relocate, set_keys, set_theme, stored_at_start,
+ };
+ 
+@@ -369,6 +369,7 @@ fn stored_at_start_gives_the_defaults_whenever_anything_is_missing_or_broken() {
+         language_servers: LanguageServerSettings::default(),
+         agent: AgentSettings::default(),
+         discussion_details: DiscussionDetails::Full,
++        ai: Ai::Off,
+     };
+     assert_eq!(stored_at_start(&config.places), stored);
+     write(&config.default_file(), r#"{"keys": {}}"#);

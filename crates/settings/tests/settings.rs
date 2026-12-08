@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::json;
 use yamt_settings::{
-    AgentSettings, Antialiasing, DiscussionDetails, Error, KeysChange, LanguageServerSettings,
+    AgentSettings, Ai, Antialiasing, DiscussionDetails, Error, KeysChange, LanguageServerSettings,
     StoredSettings, Theme, read, relocate, set_keys, set_theme, stored_at_start,
 };
 
@@ -369,6 +369,7 @@ fn stored_at_start_gives_the_defaults_whenever_anything_is_missing_or_broken() {
         language_servers: LanguageServerSettings::default(),
         agent: AgentSettings::default(),
         discussion_details: DiscussionDetails::Full,
+        ai: Ai::Off,
     };
     assert_eq!(stored_at_start(&config.places), stored);
     write(&config.default_file(), r#"{"keys": {}}"#);

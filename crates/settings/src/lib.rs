@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod file;
+mod last_project;
 mod places;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::file::Loaded;
+pub use crate::last_project::{last_project, remember_project};
 pub use crate::places::Places;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -90,6 +92,27 @@ impl DiscussionDetails {
     }
 }
 
+/// The AI agent switch (plan §2 #210): every window started while it is `On` answers review comments with the AI in its
+/// range windows and passes it to the changes windows its merge-request page opens. Off by default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum Ai {
+    #[default]
+    Off,
+    On,
+}
+
+impl Ai {
+    /// The spelling in the settings file.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Ai::Off => "off",
+            Ai::On => "on",
+        }
+    }
+}
+
 /// What the window holds and sends: `keys` = action id → key strings, only for actions whose
 /// keys differ from the defaults (the window knows the defaults; Rust never does).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -102,6 +125,7 @@ pub struct StoredSettings {
     pub agent: AgentSettings,
     #[serde(rename = "discussionDetails")]
     pub discussion_details: DiscussionDetails,
+    pub ai: Ai,
 }
 
 /// The AI agent the window starts and its first message; `None` = the window's default.
@@ -221,6 +245,11 @@ pub fn set_discussion_details(
     change(places, current, |stored| {
         stored.discussion_details = details;
     })
+}
+
+/// Replaces `ai`; `Off` removes the key from the file.
+pub fn set_ai(places: &Places, current: &StoredSettings, ai: Ai) -> Result<SettingsRead, Error> {
+    change(places, current, |stored| stored.ai = ai)
 }
 
 pub fn set_keys(

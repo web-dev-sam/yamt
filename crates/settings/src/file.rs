@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
-use crate::{AgentSettings, DiscussionDetails, Error, LanguageServerSettings, StoredSettings};
+use crate::{AgentSettings, Ai, DiscussionDetails, Error, LanguageServerSettings, StoredSettings};
 
 const THEME: &str = "theme";
 const ANTIALIASING: &str = "antialiasing";
@@ -15,6 +15,7 @@ const KEYS: &str = "keys";
 const LANGUAGE_SERVERS: &str = "languageServers";
 const AGENT: &str = "agent";
 const DISCUSSION_DETAILS: &str = "discussionDetails";
+const AI: &str = "ai";
 
 /// Linux's MAXSYMLINKS (`include/linux/namei.h`): more links in a row than this is a cycle.
 const MAX_LINK_HOPS: usize = 40;
@@ -59,6 +60,9 @@ impl Loaded {
         if self.stored.discussion_details != DiscussionDetails::default() {
             let details = Value::from(self.stored.discussion_details.name());
             entries.insert(DISCUSSION_DETAILS.to_owned(), details);
+        }
+        if self.stored.ai != Ai::default() {
+            entries.insert(AI.to_owned(), Value::from(self.stored.ai.name()));
         }
         Ok(entries)
     }
@@ -114,6 +118,7 @@ fn parsed(path: &Path, text: &str) -> Result<Loaded, Error> {
         language_servers: entry(path, LANGUAGE_SERVERS, others.remove(LANGUAGE_SERVERS))?,
         agent: entry::<AgentSettings>(path, AGENT, others.remove(AGENT))?.without_empty_command(),
         discussion_details: entry(path, DISCUSSION_DETAILS, others.remove(DISCUSSION_DETAILS))?,
+        ai: entry(path, AI, others.remove(AI))?,
     };
     Ok(Loaded { others, stored })
 }
