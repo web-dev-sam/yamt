@@ -37,6 +37,7 @@ pub(crate) fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
         settings::set_added_servers::<tauri::Wry>,
         settings::set_agent::<tauri::Wry>,
         settings::set_discussion_details::<tauri::Wry>,
+        settings::set_ai::<tauri::Wry>,
         servers::servers_context,
         servers::start_server,
         servers::send_to_server,

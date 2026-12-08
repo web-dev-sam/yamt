@@ -9,20 +9,19 @@ use tauri::{
     WindowEvent,
 };
 use yamt_session::MergeSession;
-use yamt_settings::{StoredSettings, Theme};
+use yamt_settings::{Ai, StoredSettings, Theme};
 
-use crate::args::{Ai, StartScreen};
+use crate::args::StartScreen;
 use crate::commands::{with_commands, with_session};
 use crate::compare;
 use crate::merge::MergeState;
-use crate::merge_requests;
+use crate::merge_requests::NoProject;
 use crate::outcome::{Ending, Exit, ending_when_git_is_done};
 use crate::servers::{self, HostState};
 use crate::settings;
 use crate::start_script::start_script;
 
 const WINDOW_LABEL: &str = "main";
-const COMPARE_TITLE: &str = "Compare — yamt";
 const APP_FOLDER: &str = "yamt";
 const WIDTH: f64 = 1600.0;
 const HEIGHT: f64 = 1000.0;
@@ -51,7 +50,7 @@ const PAGE_ANSWER: &str = "true";
 pub(crate) enum WindowKind {
     Merge,
     Compare { start: StartScreen },
-    Range { ai: Ai, start: StartScreen },
+    Range { start: StartScreen },
 }
 
 impl WindowKind {
@@ -72,8 +71,8 @@ pub(crate) fn run(session: Box<MergeSession>) -> Ending {
     }
 }
 
-pub(crate) fn run_compare(folder: &Path, ai: Ai, start: StartScreen) -> Ending {
-    match open_compare(folder, ai, start) {
+pub(crate) fn run_compare(folder: Result<PathBuf, NoProject>, start: StartScreen) -> Ending {
+    match open_compare(folder, start) {
         Ok(ending) => ending,
         Err(error) => Ending::failure(error.to_string()),
     }
@@ -85,36 +84,36 @@ fn context() -> tauri::Context<tauri::Wry> {
 
 fn open_merge(title: &str, session: Box<MergeSession>) -> tauri::Result<Ending> {
     let app = with_session(tauri::Builder::default(), session).build(context())?;
-    let handle = open_and_wait(app, title, WindowKind::Merge)?;
+    let stored = start_settings(app.path());
+    let handle = open_and_wait(app, title, WindowKind::Merge, &stored)?;
     servers::lock(&handle.state::<HostState>()).stop_all();
     Ok(ending_when_git_is_done(&handle.state::<MergeState>()))
 }
 
-/// The compare window keeps `ai` only for the range windows its merge-request page opens (plan §2 #144); it has no
-/// threads.
-fn open_compare(folder: &Path, ai: Ai, start: StartScreen) -> tauri::Result<Ending> {
-    let manage = |app: &App, app_folder: &Path| {
-        compare::manage_store_in(app, app_folder)?;
-        merge_requests::manage(app, folder, app_folder, ai);
-        Ok(COMPARE_TITLE.to_owned())
+/// The compare window: `folder` is where its merge-request page looks for a GitLab project, or why there is none.
+fn open_compare(folder: Result<PathBuf, NoProject>, start: StartScreen) -> tauri::Result<Ending> {
+    let manage = move |app: &App, app_folder: &Path, _: Ai| {
+        compare::manage_compare_in(app, folder.as_deref().map_err(Clone::clone), app_folder)
     };
     open_with_data_folder(WindowKind::Compare { start }, manage, |_| {})
 }
 
 /// Builds a window whose state `manage` sets up in `yamt_folder()` before the window opens, `manage` answering the
-/// window's title; its refusal is the one line the run ends with, a closed window is exit 0 after `at_exit`.
+/// window's title; its refusal is the one line the run ends with, a closed window is exit 0 after `at_exit`. Reads
+/// the settings once after building the app; `manage` gets the AI switch, `open_and_wait` the whole read.
 pub(crate) fn open_with_data_folder(
     kind: WindowKind,
-    manage: impl FnOnce(&App, &Path) -> Result<String, String>,
+    manage: impl FnOnce(&App, &Path, Ai) -> Result<String, String>,
     at_exit: impl FnOnce(&AppHandle),
 ) -> tauri::Result<Ending> {
     let app = with_commands(tauri::Builder::default()).build(context())?;
-    let managed = yamt_folder().and_then(|yamt_folder| manage(&app, &yamt_folder));
+    let stored = start_settings(app.path());
+    let managed = yamt_folder().and_then(|yamt_folder| manage(&app, &yamt_folder, stored.ai));
     let title = match managed {
         Ok(title) => title,
         Err(problem) => return Ok(Ending::failure(problem)),
     };
-    let handle = open_and_wait(app, &title, kind)?;
+    let handle = open_and_wait(app, &title, kind, &stored)?;
     at_exit(&handle);
     Ok(Ending {
         exit: Exit::Success,
@@ -134,8 +133,12 @@ pub(crate) fn app_folder(data_dir: &Path) -> PathBuf {
     data_dir.join(APP_FOLDER)
 }
 
-fn open_and_wait(app: App, title: &str, kind: WindowKind) -> tauri::Result<AppHandle> {
-    let stored = start_settings(app.path());
+fn open_and_wait(
+    app: App,
+    title: &str,
+    kind: WindowKind,
+    stored: &StoredSettings,
+) -> tauri::Result<AppHandle> {
     // WebKitGTK fixes its surfaces' subpixel layout when the webview is built (plan §2 #60).
     #[cfg(target_os = "linux")]
     crate::font_rendering::apply(stored.antialiasing);
@@ -145,7 +148,7 @@ fn open_and_wait(app: App, title: &str, kind: WindowKind) -> tauri::Result<AppHa
         .inner_size(WIDTH, HEIGHT)
         .min_inner_size(MIN_WIDTH, MIN_HEIGHT)
         .background_color(background(theme))
-        .initialization_script(start_script(theme, kind))
+        .initialization_script(start_script(theme, kind, stored.ai))
         .build()?;
     let handle = app.handle().clone();
     let mut close_watch = CloseWatch::new();

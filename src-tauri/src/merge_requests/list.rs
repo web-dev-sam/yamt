@@ -49,7 +49,7 @@ fn send(channel: &Channel<ListMessage>, message: ListMessage) {
 /// GitLab conflict it could not merge, with why; a `Checked` that does not reach the window is not logged (request
 /// rule 8: the check's one line per load).
 pub(super) fn list(state: &MergeRequestState, glab: Option<&Glab>, channel: &Channel<ListMessage>) {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         let end = ListEnd::Failed {
             message: NO_PROJECT.to_owned(),
         };

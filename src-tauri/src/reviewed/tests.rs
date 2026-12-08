@@ -2,8 +2,9 @@ use std::fs;
 
 use serde_json::{Value, json};
 use yamt_conflict_repo::{TempDir, git_ok};
+use yamt_settings::Ai;
 
-use crate::args::{Ai, RangeOf};
+use crate::args::RangeOf;
 use crate::mock_window::invoke_on;
 use crate::range::tests::{
     RangeWindow, open_marked_window, open_range_window, open_range_window_in, repo,

@@ -1,10 +1,9 @@
 use super::*;
 
-fn merge_request(iid: u32, repo: &str, ai: Ai, start: StartScreen) -> Invocation {
+fn merge_request(iid: u32, repo: &str, start: StartScreen) -> Invocation {
     Invocation::MergeRequest {
         iid: MergeRequestIid(iid),
         repo: PathBuf::from(repo),
-        ai,
         start,
     }
 }
@@ -20,19 +19,19 @@ fn unreviewed_of(iid: u32, repo: &str) -> Invocation {
 fn a_merge_request_number_opens_its_changes_window() {
     assert_eq!(
         parsed(&["--diff=!12"]),
-        Ok(merge_request(12, ".", Ai::Off, StartScreen::Files))
+        Ok(merge_request(12, ".", StartScreen::Files))
     );
     assert_eq!(
-        parsed(&["--repo", "p", "--diff=!7", "--mr", "--ai"]),
-        Ok(merge_request(7, "p", Ai::On, StartScreen::MergeRequests))
+        parsed(&["--repo", "p", "--diff=!7", "--mr"]),
+        Ok(merge_request(7, "p", StartScreen::MergeRequests))
     );
     assert_eq!(
-        parsed_with_variable(&["--diff=!12"], Some("1")),
-        Ok(merge_request(12, ".", Ai::On, StartScreen::Files))
+        parsed_by(&["--diff=!12"], StartedBy::Launcher),
+        Ok(merge_request(12, ".", StartScreen::Files))
     );
     assert_eq!(
         parsed(&["--diff=!4294967295"]),
-        Ok(merge_request(u32::MAX, ".", Ai::Off, StartScreen::Files))
+        Ok(merge_request(u32::MAX, ".", StartScreen::Files))
     );
 }
 
@@ -47,7 +46,7 @@ fn unreviewed_with_a_merge_request_number_prints_its_paths() {
         Ok(unreviewed_of(12, "p"))
     );
     assert_eq!(
-        parsed_with_variable(&["--diff=!12", "--unreviewed"], Some("1")),
+        parsed_by(&["--diff=!12", "--unreviewed"], StartedBy::Launcher),
         Ok(unreviewed_of(12, "."))
     );
     assert_eq!(
@@ -90,14 +89,10 @@ fn unreviewed_without_a_merge_request_is_refused() {
 }
 
 #[test]
-fn unreviewed_refuses_mr_and_ai_by_name() {
+fn unreviewed_refuses_mr_by_name() {
     assert_eq!(
         parsed(&["--diff=!12", "--unreviewed", "--mr"]),
         Err("--unreviewed opens no window and takes no --mr".to_owned())
-    );
-    assert_eq!(
-        parsed(&["--ai", "--diff=!12", "--unreviewed"]),
-        Err("--unreviewed opens no window and takes no --ai".to_owned())
     );
     assert_eq!(
         parsed(&["--mr=12", "--unreviewed", "--mr"]),
@@ -172,10 +167,7 @@ fn mr_with_a_number_is_the_merge_request_number_without_quotes() {
             &["--repo", "p", "--diff=!12", "--unreviewed"],
         ),
         (&["--mr=12", "--mr"], &["--diff=!12", "--mr"]),
-        (
-            &["--mr", "--mr=12", "--ai"],
-            &["--mr", "--diff=!12", "--ai"],
-        ),
+        (&["--mr", "--mr=12"], &["--mr", "--diff=!12"]),
     ];
     for (mr, diff) in same {
         assert_eq!(parsed(mr), parsed(diff), "{mr:?}");
@@ -183,7 +175,7 @@ fn mr_with_a_number_is_the_merge_request_number_without_quotes() {
     }
     assert_eq!(
         parsed(&["--mr=12", "--mr"]),
-        Ok(merge_request(12, ".", Ai::Off, StartScreen::MergeRequests))
+        Ok(merge_request(12, ".", StartScreen::MergeRequests))
     );
 }
 

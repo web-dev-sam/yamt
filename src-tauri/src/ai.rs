@@ -12,12 +12,12 @@ use yamt_agent::{
 };
 use yamt_compare::Difference;
 use yamt_range::Range;
+use yamt_settings::Ai;
 
-use crate::args::Ai;
 use crate::ipc_error::{IpcError, blocking_reply};
 use crate::servers::forward;
 
-/// The range window's AI (plan §2 #108): `On` only when it was started with `--ai`.
+/// The range window's AI (plan §2 #108, #210): `On` only when the settings' AI switch was on at its start.
 pub(crate) enum AiState {
     Off,
     On(Workspace),
@@ -36,7 +36,7 @@ fn lock(state: &Mutex<AiState>) -> MutexGuard<'_, AiState> {
     state.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Manages the range window's `Mutex<AiState>`. With `--ai`, the workspace on its pair, and a background
+/// Manages the range window's `Mutex<AiState>`. With the AI on, the workspace on its pair, and a background
 /// thread that removes this pair's leftovers while it holds the state, so no command makes or removes the
 /// checkout meanwhile, then sweeps the other pairs in `range_dir` with the state released. Returns once
 /// that thread holds the state.

@@ -279,6 +279,20 @@ fn the_pair_lock_lives_under_the_data_folder_s_yamt_range() {
     assert!(pair_dir.join("lock").is_file(), "{}", pair_dir.display());
 }
 
+#[test]
+fn a_range_window_remembers_its_root() {
+    let window = open_range_window();
+
+    let remembered = yamt_settings::last_project(&app_folder(window.data.path()))
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        std::fs::canonicalize(remembered).unwrap(),
+        std::fs::canonicalize(window.repo.path()).unwrap()
+    );
+}
+
 fn only_entry(dir: &Path) -> PathBuf {
     let entries: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap()

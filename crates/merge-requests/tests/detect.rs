@@ -6,7 +6,7 @@ use std::path::Path;
 use yamt_conflict_repo::{
     ConflictFile, FileKind, TempDir, diverged_repo, git_ok, run_ignored_in_child,
 };
-use yamt_merge_requests::{GitLabProject, gitlab_repository};
+use yamt_merge_requests::gitlab_repository;
 
 const CORP_REMOTE: &str = "git@git.corp.example:taskboard/taskboard.git";
 const GITLAB_HOST_TEST: &str = "a_remote_on_the_host_glab_is_set_up_for_is_gitlab";
@@ -32,8 +32,8 @@ fn common_dir(root: &Path) -> String {
     String::from_utf8(output).unwrap().trim_end().to_owned()
 }
 
-fn project_of(folder: &Path) -> GitLabProject {
-    gitlab_repository(folder).map_or(GitLabProject::None, |found| found.project())
+fn repository_of(folder: &Path) -> Option<String> {
+    gitlab_repository(folder).map(|found| found.repository())
 }
 
 #[test]
@@ -47,8 +47,7 @@ fn a_repository_with_any_remote_on_gitlab_is_found_from_a_subfolder() {
 
     let found = gitlab_repository(&subfolder).unwrap();
 
-    let repository = common_dir(repo.path());
-    assert_eq!(found.project(), GitLabProject::Found { repository });
+    assert_eq!(found.repository(), common_dir(repo.path()));
     assert_eq!(
         fs::canonicalize(found.root()).unwrap(),
         fs::canonicalize(repo.path()).unwrap()
@@ -66,12 +65,7 @@ fn no_repository_no_remote_or_no_gitlab_remote_is_no_project() {
     ]);
 
     for folder in [folder.path(), bare.path(), elsewhere.path()] {
-        assert_eq!(
-            project_of(folder),
-            GitLabProject::None,
-            "{}",
-            folder.display()
-        );
+        assert_eq!(repository_of(folder), None, "{}", folder.display());
     }
 }
 
@@ -96,8 +90,7 @@ fn gitlab_host_and_gl_host_name_glab_s_server() {
 fn a_remote_on_the_host_glab_is_set_up_for_is_gitlab() {
     let repo = repo_with_remotes(&[("corp", CORP_REMOTE)]);
 
-    let found = project_of(repo.path());
+    let found = repository_of(repo.path());
 
-    let repository = common_dir(repo.path());
-    assert_eq!(found, GitLabProject::Found { repository });
+    assert_eq!(found, Some(common_dir(repo.path())));
 }

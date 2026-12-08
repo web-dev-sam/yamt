@@ -8,13 +8,12 @@ use tauri::ipc::Channel;
 use tauri::{App, Manager, Runtime, State, WebviewWindow};
 use yamt_local_merge::{LocalMerge, MergeRequestBranches, Refusal, Started};
 use yamt_merge_requests::{
-    GitLabProject, GitLabRepository, Glab, JobLogReply, MergeRequestIid, MergedPairs,
-    OfferedPicture, OfferedUpload, OpenReply, PageOpened, PeopleChange, PeopleChangeReply,
-    PeopleSearchReply, RerequestReply, ResolveRefusal, RowDiscussions, WebPage, gitlab_repository,
-    prepare_open, prepare_resolve,
+    GitLabRepository, Glab, JobLogReply, MergeRequestIid, MergedPairs, OfferedPicture,
+    OfferedUpload, OpenReply, PageOpened, PeopleChange, PeopleChangeReply, PeopleSearchReply,
+    RerequestReply, ResolveRefusal, RowDiscussions, WebPage, gitlab_repository, prepare_open,
+    prepare_resolve,
 };
 
-use crate::args::Ai;
 use crate::ipc_error::{IpcError, blocking_reply};
 use crate::range::range_folder;
 use crate::second_window;
@@ -27,10 +26,12 @@ pub(crate) mod links;
 mod list;
 mod people;
 mod pictures;
+mod project;
 
 use list::ListMessage;
 
 pub(crate) use pictures::{PICTURE_SCHEME, answer_picture};
+pub(crate) use project::{GitLabProject, NoProject};
 
 const NO_PROJECT: &str = "this window's folder has no remote on a GitLab server";
 const CLAIM_PROBE_INTERVAL: Duration = Duration::from_millis(50);
@@ -59,16 +60,14 @@ pub(crate) enum ContinueMergeReply {
 }
 
 /// The window's GitLab project, found once at start (glab's login and project remembered in it until
-/// `ask_gitlab_again` or an action finds the login or project lost), the folder pair locks live in, the window's
-/// `--ai` that "Show Diff" passes on, and every merge request's and failed job's page a list sent, every note's page
-/// `read_discussions` sent, every page `read_description` sent, every line's and parent's page `read_links` sent,
-/// every comment's and link's page `read_discussion_thread` sent and every link's page `preview_markdown` sent in this
-/// run: only those may be opened or have their log read (plan §2 #128–#137); `pages` is never locked together with
-/// another `Mutex`.
+/// `ask_gitlab_again` or an action finds the login or project lost) or why there is none, the folder pair locks live
+/// in, and every merge request's and failed job's page a list sent, every note's page `read_discussions` sent, every
+/// page `read_description` sent, every line's and parent's page `read_links` sent, every comment's and link's page
+/// `read_discussion_thread` sent and every link's page `preview_markdown` sent in this run: only those may be opened
+/// or have their log read (plan §2 #128–#137); `pages` is never locked together with another `Mutex`.
 pub(crate) struct MergeRequestState {
-    gitlab: Option<GitLabRepository>,
+    gitlab: Result<GitLabRepository, NoProject>,
     range_dir: PathBuf,
-    ai: Ai,
     pages: Mutex<BTreeSet<WebPage>>,
     /// The run's merged pairs; locked for a whole check, so a second load's check waits and then merges nothing
     /// twice (rule 7); never locked together with `pages`.
@@ -77,17 +76,34 @@ pub(crate) struct MergeRequestState {
     job_logs: job_logs::JobLogs,
 }
 
-/// Looks for a GitLab project in `folder`'s repository, offline, and hands it to the app with the window's `ai`.
-pub(crate) fn manage<R: Runtime>(app: &App<R>, folder: &Path, app_folder: &Path, ai: Ai) {
+/// Looks for the GitLab project in `folder` (or keeps why there is none); returns the found repository's root.
+pub(crate) fn manage<R: Runtime>(
+    app: &App<R>,
+    folder: Result<&Path, NoProject>,
+    app_folder: &Path,
+) -> Option<PathBuf> {
+    let gitlab =
+        folder.and_then(|folder| gitlab_repository(folder).ok_or_else(|| not_on_gitlab(folder)));
+    let root = gitlab
+        .as_ref()
+        .ok()
+        .map(|repository| repository.root().to_owned());
     app.manage(MergeRequestState {
-        gitlab: gitlab_repository(folder),
+        gitlab,
         range_dir: range_folder(app_folder),
-        ai,
         pages: Mutex::new(BTreeSet::new()),
         merged: Mutex::new(MergedPairs::default()),
         pictures: pictures::Pictures::default(),
         job_logs: job_logs::JobLogs::default(),
     });
+    root
+}
+
+fn not_on_gitlab(folder: &Path) -> NoProject {
+    let absolute = std::path::absolute(folder).unwrap_or_else(|_| folder.to_owned());
+    NoProject::NotOnGitLab {
+        folder: absolute.to_string_lossy().into_owned(),
+    }
 }
 
 fn offered(pages: &Mutex<BTreeSet<WebPage>>) -> MutexGuard<'_, BTreeSet<WebPage>> {
@@ -113,13 +129,13 @@ fn offer_described(state: &MergeRequestState, pages: Vec<WebPage>, uploads: Vec<
 }
 
 fn opened(state: &MergeRequestState, glab: Option<&Glab>, iid: MergeRequestIid) -> OpenReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return OpenReply::Failed {
             message: NO_PROJECT.to_owned(),
         };
     };
     match prepare_open(repository, glab, iid, &state.range_dir) {
-        Ok(range) => second_window::start_range(&range, state.ai),
+        Ok(range) => second_window::start_range(&range),
         Err(reply) => reply,
     }
 }
@@ -130,7 +146,7 @@ fn rerequested(
     iid: MergeRequestIid,
     username: &str,
 ) -> RerequestReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return RerequestReply::Failed {
             message: NO_PROJECT.to_owned(),
         };
@@ -145,7 +161,7 @@ fn resolved(
     iid: MergeRequestIid,
     start_window: impl FnOnce(&Path) -> Result<(), String>,
 ) -> ResolveReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         let message = NO_PROJECT.to_owned();
         return ResolveReply::GitLabRefused {
             refusal: ResolveRefusal::Failed { message },
@@ -180,7 +196,7 @@ fn continued(
     iid: MergeRequestIid,
     start_window: impl FnOnce(&Path) -> Result<(), String>,
 ) -> ContinueMergeReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return ContinueMergeReply::Ended;
     };
     let root = repository.root();
@@ -225,10 +241,12 @@ fn wait_for_window_claim(root: &Path) {
 #[specta::specta]
 #[expect(clippy::needless_pass_by_value, reason = "tauri passes State by value")]
 pub(crate) fn find_gitlab_project(state: State<'_, MergeRequestState>) -> GitLabProject {
-    state
-        .gitlab
-        .as_ref()
-        .map_or(GitLabProject::None, GitLabRepository::project)
+    match &state.gitlab {
+        Ok(repository) => GitLabProject::Found {
+            repository: repository.repository(),
+        },
+        Err(why) => GitLabProject::None { why: why.clone() },
+    }
 }
 
 /// Every explicit refresh — the page's Refresh and Retry, the discussions box's reload (plan §2 #187): the next GitLab
@@ -237,7 +255,7 @@ pub(crate) fn find_gitlab_project(state: State<'_, MergeRequestState>) -> GitLab
 #[specta::specta]
 pub(crate) async fn ask_gitlab_again<R: Runtime>(window: WebviewWindow<R>) -> Result<(), IpcError> {
     blocking_reply(move || {
-        if let Some(repository) = &window.state::<MergeRequestState>().gitlab {
+        if let Ok(repository) = &window.state::<MergeRequestState>().gitlab {
             repository.forget_project();
         }
         Ok(())

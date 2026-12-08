@@ -2,7 +2,6 @@ use std::path::Path;
 
 use yamt_gitio::{RemoteUrl, Repo};
 
-use crate::GitLabProject;
 use crate::project::Remembered;
 
 const GITLAB_LABEL_START: &str = "gitlab";
@@ -60,12 +59,10 @@ pub(crate) fn gitlab_remotes(remotes: Vec<Remote>, glab_host: Option<&str>) -> V
 }
 
 impl GitLabRepository {
-    /// What the window is told at start.
+    /// The absolute common git dir (lossy UTF-8): the key the window remembers its filters by.
     #[must_use]
-    pub fn project(&self) -> GitLabProject {
-        GitLabProject::Found {
-            repository: self.repository.clone(),
-        }
+    pub fn repository(&self) -> String {
+        self.repository.clone()
     }
 
     /// The repository's root: glab and git run there.

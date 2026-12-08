@@ -110,8 +110,9 @@ if [ "$root_threshold" != "$core_threshold" ]; then
     failed=1
 fi
 
-# The one allowed `unsafe` is the NVIDIA start-up guard (plan §2 #43): one block, in graphics.rs only.
-readonly UNSAFE_HOME=src-tauri/src/graphics.rs
+# The one allowed `unsafe` is setting an environment variable before any thread starts (plan §2 #43, #210): one
+# block, in start_environment.rs only, called by graphics.rs (the NVIDIA guard) and login_path.rs (macOS PATH).
+readonly UNSAFE_HOME=src-tauri/src/start_environment.rs
 if grep -rnw --include='*.rs' 'unsafe' crates src-tauri/src | grep -v "^$UNSAFE_HOME:" >&2; then
     echo "arch-check: \`unsafe\` is allowed only in $UNSAFE_HOME" >&2
     failed=1

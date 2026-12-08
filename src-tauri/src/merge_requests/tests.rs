@@ -25,16 +25,22 @@ struct MergeRequestWindow {
 }
 
 fn open_window_in(repo: TempDir) -> MergeRequestWindow {
+    let window = open_window_for(Ok(repo.path()));
+    MergeRequestWindow { repo, ..window }
+}
+
+/// A window whose merge-request state is managed for `folder`, or for no folder and why.
+fn open_window_for(folder: Result<&Path, NoProject>) -> MergeRequestWindow {
     let data = TempDir::new().unwrap();
     let app = with_commands(mock_builder())
         .build(mock_context(noop_assets()))
         .unwrap();
-    manage(&app, repo.path(), &app_folder(data.path()), Ai::Off);
+    manage(&app, folder, &app_folder(data.path()));
     let webview = WebviewWindowBuilder::new(&app, "main", WebviewUrl::default())
         .build()
         .unwrap();
     MergeRequestWindow {
-        repo,
+        repo: TempDir::new().unwrap(),
         _data: data,
         webview,
         _app: app,
@@ -61,7 +67,7 @@ fn common_dir(root: &Path) -> String {
 }
 
 #[test]
-fn a_repository_with_a_gitlab_remote_is_found_and_one_without_is_none() {
+fn a_folder_without_a_gitlab_remote_answers_why() {
     let found = open_window_in(gitlab_repo());
     let common_dir = common_dir(found.repo.path());
     assert_eq!(
@@ -71,10 +77,12 @@ fn a_repository_with_a_gitlab_remote_is_found_and_one_without_is_none() {
 
     let plain = TempDir::new().unwrap();
     git_ok(plain.path(), &["init", "-q"]).unwrap();
+    let folder = std::path::absolute(plain.path()).unwrap();
     let none = open_window_in(plain);
+    let why = json!({ "kind": "notOnGitLab", "folder": folder.to_str().unwrap() });
     assert_eq!(
         invoke(&none, "find_gitlab_project", json!({})),
-        Ok(json!({ "kind": "none" }))
+        Ok(json!({ "kind": "none", "why": why }))
     );
     let reply = block_on(open_merge_request(
         none.webview.clone(),
@@ -88,6 +96,32 @@ fn a_repository_with_a_gitlab_remote_is_found_and_one_without_is_none() {
     assert_eq!(
         ended,
         [json!({ "kind": "end", "end": { "kind": "failed", "message": NO_PROJECT } })]
+    );
+}
+
+#[test]
+fn a_launcher_start_without_a_project_answers_not_remembered() {
+    let window = open_window_for(Err(NoProject::NotRemembered));
+    assert_eq!(
+        invoke(&window, "find_gitlab_project", json!({})),
+        Ok(json!({ "kind": "none", "why": { "kind": "notRemembered" } }))
+    );
+    let gone = NoProject::FolderGone {
+        folder: "/gone/taskboard".to_owned(),
+    };
+    let window = open_window_for(Err(gone));
+    let why = json!({ "kind": "folderGone", "folder": "/gone/taskboard" });
+    assert_eq!(
+        invoke(&window, "find_gitlab_project", json!({})),
+        Ok(json!({ "kind": "none", "why": why }))
+    );
+    let reply = block_on(open_merge_request(
+        window.webview.clone(),
+        MergeRequestIid(13),
+    ));
+    assert_eq!(
+        serde_json::to_value(reply.unwrap()).unwrap(),
+        json!({ "kind": "failed", "message": NO_PROJECT })
     );
 }
 
@@ -106,11 +140,26 @@ fn list(window: &MergeRequestWindow) -> Vec<Value> {
 }
 
 #[test]
-fn a_range_window_s_merge_request_state_keeps_its_own_ai() {
-    for ai in [Ai::Off, Ai::On] {
-        let window = crate::range::tests::open_range_window_with(ai);
-        assert_eq!(window.webview.state::<MergeRequestState>().ai, ai);
-    }
+fn show_diff_passes_no_ai_flag() {
+    let range = yamt_merge_requests::RangeToOpen {
+        root: "/home/sam/taskboard".into(),
+        spec: "a...b".to_owned(),
+        project: "taskboard/taskboard".to_owned(),
+        iid: MergeRequestIid(13),
+        names: yamt_range::MergeRequestNames {
+            title: "--ai".to_owned(),
+            source: "snooze".to_owned(),
+            target: "main".to_owned(),
+        },
+    };
+
+    let arguments = second_window::range_arguments(&range);
+
+    assert!(
+        !arguments.iter().any(|argument| argument == "--ai"),
+        "{arguments:?}"
+    );
+    assert_eq!(arguments.len(), 7, "{arguments:?}");
 }
 
 #[cfg(unix)]

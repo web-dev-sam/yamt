@@ -9,10 +9,12 @@ use yamt_range::{
 };
 use yamt_review::ThreadStore;
 use yamt_reviewed::{ReviewOf, ReviewedStore};
+use yamt_settings::Ai;
 
 use crate::ai;
-use crate::args::{Ai, RangeOf, StartScreen};
+use crate::args::{RangeOf, StartScreen};
 use crate::ipc_error::{IpcError, blocking_reply};
+use crate::last_project;
 use crate::merge_request_lookup::{gitlab_repository_in, refusal_line};
 use crate::merge_requests;
 use crate::outcome::Ending;
@@ -58,19 +60,14 @@ impl MergeRequestWindow {
 }
 
 /// `yamt --diff=!<iid>`: `prepare_open` as the page's `opened()` (glab on PATH, `<yamt_folder>/range`), before any
-/// window or toolkit; then `run_range(root, spec, ai, start, range_of)`. A refusal is one line, exit 2.
-pub(crate) fn run_merge_request(
-    folder: &Path,
-    iid: MergeRequestIid,
-    ai: Ai,
-    start: StartScreen,
-) -> Ending {
+/// window or toolkit; then `run_range(root, spec, start, range_of)`. A refusal is one line, exit 2.
+pub(crate) fn run_merge_request(folder: &Path, iid: MergeRequestIid, start: StartScreen) -> Ending {
     let window = yamt_folder().and_then(|yamt_folder| {
         let range_dir = range_folder(&yamt_folder);
         merge_request_window(folder, Glab::find().as_ref(), iid, &range_dir)
     });
     match window {
-        Ok(window) => run_range(&window.root, &window.spec, ai, start, window.range_of),
+        Ok(window) => run_range(&window.root, &window.spec, start, window.range_of),
         Err(line) => Ending::failure(line),
     }
 }
@@ -88,11 +85,10 @@ fn merge_request_window(
 }
 
 /// `yamt --diff=<range>`: every refusal before the window is one line and exit 2; a closed window is
-/// exit 0, after the AI's workspace ended (plan §2 #111).
+/// exit 0, after the AI's workspace ended (plan §2 #111). The AI is the settings' switch at start.
 pub(crate) fn run_range(
     repo: &Path,
     spec: &RangeSpec,
-    ai: Ai,
     start: StartScreen,
     range_of: RangeOf,
 ) -> Ending {
@@ -100,18 +96,19 @@ pub(crate) fn run_range(
         Ok(resolved) => resolved,
         Err(error) => return Ending::failure(error.to_string()),
     };
-    let manage =
-        |app: &App, app_folder: &Path| manage_range_in(app, app_folder, resolved, ai, range_of);
+    let manage = |app: &App, app_folder: &Path, ai: Ai| {
+        manage_range_in(app, app_folder, resolved, ai, range_of)
+    };
     let at_exit = |app: &AppHandle| ai::end_at_exit(&app.state());
-    match open_with_data_folder(WindowKind::Range { ai, start }, manage, at_exit) {
+    match open_with_data_folder(WindowKind::Range { start }, manage, at_exit) {
         Ok(ending) => ending,
         Err(error) => Ending::failure(error.to_string()),
     }
 }
 
 /// Takes the pair's lock in `<app_folder>/range/` before listing and reading the pair's threads and the review's
-/// marks in `<app_folder>/reviewed/`, then hands the range and the AI's state to the app. Ok: the window's title
-/// (`range_title` of the listed range's start).
+/// marks in `<app_folder>/reviewed/`, then hands the range and the AI's state to the app and remembers the range's
+/// root as the last project. Ok: the window's title (`range_title` of the listed range's start).
 fn manage_range_in<R: Runtime>(
     app: &App<R>,
     app_folder: &Path,
@@ -132,7 +129,8 @@ fn manage_range_in<R: Runtime>(
         tracing::warn!(paths = ?unlisted, "review threads kept on paths this range does not list");
     }
     ai::manage(app, ai, range_folder(app_folder), lock.folder(), &range);
-    merge_requests::manage(app, range.root(), app_folder, ai);
+    merge_requests::manage(app, Ok(range.root()), app_folder);
+    last_project::remember(app_folder, range.root());
     let title = range_title(&range.start(heading.clone()), range.root());
     app.manage(RangeState {
         range,

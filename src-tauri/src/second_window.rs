@@ -5,12 +5,10 @@ use std::thread;
 
 use yamt_merge_requests::{OpenReply, RangeToOpen};
 
-use crate::args::Ai;
-
 /// Starts a second yamt on the range, `yamt --diff=<spec> --repo <root> --review-of=<project>!<iid>
-/// --mr-title=<title> --mr-source=<source> --mr-target=<target>`, with `--ai` when `ai` is on.
-pub(crate) fn start_range(range: &RangeToOpen, ai: Ai) -> OpenReply {
-    match spawn(range_arguments(range, ai), &range.root) {
+/// --mr-title=<title> --mr-source=<source> --mr-target=<target>`; the AI comes from its settings, never an argument.
+pub(crate) fn start_range(range: &RangeToOpen) -> OpenReply {
+    match spawn(range_arguments(range), &range.root) {
         Ok(()) => OpenReply::Opened,
         Err(message) => OpenReply::StartFailed { message },
     }
@@ -42,8 +40,8 @@ fn spawn(arguments: Vec<OsString>, root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn range_arguments(range: &RangeToOpen, ai: Ai) -> Vec<OsString> {
-    let mut arguments = vec![
+pub(crate) fn range_arguments(range: &RangeToOpen) -> Vec<OsString> {
+    vec![
         format!("--diff={}", range.spec).into(),
         "--repo".into(),
         range.root.clone().into(),
@@ -51,12 +49,7 @@ fn range_arguments(range: &RangeToOpen, ai: Ai) -> Vec<OsString> {
         format!("--mr-title={}", range.names.title).into(),
         format!("--mr-source={}", range.names.source).into(),
         format!("--mr-target={}", range.names.target).into(),
-    ];
-    match ai {
-        Ai::Off => {}
-        Ai::On => arguments.push("--ai".into()),
-    }
-    arguments
+    ]
 }
 
 fn merge_arguments(root: &Path) -> Vec<OsString> {
@@ -112,7 +105,7 @@ mod tests {
     use yamt_range::{MergeRequestNames, RangeSpec};
 
     use super::*;
-    use crate::args::{Invocation, RangeOf, StartScreen};
+    use crate::args::{Invocation, RangeOf, StartScreen, StartedBy};
     use crate::range::MergeRequestWindow;
 
     const EXE: &str = "/tmp/.mount_yamtAbC/usr/bin/yamt";
@@ -132,61 +125,55 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_second_yamt_is_asked_for_the_range_in_its_repository_with_the_windows_ai_marks_and_names()
-     {
-        let range = RangeToOpen {
+    fn range_to_open() -> RangeToOpen {
+        RangeToOpen {
             root: ROOT.into(),
             spec: SPEC.to_owned(),
             project: PROJECT.to_owned(),
             iid: MergeRequestIid(IID),
             names: names(),
-        };
-        for ai in [Ai::Off, Ai::On] {
-            let invocation = crate::args::parse(range_arguments(&range, ai), None);
-
-            let wanted = Invocation::Range {
-                spec: RangeSpec::parse(SPEC).unwrap(),
-                repo: ROOT.into(),
-                ai,
-                start: StartScreen::Files,
-                range_of: RangeOf::MergeRequest {
-                    project: PROJECT.to_owned(),
-                    iid: IID,
-                    names: Some(names()),
-                },
-            };
-            assert_eq!(invocation, Ok(wanted), "{ai:?}");
         }
     }
 
     #[test]
-    fn the_terminal_s_merge_request_window_is_the_one_the_page_starts() {
-        let range = RangeToOpen {
-            root: ROOT.into(),
-            spec: SPEC.to_owned(),
-            project: PROJECT.to_owned(),
-            iid: MergeRequestIid(IID),
-            names: names(),
-        };
-        for ai in [Ai::Off, Ai::On] {
-            let Ok(Invocation::Range {
-                spec,
-                repo,
-                range_of,
-                ..
-            }) = crate::args::parse(range_arguments(&range, ai), None)
-            else {
-                panic!("not a range window");
-            };
+    fn the_second_yamt_is_asked_for_the_range_in_its_repository_with_the_windows_marks_and_names() {
+        let arguments = range_arguments(&range_to_open());
 
-            let page_s = MergeRequestWindow {
-                root: repo,
-                spec,
-                range_of,
-            };
-            assert_eq!(MergeRequestWindow::of(range.clone()), Ok(page_s), "{ai:?}");
-        }
+        let wanted = Invocation::Range {
+            spec: RangeSpec::parse(SPEC).unwrap(),
+            repo: ROOT.into(),
+            start: StartScreen::Files,
+            range_of: RangeOf::MergeRequest {
+                project: PROJECT.to_owned(),
+                iid: IID,
+                names: Some(names()),
+            },
+        };
+        assert_eq!(
+            crate::args::parse(arguments, StartedBy::Command),
+            Ok(wanted)
+        );
+    }
+
+    #[test]
+    fn the_terminal_s_merge_request_window_is_the_one_the_page_starts() {
+        let range = range_to_open();
+        let Ok(Invocation::Range {
+            spec,
+            repo,
+            range_of,
+            ..
+        }) = crate::args::parse(range_arguments(&range), StartedBy::Command)
+        else {
+            panic!("not a range window");
+        };
+
+        let page_s = MergeRequestWindow {
+            root: repo,
+            spec,
+            range_of,
+        };
+        assert_eq!(MergeRequestWindow::of(range), Ok(page_s));
     }
 
     #[test]
@@ -195,7 +182,10 @@ mod tests {
 
         assert_eq!(arguments, [OsString::from("--repo"), OsString::from(ROOT)]);
         let wanted = Invocation::Merge { repo: ROOT.into() };
-        assert_eq!(crate::args::parse(arguments, None), Ok(wanted));
+        assert_eq!(
+            crate::args::parse(arguments, StartedBy::Command),
+            Ok(wanted)
+        );
     }
 
     #[test]

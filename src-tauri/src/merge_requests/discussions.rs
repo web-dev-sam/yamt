@@ -12,7 +12,7 @@ pub(super) fn discussions_reply(
     glab: Option<&Glab>,
     iids: &[MergeRequestIid],
 ) -> Vec<RowDiscussions> {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return unread_discussions(iids, NO_PROJECT);
     };
     let read = read_discussions(repository, glab, iids);

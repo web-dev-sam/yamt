@@ -1,7 +1,7 @@
 use tauri::path::PathResolver;
 use tauri::{Manager, Runtime, State, WebviewWindow};
 use yamt_settings::{
-    AddedServer, AgentSettings, Antialiasing, DiscussionDetails, KeysChange, Places,
+    AddedServer, AgentSettings, Ai, Antialiasing, DiscussionDetails, KeysChange, Places,
     RepositoryAnswer, SettingsRead, StoredSettings, Theme,
 };
 
@@ -194,6 +194,23 @@ pub(crate) fn set_discussion_details<R: Runtime>(
     details: DiscussionDetails,
 ) -> Result<SettingsRead, IpcError> {
     let read = yamt_settings::set_discussion_details(&places(window.path())?, &current, details)?;
+    show_theme(&window, read.stored.theme);
+    Ok(read)
+}
+
+/// The AI agent switch: windows opened from now on read it at their start (plan §2 #210).
+#[tauri::command]
+#[specta::specta]
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "tauri passes arguments by value"
+)]
+pub(crate) fn set_ai<R: Runtime>(
+    window: WebviewWindow<R>,
+    current: StoredSettings,
+    ai: Ai,
+) -> Result<SettingsRead, IpcError> {
+    let read = yamt_settings::set_ai(&places(window.path())?, &current, ai)?;
     show_theme(&window, read.stored.theme);
     Ok(read)
 }

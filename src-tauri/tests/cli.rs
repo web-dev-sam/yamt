@@ -9,6 +9,7 @@ fn yamt(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_yamt"))
         .args(args)
         .env_remove("YAMT_LOG")
+        .env_remove("YAMT_LAUNCHER")
         .output()
         .unwrap()
 }
@@ -45,6 +46,19 @@ fn usage_errors_exit_two_with_usage_on_stderr() {
             stderr(&output)
         );
     }
+}
+
+#[test]
+fn the_ai_flag_exits_two_as_unknown() {
+    let output = yamt(&["--ai"]);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = stderr(&output);
+    assert!(
+        stderr.starts_with("yamt: unknown argument --ai\n"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("usage: yamt"), "{stderr}");
+    assert!(stderr.contains("       yamt --last-project\n"), "{stderr}");
 }
 
 #[test]

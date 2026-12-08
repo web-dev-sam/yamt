@@ -11,7 +11,7 @@ pub(super) fn description_reply(
     glab: Option<&Glab>,
     iid: MergeRequestIid,
 ) -> DescriptionReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return DescriptionReply::Failed {
             message: NO_PROJECT.to_owned(),
         };

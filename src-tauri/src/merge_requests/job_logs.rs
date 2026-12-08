@@ -30,7 +30,7 @@ pub(super) fn job_log_reply(
     if let Some(log) = kept {
         return JobLogReply::Log { log };
     }
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return JobLogReply::Failed {
             message: NO_PROJECT.to_owned(),
         };

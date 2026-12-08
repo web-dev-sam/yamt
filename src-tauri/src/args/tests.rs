@@ -2,27 +2,29 @@ use super::window::{DIFF_TWICE, DIFF_WITH_REPO};
 use super::*;
 
 fn parsed(args: &[&str]) -> Result<Invocation, String> {
-    parsed_with_variable(args, None)
+    parsed_by(args, StartedBy::Command)
 }
 
-fn parsed_with_variable(args: &[&str], ai_variable: Option<&str>) -> Result<Invocation, String> {
-    parse(
-        args.iter().map(OsString::from).collect(),
-        ai_variable.map(OsStr::new),
-    )
+fn parsed_by(args: &[&str], started_by: StartedBy) -> Result<Invocation, String> {
+    parse(args.iter().map(OsString::from).collect(), started_by)
 }
 
-fn compare(ai: Ai, start: StartScreen) -> Invocation {
-    Invocation::Compare { ai, start }
+fn compare(start: StartScreen) -> Invocation {
+    Invocation::Compare { start }
+}
+
+fn merge_in(repo: &str) -> Invocation {
+    Invocation::Merge {
+        repo: PathBuf::from(repo),
+    }
 }
 
 #[test]
-fn no_arguments_merge_in_the_current_directory() {
+fn no_arguments_merge_unless_launch_services_started_yamt() {
+    assert_eq!(parsed_by(&[], StartedBy::Command), Ok(merge_in(".")));
     assert_eq!(
-        parsed(&[]),
-        Ok(Invocation::Merge {
-            repo: PathBuf::from(".")
-        })
+        parsed_by(&[], StartedBy::Launcher),
+        Ok(Invocation::LastProject)
     );
 }
 
@@ -57,10 +59,7 @@ fn help_and_version_win_over_other_arguments() {
 
 #[test]
 fn diff_opens_the_compare_window() {
-    assert_eq!(
-        parsed(&["--diff"]),
-        Ok(compare(Ai::Off, StartScreen::Files))
-    );
+    assert_eq!(parsed(&["--diff"]), Ok(compare(StartScreen::Files)));
 }
 
 #[test]
@@ -105,39 +104,9 @@ fn range_on(text: &str, repo: &str, start: StartScreen) -> Invocation {
     Invocation::Range {
         spec: RangeSpec::parse(text).unwrap(),
         repo: PathBuf::from(repo),
-        ai: Ai::Off,
         start,
         range_of: RangeOf::SideNames,
     }
-}
-
-// A merge window that kept the flag would start an agent nobody can see.
-#[test]
-fn ai_is_accepted_with_every_mode_and_reaches_the_range_and_compare_windows() {
-    let merge = Invocation::Merge {
-        repo: PathBuf::from("p"),
-    };
-    assert_eq!(parsed(&["--ai", "--repo", "p"]), Ok(merge));
-    assert_eq!(
-        parsed(&["--diff", "--ai"]),
-        Ok(compare(Ai::On, StartScreen::Files))
-    );
-    assert_eq!(
-        parsed(&["--ai", "--diff"]),
-        Ok(compare(Ai::On, StartScreen::Files))
-    );
-    assert_eq!(parsed(&["--ai", "--help"]), Ok(Invocation::Help));
-    assert_eq!(parsed(&["--ai", "--version"]), Ok(Invocation::Version));
-    let with_ai = Invocation::Range {
-        spec: RangeSpec::parse("a...b").unwrap(),
-        repo: PathBuf::from("."),
-        ai: Ai::On,
-        start: StartScreen::Files,
-        range_of: RangeOf::SideNames,
-    };
-    assert_eq!(parsed(&["--diff=a...b", "--ai"]), Ok(with_ai));
-    assert_eq!(parsed(&["--diff=a...b"]), Ok(range("a...b", ".")));
-    assert!(USAGE.contains("  --ai              "), "{USAGE}");
 }
 
 #[test]
@@ -208,7 +177,7 @@ fn the_usage_names_the_range_forms() {
 
 #[test]
 fn mr_alone_or_with_diff_in_either_order_opens_the_compare_window_on_its_page() {
-    let on_the_page = Ok(compare(Ai::Off, StartScreen::MergeRequests));
+    let on_the_page = Ok(compare(StartScreen::MergeRequests));
     assert_eq!(parsed(&["--mr"]), on_the_page);
     assert_eq!(parsed(&["--diff", "--mr"]), on_the_page);
     assert_eq!(parsed(&["--mr", "--diff"]), on_the_page);
@@ -251,7 +220,6 @@ fn review_of_with_a_range_names_the_merge_request_s_marks() {
     let marked = |project: &str, iid| Invocation::Range {
         spec: RangeSpec::parse("a..b").unwrap(),
         repo: PathBuf::from("."),
-        ai: Ai::Off,
         start: StartScreen::Files,
         range_of: RangeOf::MergeRequest {
             project: project.to_owned(),
@@ -314,7 +282,6 @@ fn named_range(title: &str) -> Invocation {
     Invocation::Range {
         spec: RangeSpec::parse("a..b").unwrap(),
         repo: PathBuf::from("."),
-        ai: Ai::Off,
         start: StartScreen::Files,
         range_of: RangeOf::MergeRequest {
             project: "g/p".to_owned(),
@@ -469,40 +436,120 @@ fn the_usage_names_the_mr_names() {
 }
 
 #[test]
-fn yamt_ai_unset_empty_or_zero_is_off_and_any_other_value_on() {
-    let cases = [
-        (None, Ai::Off),
-        (Some(""), Ai::Off),
-        (Some("0"), Ai::Off),
-        (Some("1"), Ai::On),
-        (Some("yes"), Ai::On),
-    ];
-    for (variable, ai) in cases {
+fn the_last_project_flag_opens_the_last_project_alone() {
+    for started_by in [StartedBy::Command, StartedBy::Launcher] {
         assert_eq!(
-            parsed_with_variable(&["--diff"], variable),
-            Ok(compare(ai, StartScreen::Files)),
-            "{variable:?}"
+            parsed_by(&[LAST_PROJECT_FLAG], started_by),
+            Ok(Invocation::LastProject)
         );
     }
-    assert!(USAGE.contains("  YAMT_AI=1         "), "{USAGE}");
-}
-
-#[test]
-fn ai_flag_wins_over_yamt_ai_zero() {
+    let refused = Err("give --last-project alone".to_owned());
+    let others: [&[&str]; 4] = [&["--mr"], &["--diff"], &["--repo", "p"], &["--diff=!12"]];
+    for other in others {
+        let mut after = vec![LAST_PROJECT_FLAG];
+        after.extend_from_slice(other);
+        assert_eq!(parsed(&after), refused, "{after:?}");
+        let mut before = other.to_vec();
+        before.push(LAST_PROJECT_FLAG);
+        assert_eq!(
+            parsed_by(&before, StartedBy::Launcher),
+            refused,
+            "{before:?}"
+        );
+    }
     assert_eq!(
-        parsed_with_variable(&["--diff", "--ai"], Some("0")),
-        Ok(compare(Ai::On, StartScreen::Files))
+        parsed(&[LAST_PROJECT_FLAG, "--diff", "--help"]),
+        Ok(Invocation::Help)
+    );
+    assert_eq!(
+        parsed(&["--version", LAST_PROJECT_FLAG]),
+        Ok(Invocation::Version)
     );
 }
 
-#[cfg(unix)]
 #[test]
-fn yamt_ai_that_is_not_utf8_is_on() {
-    use std::os::unix::ffi::OsStrExt;
-    let variable = OsStr::from_bytes(&[0xff]);
+fn a_process_serial_number_is_ignored() {
     assert_eq!(
-        parse(vec![OsString::from("--diff")], Some(variable)),
-        Ok(compare(Ai::On, StartScreen::Files))
+        parsed_by(&["-psn_0_1234"], StartedBy::Launcher),
+        Ok(Invocation::LastProject)
+    );
+    assert_eq!(
+        parsed_by(&["-psn_0_1234"], StartedBy::Command),
+        Ok(merge_in("."))
+    );
+    assert_eq!(
+        parsed(&["--diff", "-psn_0_1"]),
+        Ok(compare(StartScreen::Files))
+    );
+    assert_eq!(
+        parsed(&["-psn_0_1", LAST_PROJECT_FLAG]),
+        Ok(Invocation::LastProject)
+    );
+    assert_eq!(parsed(&["--repo", "-psn_0_1"]), Ok(merge_in("-psn_0_1")));
+}
+
+#[test]
+fn arguments_win_over_the_launcher_variable() {
+    let launched = |args: &[&str]| parsed_by(args, StartedBy::Launcher);
+    assert_eq!(launched(&["--repo", "p"]), Ok(merge_in("p")));
+    assert_eq!(launched(&["--diff"]), Ok(compare(StartScreen::Files)));
+    assert_eq!(launched(&["--mr"]), Ok(compare(StartScreen::MergeRequests)));
+    assert_eq!(launched(&["--diff=a...b"]), Ok(range("a...b", ".")));
+    assert_eq!(launched(&["--help"]), Ok(Invocation::Help));
+}
+
+#[test]
+fn the_ai_flag_is_an_unknown_argument() {
+    let unknown = Err("unknown argument --ai".to_owned());
+    let with_ai: [&[&str]; 3] = [
+        &["--ai"],
+        &["--diff", "--ai"],
+        &["--diff=!12", "--unreviewed", "--ai"],
+    ];
+    for args in with_ai {
+        assert_eq!(parsed(args), unknown, "{args:?}");
+    }
+}
+
+#[test]
+fn the_usage_names_last_project_and_no_ai() {
+    assert!(USAGE.contains("       yamt --last-project\n"), "{USAGE}");
+    let option = [
+        "  --last-project    open the merge-request page of the last repository a yamt window opened; the desktop's app\n",
+        "                    menu and the macOS Dock start yamt this way\n",
+    ]
+    .concat();
+    assert!(USAGE.contains(&option), "{USAGE}");
+    assert!(!USAGE.contains("--ai"), "{USAGE}");
+    assert!(!USAGE.contains("YAMT_AI"), "{USAGE}");
+}
+
+#[test]
+fn the_desktop_entry_starts_the_last_project() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+    assert_eq!(
+        config["bundle"]["linux"]["deb"]["desktopTemplate"],
+        "yamt.desktop"
+    );
+    let template: Vec<&str> = include_str!("../../yamt.desktop").lines().collect();
+    let exec = ["Exec={{exec}} ", LAST_PROJECT_FLAG].concat();
+    let wanted = [
+        "[Desktop Entry]",
+        "Categories={{categories}}",
+        exec.as_str(),
+        "StartupWMClass={{exec}}",
+        "Icon={{icon}}",
+        "Name={{name}}",
+        "Terminal=false",
+        "Type=Application",
+    ];
+    for line in wanted {
+        assert!(template.contains(&line), "{line} in {template:?}");
+    }
+    assert!(
+        !template.iter().any(|line| line.contains("MimeType")),
+        "{template:?}"
     );
 }
 

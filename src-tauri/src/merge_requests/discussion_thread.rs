@@ -15,7 +15,7 @@ pub(super) fn thread_reply(
     iid: MergeRequestIid,
     discussion: &DiscussionId,
 ) -> DiscussionThreadReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return DiscussionThreadReply::Failed {
             message: NO_PROJECT.to_owned(),
         };
@@ -33,7 +33,7 @@ pub(super) fn preview_reply(
     iid: MergeRequestIid,
     text: &str,
 ) -> MarkdownPreviewReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return MarkdownPreviewReply::Failed {
             message: NO_PROJECT.to_owned(),
         };
@@ -49,8 +49,8 @@ fn written(
     send: impl FnOnce(&GitLabRepository) -> DiscussionWriteReply,
 ) -> DiscussionWriteReply {
     match &state.gitlab {
-        Some(repository) => send(repository),
-        None => DiscussionWriteReply::Failed {
+        Ok(repository) => send(repository),
+        Err(_) => DiscussionWriteReply::Failed {
             message: NO_PROJECT.to_owned(),
         },
     }

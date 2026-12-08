@@ -2,19 +2,16 @@ use std::env;
 use std::ffi::OsStr;
 use std::path::Path;
 
+use crate::start_environment::set_before_any_thread;
+
 const DMABUF_VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 // Present while the proprietary NVIDIA kernel module is loaded; WebKitGTK's DMA-BUF renderer then
 // fails on Wayland (https://v2.tauri.app/develop/debug/linux-graphics/).
 const NVIDIA_MODULE: &str = "/sys/module/nvidia";
 
-#[expect(
-    unsafe_code,
-    reason = "std::env::set_var needs it since edition 2024; the one allowed site (plan §2 #43)"
-)]
 pub(crate) fn disable_dmabuf_on_nvidia() {
     if needs_dmabuf_disabled(env::var_os(DMABUF_VAR).as_deref(), Path::new(NVIDIA_MODULE)) {
-        // SAFETY: `main()` calls `run()` first and `run()` calls this first: no other thread exists yet (no Tauri, GTK or logging).
-        unsafe { env::set_var(DMABUF_VAR, "1") };
+        set_before_any_thread(DMABUF_VAR, "1");
     }
 }
 

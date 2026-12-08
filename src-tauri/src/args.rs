@@ -17,6 +17,7 @@ usage: yamt [--repo <path>]
        yamt '--diff=!<iid>' [--repo <path>] [--mr]
        yamt '--diff=!<iid>' --unreviewed [--repo <path>]
        yamt --mr=<iid> [--unreviewed] [--repo <path>]
+       yamt --last-project
 
 Resolves the conflicted files of the merge in progress in <path> (default: the current directory).
 With --diff, compares any two pasted texts in two columns: no repository needed, its tabs kept between runs.
@@ -35,14 +36,13 @@ GitLab project of the repository's remote. Quote it: an interactive shell reads 
   --unreviewed      with --diff=!<iid>: print the paths of its files not marked Reviewed, one per line, in the
                     list's order, and open no window
   --mr              open the merge-request page at start; without --diff=<range> it means --diff
-  --ai              with --diff=<range>: an AI agent answers review comments in its own checkout; with --diff or
-                    --diff=<range>: the changes windows its merge-request page opens get it too
+  --last-project    open the merge-request page of the last repository a yamt window opened; the desktop's app
+                    menu and the macOS Dock start yamt this way
   --review-of=<project>!<iid>  with --diff=<range>: remember Reviewed marks for this merge request
                     (the merge-request page passes it)
   --mr-title=<text> --mr-source=<branch> --mr-target=<branch>
                     with --review-of: the merge request's title and branches the window shows
                     (the merge-request page passes them)
-  YAMT_AI=1         in the environment: every start behaves as with --ai (unset, empty or 0: off)
   --help            print this help
   --version         print the version
 ";
@@ -59,9 +59,21 @@ const MR_TARGET_FLAG: &str = "--mr-target=";
 const MR_NAMES_APART: &str = "give --mr-title, --mr-source and --mr-target together, each once";
 const MR_NAMES_WITHOUT_REVIEW_OF: &str =
     "--mr-title, --mr-source and --mr-target go with --review-of=<project>!<iid>";
+const LAST_PROJECT_ALONE: &str = "give --last-project alone";
+/// What macOS Launch Services adds when Gatekeeper opens an app: a process serial number, never a yamt argument.
+const PROCESS_SERIAL_NUMBER: &str = "-psn_";
+pub(crate) const LAST_PROJECT_FLAG: &str = "--last-project";
 /// The folder yamt was started in: a merge's or range's repository unless `--repo` names one, and where the
 /// compare window's merge-request page looks for a repository (plan §2 #94 as amended for #128–#135).
 pub(crate) const START_FOLDER: &str = ".";
+
+/// Who started yamt, as far as it can tell: Launch Services on macOS sets `YAMT_LAUNCHER` (the bundle's Info.plist
+/// `LSEnvironment`); everything else — a terminal, git, an IDE task, a second window — is a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum StartedBy {
+    Command,
+    Launcher,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Invocation {
@@ -69,13 +81,11 @@ pub(crate) enum Invocation {
         repo: PathBuf,
     },
     Compare {
-        ai: Ai,
         start: StartScreen,
     },
     Range {
         spec: RangeSpec,
         repo: PathBuf,
-        ai: Ai,
         start: StartScreen,
         range_of: RangeOf,
     },
@@ -83,7 +93,6 @@ pub(crate) enum Invocation {
     MergeRequest {
         iid: MergeRequestIid,
         repo: PathBuf,
-        ai: Ai,
         start: StartScreen,
     },
     /// `--diff=!<iid> --unreviewed`: its files not marked Reviewed, printed; no window.
@@ -91,16 +100,10 @@ pub(crate) enum Invocation {
         iid: MergeRequestIid,
         repo: PathBuf,
     },
+    /// `--last-project`, or a launcher start without arguments: the last project's merge-request page (plan §2 #210).
+    LastProject,
     Help,
     Version,
-}
-
-/// `--ai` or `YAMT_AI`: accepted with every mode (`--unreviewed` refuses the flag, not the variable), kept by a range
-/// window and by the compare window for the range windows its merge-request page opens (plan §2 #108, #144).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Ai {
-    Off,
-    On,
 }
 
 /// `--mr`: the compare or range window opens on its merge-request page instead of its files.
@@ -150,7 +153,6 @@ impl Invocation {
                 Invocation::Range {
                     spec,
                     repo,
-                    ai,
                     start,
                     range_of,
                 },
@@ -158,7 +160,6 @@ impl Invocation {
             ) => Ok(Invocation::Range {
                 spec,
                 repo,
-                ai,
                 start,
                 range_of: range_of.named(names)?,
             }),
@@ -167,6 +168,7 @@ impl Invocation {
                 | Invocation::Compare { .. }
                 | Invocation::MergeRequest { .. }
                 | Invocation::Unreviewed { .. }
+                | Invocation::LastProject
                 | Invocation::Help
                 | Invocation::Version,
                 Some(_),
@@ -230,14 +232,6 @@ fn name_flag(arg: &str) -> Option<(NameFlag, &str)> {
         .find_map(|(prefix, flag)| Some((flag, arg.strip_prefix(prefix)?)))
 }
 
-fn ai_from_variable(value: Option<&OsStr>) -> Ai {
-    match value {
-        None => Ai::Off,
-        Some(value) if value.is_empty() || value == "0" => Ai::Off,
-        Some(_) => Ai::On,
-    }
-}
-
 fn merge_request_of(text: &str) -> Result<RangeOf, String> {
     if let Some((project, iid)) = text.rsplit_once('!')
         && !project.is_empty()
@@ -257,7 +251,8 @@ fn merge_request_of(text: &str) -> Result<RangeOf, String> {
 /// The arguments read so far; a flag's refusal waits until every argument is read, so `--help` and `--version` win.
 struct Seen {
     repo: Option<PathBuf>,
-    ai_flag: bool,
+    last_project: bool,
+    other_arguments: usize,
     start: StartScreen,
     unreviewed: bool,
     window: Result<Window, String>,
@@ -266,26 +261,22 @@ struct Seen {
     review_of_or_names: bool,
 }
 
-pub(crate) fn parse(
-    args: Vec<OsString>,
-    ai_variable: Option<&OsStr>,
-) -> Result<Invocation, String> {
+pub(crate) fn parse(args: Vec<OsString>, started_by: StartedBy) -> Result<Invocation, String> {
     let mut args = args.into_iter();
     let mut seen = Seen::new();
     while let Some(arg) = args.next() {
+        if seen.took_launcher_mark(&arg) {
+            continue;
+        }
         match arg.to_str() {
             Some("--help") => return Ok(Invocation::Help),
             Some("--version") => return Ok(Invocation::Version),
             Some("--diff") => seen.window = seen.window.and_then(Window::with_compare),
             Some("--mr") => seen.start = StartScreen::MergeRequests,
-            Some("--ai") => seen.ai_flag = true,
             Some("--unreviewed") => seen.unreviewed = true,
             Some("--repo") => {
-                seen.repo = Some(
-                    args.next()
-                        .map(PathBuf::from)
-                        .ok_or("--repo needs a path")?,
-                );
+                let repo = args.next().ok_or("--repo needs a path")?;
+                seen.repo = Some(PathBuf::from(repo));
             }
             Some(text) if let Some(range) = text.strip_prefix(RANGE_FLAG) => {
                 seen.window = seen.window.and_then(|window| window.with_range(range));
@@ -308,14 +299,15 @@ pub(crate) fn parse(
             _ => return Err(format!("unknown argument {}", arg.to_string_lossy())),
         }
     }
-    seen.invocation(ai_variable)
+    seen.invocation(started_by)
 }
 
 impl Seen {
     fn new() -> Seen {
         Seen {
             repo: None,
-            ai_flag: false,
+            last_project: false,
+            other_arguments: 0,
             start: StartScreen::Files,
             unreviewed: false,
             window: Ok(Window::Merge),
@@ -325,42 +317,58 @@ impl Seen {
         }
     }
 
-    /// The window's refusals first, then `--review-of`'s, the `--mr-*` names' and `--unreviewed`'s.
-    fn invocation(self, ai_variable: Option<&OsStr>) -> Result<Invocation, String> {
-        let ai = if self.ai_flag {
-            Ai::On
-        } else {
-            ai_from_variable(ai_variable)
-        };
+    /// `--last-project` noted or a process serial number skipped: true. Any other argument is counted: false.
+    fn took_launcher_mark(&mut self, arg: &OsStr) -> bool {
+        match arg.to_str() {
+            Some(LAST_PROJECT_FLAG) => self.last_project = true,
+            Some(text) if text.starts_with(PROCESS_SERIAL_NUMBER) => {}
+            Some(_) | None => {
+                self.other_arguments += 1;
+                return false;
+            }
+        }
+        true
+    }
+
+    /// The launcher's rule first, then the window's refusals, then `--review-of`'s, the `--mr-*` names' and
+    /// `--unreviewed`'s.
+    fn invocation(self, started_by: StartedBy) -> Result<Invocation, String> {
+        let alone = self.other_arguments == 0;
+        match (self.last_project, alone, started_by) {
+            (true, false, _) => return Err(LAST_PROJECT_ALONE.to_owned()),
+            (true, true, _) | (false, true, StartedBy::Launcher) => {
+                return Ok(Invocation::LastProject);
+            }
+            (false, false, _) | (false, true, StartedBy::Command) => {}
+        }
         let window = self.window?.started_on(self.start);
         if let Window::MergeRequest(_) = window
             && self.review_of_or_names
         {
             return Err(MERGE_REQUEST_NAMES_ITSELF.to_owned());
         }
-        let invocation = invocation(window, self.repo, self.range_of?, ai, self.start)?;
+        let invocation = invocation(window, self.repo, self.range_of?, self.start)?;
         let invocation = invocation.named(self.names?.names()?)?;
         if self.unreviewed {
-            return unreviewed(invocation, self.ai_flag);
+            return unreviewed(invocation);
         }
         Ok(invocation)
     }
 }
 
-/// `--unreviewed` with `invocation`: a merge request's paths, printed without a window, so without `--mr` and the
-/// `--ai` flag (`YAMT_AI` is not refused: it is meant for every start).
-fn unreviewed(invocation: Invocation, ai_flag: bool) -> Result<Invocation, String> {
+/// `--unreviewed` with `invocation`: a merge request's paths, printed without a window, so without `--mr`.
+fn unreviewed(invocation: Invocation) -> Result<Invocation, String> {
     match invocation {
         Invocation::MergeRequest {
             start: StartScreen::MergeRequests,
             ..
         } => Err(unreviewed_takes_no("--mr")),
-        Invocation::MergeRequest { .. } if ai_flag => Err(unreviewed_takes_no("--ai")),
         Invocation::MergeRequest { iid, repo, .. } => Ok(Invocation::Unreviewed { iid, repo }),
         Invocation::Merge { .. }
         | Invocation::Compare { .. }
         | Invocation::Range { .. }
         | Invocation::Unreviewed { .. }
+        | Invocation::LastProject
         | Invocation::Help
         | Invocation::Version => Err(UNREVIEWED_WITHOUT_MERGE_REQUEST.to_owned()),
     }

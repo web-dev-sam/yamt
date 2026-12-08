@@ -1,0 +1,8 @@
+just mutants HEAD (rerun after adding the data-folder test): 105 mutants tested in 17m: 8 missed, 53 caught, 44 unviable
+src-tauri/src/lib.rs:65 replace == with != in run — wiring: macOS-only line (cfg target_os=macos), not compiled on Linux
+src-tauri/src/lib.rs:83 replace log_login_path with () — wiring: macOS-only log of the login PATH, not compiled on Linux
+src-tauri/src/login_path.rs:27 take_login_shell_path → Ok(String::new()) / Ok("xyzzy") — wiring: macOS-only; its parts (login_shell_path, parse) are tested on Linux
+src-tauri/src/login_path.rs:28 delete ! in take_login_shell_path — wiring: macOS-only SHELL fallback, not compiled on Linux
+src-tauri/src/login_path.rs:65 replace < with <= in run_shell — equivalent: deadline boundary at one Instant; poll interval makes both identical
+src-tauri/src/graphics.rs:13 replace disable_dmabuf_on_nvidia with () — wiring: start-up call (pre-existing; body only re-routed)
+src-tauri/src/start_environment.rs:9 replace set_before_any_thread with () — wiring: setting a process variable in the multi-threaded test binary is the unsound case the function exists to avoid

@@ -8,8 +8,11 @@ use yamt_compare::{
 };
 
 use crate::ipc_error::{IpcError, blocking_reply};
+use crate::last_project;
+use crate::merge_requests::{self, NoProject};
 
 const COMPARE_FOLDER: &str = "compare";
+const COMPARE_TITLE: &str = "Compare — yamt";
 
 /// The stored compare tabs (plan §2 #97); never locked together with another `Mutex`.
 pub(crate) type CompareState = Mutex<TabStore>;
@@ -25,6 +28,20 @@ pub(crate) fn manage_store_in<R: Runtime>(app: &App<R>, app_folder: &Path) -> Re
         TabStore::open(&compare_folder(app_folder)).map_err(|error| start_failure(&error))?;
     app.manage(Mutex::new(store));
     Ok(())
+}
+
+/// The compare window's `manage`: its tabs, its merge-request page's state for `folder`, and the found project's root
+/// remembered as the last project; answers the window's title.
+pub(crate) fn manage_compare_in<R: Runtime>(
+    app: &App<R>,
+    folder: Result<&Path, NoProject>,
+    app_folder: &Path,
+) -> Result<String, String> {
+    manage_store_in(app, app_folder)?;
+    if let Some(root) = merge_requests::manage(app, folder, app_folder) {
+        last_project::remember(app_folder, &root);
+    }
+    Ok(COMPARE_TITLE.to_owned())
 }
 
 fn compare_folder(app_folder: &Path) -> PathBuf {
@@ -158,7 +175,7 @@ mod tests {
 
     use serde_json::{Value, json};
     use yamt_compare::MAX_COLUMN_BYTES;
-    use yamt_conflict_repo::TempDir;
+    use yamt_conflict_repo::{TempDir, git_ok};
 
     use super::*;
     use crate::mock_window::{compare_app, open_compare_window};
@@ -340,6 +357,32 @@ mod tests {
         assert_eq!(
             start_failure(&error),
             "the stored compare tabs /d/1-left.txt cannot be read: not UTF-8; nothing was changed"
+        );
+    }
+
+    #[test]
+    fn a_compare_window_remembers_only_a_found_project() {
+        let plain = TempDir::new().unwrap();
+        git_ok(plain.path(), &["init", "-q"]).unwrap();
+        let plain_data = TempDir::new().unwrap();
+        let plain_folder = app_folder(plain_data.path());
+        let title = manage_compare_in(&compare_app(), Ok(plain.path()), &plain_folder);
+        assert_eq!(title, Ok(COMPARE_TITLE.to_owned()));
+        assert_eq!(yamt_settings::last_project(&plain_folder).unwrap(), None);
+
+        let gitlab = TempDir::new().unwrap();
+        git_ok(gitlab.path(), &["init", "-q"]).unwrap();
+        let remote = ["remote", "add", "origin", "https://gitlab.example/g/p.git"];
+        git_ok(gitlab.path(), &remote).unwrap();
+        let subfolder = gitlab.path().join("sub");
+        fs::create_dir(&subfolder).unwrap();
+        let data = TempDir::new().unwrap();
+        let folder = app_folder(data.path());
+        manage_compare_in(&compare_app(), Ok(&subfolder), &folder).unwrap();
+        let remembered = yamt_settings::last_project(&folder).unwrap().unwrap();
+        assert_eq!(
+            fs::canonicalize(remembered).unwrap(),
+            fs::canonicalize(gitlab.path()).unwrap()
         );
     }
 }

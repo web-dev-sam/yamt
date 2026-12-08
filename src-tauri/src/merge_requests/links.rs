@@ -11,7 +11,7 @@ pub(super) fn links_reply(
     glab: Option<&Glab>,
     iid: MergeRequestIid,
 ) -> LinksReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return LinksReply::Failed {
             message: NO_PROJECT.to_owned(),
         };

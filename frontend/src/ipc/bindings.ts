@@ -28,6 +28,8 @@ export const commands = {
 	setAddedServers: (current: StoredSettings, added: AddedServer[]) => typedError<SettingsRead, IpcError>(__TAURI_INVOKE("set_added_servers", { current, added })),
 	setAgent: (current: StoredSettings, agent: AgentSettings) => typedError<SettingsRead, IpcError>(__TAURI_INVOKE("set_agent", { current, agent })),
 	setDiscussionDetails: (current: StoredSettings, details: DiscussionDetails) => typedError<SettingsRead, IpcError>(__TAURI_INVOKE("set_discussion_details", { current, details })),
+	/**  The AI agent switch: windows opened from now on read it at their start (plan §2 #210). */
+	setAi: (current: StoredSettings, ai: Ai) => typedError<SettingsRead, IpcError>(__TAURI_INVOKE("set_ai", { current, ai })),
 	serversContext: () => __TAURI_INVOKE<ServerContext>("servers_context"),
 	startServer: (command: ServerCommand, events: Channel<HostEvent>) => __TAURI_INVOKE<StartReply>("start_server", { command, events }),
 	sendToServer: (run: RunId, message: string) => __TAURI_INVOKE<void>("send_to_server", { run, message }),
@@ -138,6 +140,12 @@ export type AgentSettings = {
 };
 
 export type AgentStartReply = { kind: "Started"; run: AgentRun } | { kind: "NotFound"; program: string; searched: string[] } | { kind: "SpawnFailed"; program: string; message: string } | { kind: "NoCheckout" };
+
+/**
+ *  The AI agent switch (plan §2 #210): every window started while it is `On` answers review comments with the AI in its
+ *  range windows and passes it to the changes windows its merge-request page opens. Off by default.
+ */
+export type Ai = "off" | "on";
 
 /**  How code text is smoothed: with coloured subpixels or grey only (applied on Linux, at start). */
 export type Antialiasing = "subpixel" | "greyscale";
@@ -765,14 +773,12 @@ merge_request: MergeRequestRef } |
 /**  Why. */
 why: NotLinedUp };
 
-/**  Whether the window shows the button: decided once at start, offline. */
+/**  What the window is told at start about its GitLab project (plan §2 #210). */
 export type GitLabProject = 
-/**  No repository, or no remote on a GitLab server. */
-{ kind: "none" } | 
-/**  A repository with a remote on a GitLab server. */
-{ kind: "found"; 
-/**  The absolute common git dir (lossy UTF-8): the key filters are remembered by. */
-repository: string };
+/**  No project; `why` is what the window says when it was asked to open its merge-request page. */
+{ kind: "none"; why: NoProject } | 
+/**  A repository with a remote on a GitLab server; `repository` = the absolute common git dir, the filters' key. */
+{ kind: "found"; repository: string };
 
 /**
  *  A Gravatar picture's address: `https://secure.gravatar.com` or `https://www.gravatar.com`, the path
@@ -1241,6 +1247,15 @@ export type Middle = { kind: "Stages"; text: string } | { kind: "Disk"; text: st
 
 /**  0-based line of the middle pane's starting text. */
 export type MiddleLine = number;
+
+/**  Why a window has no GitLab project. */
+export type NoProject = 
+/**  A launcher start before any window opened a project (or the last-project file unreadable: logged). */
+{ kind: "notRemembered" } | 
+/**  The remembered root is no longer a folder. */
+{ kind: "folderGone"; folder: string } | 
+/**  `folder` (absolute, lossy UTF-8) is not in a git repository with a remote on a GitLab server. */
+{ kind: "notOnGitLab"; folder: string };
 
 /**  Why a conflicting row has no count (design §2.2's table); the window words it. */
 export type NotCountedReason = 
@@ -1901,6 +1916,7 @@ export type StoredSettings = {
 	languageServers: LanguageServerSettings,
 	agent: AgentSettings,
 	discussionDetails: DiscussionDetails,
+	ai: Ai,
 };
 
 /**  One tab as the window lists it. */

@@ -125,7 +125,7 @@ pub(crate) fn picture_answer(
     path: &str,
 ) -> Response<Vec<u8>> {
     let name = path.strip_prefix('/').filter(|name| is_picture_name(name));
-    let (Some(name), Some(glab), Some(repository)) = (name, glab, &state.gitlab) else {
+    let (Some(name), Some(glab), Ok(repository)) = (name, glab, &state.gitlab) else {
         return not_found();
     };
     let address = match state.pictures.turn(name) {

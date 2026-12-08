@@ -89,19 +89,6 @@ pub const PAGE_SIZE: u32 = 100;
 pub const MAX_MERGE_REQUESTS: u32 = 500;
 const MAX_FAILED_JOBS: u32 = 50;
 
-/// Whether the window shows the button: decided once at start, offline.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum GitLabProject {
-    /// No repository, or no remote on a GitLab server.
-    None,
-    /// A repository with a remote on a GitLab server.
-    Found {
-        /// The absolute common git dir (lossy UTF-8): the key filters are remembered by.
-        repository: String,
-    },
-}
-
 /// A merge request's number within its project, "!12" without the "!".
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Type,

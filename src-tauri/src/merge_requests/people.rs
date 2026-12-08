@@ -12,7 +12,7 @@ pub(super) fn search_reply(
     glab: Option<&Glab>,
     text: &str,
 ) -> PeopleSearchReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return PeopleSearchReply::Failed {
             message: NO_PROJECT.to_owned(),
         };
@@ -30,7 +30,7 @@ pub(super) fn change_reply(
     iid: MergeRequestIid,
     change: &PeopleChange,
 ) -> PeopleChangeReply {
-    let Some(repository) = &state.gitlab else {
+    let Ok(repository) = &state.gitlab else {
         return PeopleChangeReply::Failed {
             message: NO_PROJECT.to_owned(),
         };
