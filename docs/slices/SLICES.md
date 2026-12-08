@@ -6,6 +6,18 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Release 0.7.8 (session 64, owner: "release patch")
+
+0.7.8 = 0.7.7 plus review mode setting only the order (its words on the button, Discussions in the title row), the
+Dock / app-menu start of the last project, and the Settings AI switch replacing `--ai`/`YAMT_AI`. The owner pushes
+`main`, waits for green ci, then tags.
+
+| row | slice                                                                                            | owner        | status  | evidence                            |
+| --- | ------------------------------------------------------------------------------------------------ | ------------ | ------- | ----------------------------------- |
+| 1   | release commit 0.7.8: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `47863185` (`readmer check` exit 0) |
+| 2   | final run 0.7.8 before tagging (`briefs/release-0.7.8-verify.md`)                                | verifier     | running |                                     |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.8`, publish                                    | human        | todo    |                                     |
+
 ## Review mode, person picker, Dock start, AI switch (session 64; owner: "if I set review mode to person X it should NOT set "ready" filter, NOT set reviewer filter" …)
 
 Request `docs/slices/request-mr-review-launch.md` (parts A–E, acceptance, non-goals); proposed plan #209 (A, B, E;
