@@ -3,5 +3,12 @@
     "owned": [
       "docs/slices/briefs/mr-launch-*.md"
     ]
+  },
+  "MrReviewListWebR1": {
+    "owned": [
+      "frontend/src/ui/MergeRequestsPage.test.ts",
+      "frontend/src/ui/mergeRequestsText.ts",
+      "frontend/src/ui/MergeRequestsView.test.ts"
+    ]
   }
 }
