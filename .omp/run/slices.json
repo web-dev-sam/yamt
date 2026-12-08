@@ -1,1 +1,38 @@
-{}
+{
+  "MrReviewListWeb": {
+    "owned": [
+      "frontend/src/mergeRequests/internal/filters.ts",
+      "frontend/src/mergeRequests/internal/filters.test.ts",
+      "frontend/src/mergeRequests/internal/people.test.ts",
+      "frontend/src/mergeRequests/internal/reviewOrder.ts",
+      "frontend/src/mergeRequests/internal/reviewOrder.test.ts",
+      "frontend/src/mergeRequests/index.ts",
+      "frontend/src/mergeRequests/AGENTS.md",
+      "frontend/src/ui/MergeRequestsView.vue",
+      "frontend/src/ui/MergeRequestReviewMode.vue",
+      "frontend/src/ui/MergeRequestReviewSort.vue",
+      "frontend/src/ui/mergeRequestFilters.ts",
+      "frontend/src/ui/mergeRequestsShown.ts",
+      "frontend/src/ui/mergeRequestsText.ts",
+      "frontend/src/ui/mergeRequestsText.test.ts",
+      "frontend/src/ui/mergeRequests.test.ts",
+      "frontend/src/ui/MergeRequestsPage.test.ts",
+      "frontend/src/ui/AGENTS.md"
+    ]
+  },
+  "MrPersonPickWeb": {
+    "owned": [
+      "frontend/src/ui/mergeRequestPersonView.ts",
+      "frontend/src/ui/mergeRequestPersonView.test.ts",
+      "frontend/src/ui/MergeRequestPersonView.vue",
+      "frontend/src/ui/MergeRequestPersonViewPage.test.ts",
+      "frontend/src/ui/MergeRequestPersonPicker.vue",
+      "frontend/src/ui/MergeRequestPersonEntry.vue",
+      "frontend/src/mergeRequests/internal/personDiscussions.ts",
+      "frontend/src/mergeRequests/internal/personDiscussions.test.ts"
+    ]
+  },
+  "MrLaunchDesign": {
+    "owned": ["docs/slices/briefs/mr-launch-*.md"]
+  }
+}
