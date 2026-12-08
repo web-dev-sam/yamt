@@ -33,6 +33,7 @@ import {
   type SourceResult,
   type WebPage,
 } from "../ipc";
+import { NO_FILTERS, type ReviewFor } from "../mergeRequests";
 import { RECHECK_PAUSE_MS } from "./glab";
 import type { RowActing } from "./mergeRequestActions";
 import { SEARCH_PAUSE_MS } from "./mergeRequestPeople";
@@ -1785,8 +1786,14 @@ async function reviewing(storage = memoryStorage()): Promise<Rig> {
   return live;
 }
 
+function reviewerReady(live: Rig, who: ReviewFor): void {
+  live.slice.click("reviewer", who, false);
+  live.slice.setDraft("ready");
+}
+
 test("review_mode_orders_the_shown_rows_and_a_late_answer_moves_them", async () => {
   const live = await reviewing();
+  reviewerReady(live, { kind: "me" });
   live.slice.review({ kind: "me" });
   const mine = reviewedBy("sam");
   const discussed = mine.filter((row) => row.openDiscussions > 0);
@@ -1818,6 +1825,7 @@ test("review_mode_orders_the_shown_rows_and_a_late_answer_moves_them", async () 
 
 test("clear_filters_returns_the_normal_order_and_the_viewer_me", async () => {
   const live = await reviewing();
+  reviewerReady(live, ANNA);
   live.slice.review(ANNA);
   expect(iids(live.slice.shownRows.value)).toEqual(iids(reviewedBy("anna")));
   expect(live.slice.viewer.value).toEqual({ kind: "person", username: "anna", name: "Anna Berg" });
@@ -1836,6 +1844,7 @@ test("the_viewer_follows_review_mode", async () => {
   expect(live.slice.viewer.value).toEqual({ kind: "me", username: "sam" });
   expect(live.slice.reviewSort.value).toBeNull();
 
+  reviewerReady(live, ANNA);
   live.slice.review(ANNA);
   expect(live.slice.viewer.value).toEqual({ kind: "person", username: "anna", name: "Anna Berg" });
   expect(
@@ -1854,6 +1863,7 @@ test("the_viewer_follows_review_mode", async () => {
 
 test("a_failed_row_leaves_the_normal_order_with_reviewSort_failed", async () => {
   const live = await reviewing();
+  reviewerReady(live, { kind: "me" });
   live.slice.review({ kind: "me" });
   const discussed = reviewedBy("sam").filter((row) => row.openDiscussions > 0);
   const [newer, , older] = discussed;
@@ -1881,6 +1891,7 @@ test("a_failed_row_leaves_the_normal_order_with_reviewSort_failed", async () => 
 
 test("an_ipc_failure_names_the_first_row_with_its_cause", async () => {
   const live = await reviewing();
+  reviewerReady(live, { kind: "me" });
   live.slice.review({ kind: "me" });
   const [first] = reviewedBy("sam").filter((row) => row.openDiscussions > 0);
   live.discussionCalls[0]?.answer({ ok: false, failure: STOPPED });
@@ -1901,9 +1912,9 @@ test("review_mode_comes_back_on_a_new_slice_over_the_same_storage", async () => 
   expect(JSON.parse(storage.items.get(FILTERS_KEY) ?? "null")).toEqual({
     [REPOSITORY]: {
       assignee: [],
-      reviewer: ["user:anna"],
+      reviewer: [],
       label: [],
-      draft: "ready",
+      draft: "all",
       review: "user:anna",
     },
   });
@@ -1917,6 +1928,31 @@ test("review_mode_comes_back_on_a_new_slice_over_the_same_storage", async () => 
     name: "Anna Berg",
   });
   expect(reopened.slice.reviewSort.value?.kind).toBe("sorted");
+});
+
+test("a_review_pick_keeps_every_filter_and_the_search_and_sets_only_the_order", async () => {
+  const live = await reviewing();
+  live.slice.click("assignee", { kind: "me" }, false);
+  live.slice.click("reviewer", { kind: "person", username: "bob" }, true);
+  live.slice.setDraft("ready");
+  live.slice.setSearch("e");
+  const before = live.slice.filters.value;
+  const shown = iids(live.slice.shownRows.value);
+  expect(shown.length).toBeGreaterThan(1);
+
+  live.slice.review(ANNA);
+
+  expect(live.slice.filters.value).toEqual({ ...before, review: ANNA });
+  expect(live.slice.search.value).toBe("e");
+  expect(new Set(iids(live.slice.shownRows.value))).toEqual(new Set(shown));
+  expect(live.slice.reviewSort.value?.kind).toBe("sorted");
+
+  live.slice.review({ kind: "me" });
+  expect(live.slice.filters.value).toEqual({ ...before, review: { kind: "me" } });
+
+  live.slice.clearAll();
+  expect(live.slice.filters.value).toEqual(NO_FILTERS);
+  expect(live.slice.reviewSort.value).toBeNull();
 });
 
 async function viewRead(live: Rig): Promise<readonly MergeRequestIid[]> {

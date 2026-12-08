@@ -186,14 +186,8 @@ export function cleared(filters: Filters, filter: ListFilter): Filters {
   return { ...filters, [filter]: [] };
 }
 
-/** Rule 2: Reviewer = who (included), Draft = ready, every other filter off, the order for who. */
-export function reviewing(who: ReviewFor): Filters {
-  return {
-    ...NO_FILTERS,
-    reviewer: [{ value: who, mode: "included" }],
-    draft: "ready",
-    review: who,
-  };
+export function withReview(filters: Filters, who: ReviewFor): Filters {
+  return { ...filters, review: who };
 }
 
 export function isFiltered(filters: Filters): boolean {

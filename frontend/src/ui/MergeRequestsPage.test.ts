@@ -10,8 +10,16 @@ import {
   type DiscussionId,
   type MergeRequestIid,
 } from "../ipc";
+import { reviewFailedText, reviewSortedText } from "../mergeRequests";
 import { createMergeRequests, type MergeRequests } from "./mergeRequests";
 import { registerMergeRequests } from "./mergeRequestsStore";
+import {
+  discussionsFailedText,
+  PAGE_TITLE,
+  PERSON_VIEW,
+  PERSON_VIEW_TIP,
+  REVIEW_MODE,
+} from "./mergeRequestsText";
 import MergeRequestsView from "./MergeRequestsView.vue";
 import type { Screen } from "./screen";
 
@@ -195,4 +203,131 @@ test("a refused Resolve is a toast naming its merge request, not a line under th
   expect(toasts).toContain(toast.title);
   expect(toasts).toContain(text);
   expect(toasts).toContain("text-problem-error");
+});
+
+const PLATFORM = "Linux x86_64";
+const ANNA = { kind: "person", username: "anna" } as const;
+const CHIARA = { kind: "person", username: "chiara" } as const;
+
+async function fullSlice(): Promise<void> {
+  vi.stubGlobal("navigator", { platform: PLATFORM });
+  slice = createMergeRequests({
+    source: createFixtureCompareSource(log, "?mr=list", {}),
+    screen,
+    report: () => undefined,
+    discussionDetails: () => "full",
+  });
+  registerMergeRequests(slice);
+  const finding = slice.findProject();
+  slice.show();
+  await vi.advanceTimersByTimeAsync(0);
+  await finding;
+}
+
+async function page(): Promise<string> {
+  const html = await renderToString(
+    createSSRApp({ render: () => h(MergeRequestsView, { asking: false }) }),
+  );
+  return html.replaceAll(/<!--[[\]]?-->/gu, "");
+}
+
+function attribute(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
+
+/** The review-mode opener's markup, found by the one `aria-label` the page gives it. */
+function reviewButton(html: string, text: string): string {
+  const label = `aria-label="${attribute(text)}"`;
+  expect(html.split(label)).toHaveLength(2);
+  const start = html.lastIndexOf("<button", html.indexOf(label));
+  return html.slice(start, html.indexOf("</button>", start));
+}
+
+test("the_review_mode_button_reads_review_mode_while_off", async () => {
+  await fullSlice();
+  const button = reviewButton(await page(), REVIEW_MODE);
+
+  expect(button).toContain('aria-haspopup="menu"');
+  expect(button).toContain(`data-tooltip="${REVIEW_MODE}"`);
+  expect(button).not.toContain("border-primary");
+  expect(button).not.toContain("text-problem-error");
+});
+
+test("the_review_mode_button_takes_the_order_words_with_and_without_loading_rows", async () => {
+  await fullSlice();
+  slice.click("reviewer", ANNA, false);
+  slice.setDraft("ready");
+  slice.review(ANNA);
+  const loading = slice.reviewSort.value;
+  if (loading?.kind !== "sorted" || loading.loading === 0) {
+    throw new Error("the fixture answers the discussions at once");
+  }
+  const whileLoading = reviewSortedText(slice.viewer.value, loading.loading);
+  const early = reviewButton(await page(), whileLoading);
+  expect(early).toContain(`data-tooltip="${attribute(whileLoading)}"`);
+  expect(early).toContain("border-primary");
+  expect(early).not.toContain("text-problem-error");
+
+  await vi.advanceTimersByTimeAsync(PAUSE_MS * 10);
+  expect(slice.reviewSort.value).toEqual({ kind: "sorted", loading: 0 });
+  const sorted = reviewSortedText(slice.viewer.value, 0);
+  const html = await page();
+  const late = reviewButton(html, sorted);
+  expect(late).toContain(`data-tooltip="${attribute(sorted)}"`);
+  expect(late).not.toContain("text-problem-error");
+  expect(html.split(attribute(sorted))).toHaveLength(3);
+});
+
+test("the_review_mode_button_names_a_failed_row_in_the_error_colour", async () => {
+  await fullSlice();
+  slice.review(CHIARA);
+  await vi.advanceTimersByTimeAsync(PAUSE_MS * 10);
+  const sort = slice.reviewSort.value;
+  if (sort?.kind !== "failed") {
+    throw new Error("the fixture fails one row's discussions");
+  }
+  const text = reviewFailedText(
+    slice.viewer.value,
+    sort.iid,
+    discussionsFailedText(sort.failure, PLATFORM),
+  );
+  const button = reviewButton(await page(), text);
+
+  expect(button).toContain(`data-tooltip="${attribute(text)}"`);
+  expect(button).toContain("text-problem-error");
+});
+
+test("the_discussions_button_sits_in_the_header_right_of_the_title_and_opens_the_view", async () => {
+  slice.show();
+  await vi.advanceTimersByTimeAsync(0);
+  await slice.refresh();
+  const html = await page();
+  const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
+  const filters = html.slice(html.indexOf('aria-label="Filters"'));
+  const title = header.indexOf(`${PAGE_TITLE}</h2>`);
+  const discussions = header.indexOf(`data-tooltip="${PERSON_VIEW_TIP}"`);
+
+  expect(title).toBeGreaterThan(0);
+  expect(discussions).toBeGreaterThan(title);
+  expect(header.indexOf("ml-auto")).toBeGreaterThan(discussions);
+  expect(header).toContain('aria-pressed="false"');
+  expect(header).toContain(PERSON_VIEW);
+  expect(filters).not.toContain(PERSON_VIEW_TIP);
+
+  slice.openPersonView();
+  const open = await page();
+  const openHeader = open.slice(open.indexOf("<header"), open.indexOf("</header>"));
+  expect(openHeader).toContain('aria-pressed="true"');
+  expect(open).toContain("Back to list");
+
+  slice.leavePersonView();
+  const left = await page();
+  expect(left.slice(left.indexOf("<header"), left.indexOf("</header>"))).toContain(
+    'aria-pressed="false"',
+  );
 });

@@ -3,14 +3,24 @@ import { computed, useTemplateRef } from "vue";
 import Check from "~icons/lucide/check";
 import UserRoundSearch from "~icons/lucide/user-round-search";
 
-import { filterName, viewerKey, type Choice, type ReviewFor } from "../mergeRequests";
+import {
+  filterName,
+  reviewFailedText,
+  reviewSortedText,
+  viewerKey,
+  type Choice,
+  type ReviewFor,
+  type Viewer,
+} from "../mergeRequests";
 import MergeRequestMenu from "./MergeRequestMenu.vue";
-import { REVIEW_MODE } from "./mergeRequestsText";
+import type { ReviewSort } from "./mergeRequestsShown";
+import { discussionsFailedText, REVIEW_MODE } from "./mergeRequestsText";
 import { vTooltip } from "./tooltip";
 
 const props = defineProps<{
   choices: readonly Choice<ReviewFor>[];
-  active: boolean;
+  sort: ReviewSort | null;
+  viewer: Viewer;
   open: boolean;
   above: boolean;
 }>();
@@ -29,6 +39,27 @@ const box = useTemplateRef("box");
 
 const menu = computed(() => box.value?.menu ?? null);
 const narrowBox = computed(() => box.value?.narrowBox ?? null);
+const text = computed(() => {
+  const { sort, viewer } = props;
+  if (sort === null) {
+    return REVIEW_MODE;
+  }
+  switch (sort.kind) {
+    case "sorted":
+      return reviewSortedText(viewer, sort.loading);
+    case "failed":
+      return reviewFailedText(
+        viewer,
+        sort.iid,
+        discussionsFailedText(sort.failure, navigator.platform),
+      );
+    default: {
+      const _exhaustive: never = sort;
+      return _exhaustive;
+    }
+  }
+});
+const failed = computed(() => props.sort?.kind === "failed");
 defineExpose({ opener, menu, narrowBox });
 </script>
 
@@ -40,16 +71,20 @@ defineExpose({ opener, menu, narrowBox });
   >
     <button
       ref="opener"
-      v-tooltip="REVIEW_MODE"
+      v-tooltip="text"
       type="button"
       aria-haspopup="menu"
       :aria-expanded="open"
-      :aria-label="REVIEW_MODE"
+      :aria-label="text"
       class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2 pl-2.5 hover:bg-hover aria-expanded:bg-row-selected"
-      :class="{ 'border-primary': active }"
+      :class="{ 'border-primary': sort !== null }"
       @click="emit('openerClick')"
     >
-      <UserRoundSearch class="size-4" aria-hidden="true" />
+      <UserRoundSearch
+        class="size-4"
+        :class="{ 'text-problem-error': failed }"
+        aria-hidden="true"
+      />
     </button>
     <MergeRequestMenu
       ref="box"

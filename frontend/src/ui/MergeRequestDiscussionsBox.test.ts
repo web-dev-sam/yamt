@@ -311,6 +311,8 @@ test("a_discussion_resolved_in_the_box_unmarks_the_button_at_once_and_moves_its_
   mode.value = "full";
   await slice.findProject();
   await slice.refresh();
+  slice.click("reviewer", { kind: "me" }, false);
+  slice.setDraft("ready");
   slice.review({ kind: "me" });
   await vi.advanceTimersByTimeAsync(PAUSE_MS);
   const entry = slice.discussions.value.get(iid(ASKS_SAM));
@@ -341,6 +343,8 @@ test("a_row_whose_thread_panel_is_open_keeps_its_index_while_rows_around_it_move
   mode.value = "full";
   await slice.findProject();
   await slice.refresh();
+  slice.click("reviewer", { kind: "me" }, false);
+  slice.setDraft("ready");
   slice.review({ kind: "me" });
   await vi.advanceTimersByTimeAsync(PAUSE_MS);
   const before = slice.shownRows.value.map((row) => row.iid);

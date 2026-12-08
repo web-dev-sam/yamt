@@ -11,9 +11,9 @@ import {
   NO_FILTERS,
   personChoices,
   reviewChoices,
-  reviewing,
   storedFilters,
   withDraft,
+  withReview,
   type Choice,
   type DraftFilter,
   type Filters,
@@ -39,7 +39,6 @@ export type FilterActions = {
   setDraft(draft: DraftFilter): void;
   clear(filter: ListFilter): void;
   readonly clearAll: () => void;
-  /** Rule 2: replaces the filters with reviewing(who). */
   review(who: ReviewFor): void;
 };
 
@@ -93,7 +92,7 @@ export function filterActions(remembered: RememberedFilters): FilterActions {
       remembered.set(NO_FILTERS);
     },
     review: (who) => {
-      remembered.set(reviewing(who));
+      remembered.set(withReview(filters.value, who));
     },
   };
 }

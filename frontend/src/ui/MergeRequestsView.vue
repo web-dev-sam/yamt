@@ -14,7 +14,6 @@ import MergeRequestDescription from "./MergeRequestDescription.vue";
 import MergeRequestFilter from "./MergeRequestFilter.vue";
 import MergeRequestPersonView from "./MergeRequestPersonView.vue";
 import MergeRequestReviewMode from "./MergeRequestReviewMode.vue";
-import MergeRequestReviewSort from "./MergeRequestReviewSort.vue";
 import MergeRequestRow from "./MergeRequestRow.vue";
 import type { RerequestAsk } from "./mergeRequests";
 import MergeRequestSearch from "./MergeRequestSearch.vue";
@@ -177,6 +176,19 @@ function listShownAgain(shown: boolean): void {
         {{ BACK }}
       </button>
       <h2 class="font-semibold">{{ PAGE_TITLE }}</h2>
+      <span v-tooltip="PERSON_VIEW_TIP" class="flex">
+        <button
+          ref="discussionsButton"
+          type="button"
+          :aria-pressed="viewShown"
+          :disabled="shownRows.length === 0 && !viewShown"
+          class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2.5 pl-2 hover:bg-hover disabled:pointer-events-none disabled:text-fg-muted aria-pressed:border-primary"
+          @click="discussionsPressed"
+        >
+          <MessagesSquare class="size-4" aria-hidden="true" />
+          {{ PERSON_VIEW }}
+        </button>
+      </span>
       <div class="ml-auto flex items-center gap-3">
         <span v-if="age !== null" v-tooltip="age.title" class="text-fg-muted">{{ age.text }}</span>
         <button
@@ -218,7 +230,8 @@ function listShownAgain(shown: boolean): void {
         v-if="discussionDetails === 'full'"
         ref="picker"
         :choices="choices.review"
-        :active="filters.review !== null"
+        :sort="reviewSort"
+        :viewer="viewer"
         :open="openFor === 'review'"
         :above="above"
         @pick="pick"
@@ -227,20 +240,6 @@ function listShownAgain(shown: boolean): void {
         @pointer-leave="pointerLeft"
         @menu-key="menuKey"
       />
-      <MergeRequestReviewSort v-if="reviewSort !== null" :sort="reviewSort" :viewer="viewer" />
-      <span v-tooltip="PERSON_VIEW_TIP" class="flex">
-        <button
-          ref="discussionsButton"
-          type="button"
-          :aria-pressed="viewShown"
-          :disabled="shownRows.length === 0 && !viewShown"
-          class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2.5 pl-2 hover:bg-hover disabled:pointer-events-none disabled:text-fg-muted aria-pressed:border-primary"
-          @click="discussionsPressed"
-        >
-          <MessagesSquare class="size-4" aria-hidden="true" />
-          {{ PERSON_VIEW }}
-        </button>
-      </span>
       <button
         v-if="clearable"
         type="button"

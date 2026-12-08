@@ -4,13 +4,14 @@ import {
   byDueDate,
   calendarDayFrom,
   filtered,
-  reviewing,
+  NO_FILTERS,
   personGroupOf,
   reviewOrdered,
   withDraft,
   type CalendarDay,
   type Filters,
   type ReviewDetails,
+  type ReviewFor,
 } from "../mergeRequests";
 import type * as Generated from "./bindings";
 import { toRowDiscussions, type OpenDiscussion } from "./discussionDomain";
@@ -262,6 +263,9 @@ test("the_review_orders_the_smoke_expects", () => {
   const listed = fixtureRows(0, SMOKE_ROWS);
   const { rows } = toMergeRequestPage({ me: FIXTURE_ME, rows: listed }, fixtureUploadedPicture);
   const detailsOf = smokeDetails(createDiscussionStore(SMOKE_ROWS));
+  function reviewerReady(who: ReviewFor): Filters {
+    return { ...NO_FILTERS, reviewer: [{ value: who, mode: "included" }], draft: "ready" };
+  }
   function orders(filters: Filters, reviewer: string) {
     const passing = filtered(rows, filters, FIXTURE_ME);
     const order = reviewOrdered(passing, reviewer, smokeDue, detailsOf);
@@ -273,9 +277,9 @@ test("the_review_orders_the_smoke_expects", () => {
       failed: order.kind === "failed" ? order.row.iid : null,
     };
   }
-  const anna = reviewing({ kind: "person", username: "anna" });
+  const anna = reviewerReady({ kind: "person", username: "anna" });
 
-  expect(orders(reviewing({ kind: "me" }), FIXTURE_ME)).toEqual({
+  expect(orders(reviewerReady({ kind: "me" }), FIXTURE_ME)).toEqual({
     normal: "!622 !618 !633 !623 !638 !608 !603",
     review: "!622 !618 !633 !623 !638 !603 !608",
     failed: null,
@@ -288,7 +292,7 @@ test("the_review_orders_the_smoke_expects", () => {
   expect(orders(withDraft(anna, "all"), "anna").review).toBe(
     "!622 !602 !630 !627 !612 !632 !617 !606",
   );
-  expect(orders(reviewing({ kind: "person", username: "chiara" }), "chiara")).toEqual({
+  expect(orders(reviewerReady({ kind: "person", username: "chiara" }), "chiara")).toEqual({
     normal: "!638 !635 !630 !615 !614 !605",
     review: "!638 !635 !630 !615 !614 !605",
     failed: 615,

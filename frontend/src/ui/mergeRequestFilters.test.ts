@@ -255,28 +255,32 @@ test("the_review_order_reads_as_off_while_details_are_not_full", () => {
   ).toEqual(ANNA_REVIEW);
 });
 
-test("review_sets_reviewer_and_ready_and_stores_the_review_word", () => {
+test("review_keeps_the_stored_filters_and_stores_only_the_review_word", () => {
   const { storage, remembered } = reviewRig({ [REPOSITORY]: STORED_FILTERS });
   const actions = filterActions(remembered);
 
   actions.review(ANNA_REVIEW);
 
-  expect(stored(storage)).toEqual({ [REPOSITORY]: STORED_REVIEW });
-  expect(remembered.filters.value).toEqual({
-    ...NO_FILTERS,
-    reviewer: [{ value: ANNA_REVIEW, mode: "included" }],
-    draft: "ready",
-    review: ANNA_REVIEW,
-  });
+  expect(stored(storage)).toEqual({ [REPOSITORY]: { ...STORED_FILTERS, review: "user:anna" } });
+  expect(remembered.filters.value).toEqual({ ...FILTERS, review: ANNA_REVIEW });
 
   actions.review({ kind: "me" });
-  expect(stored(storage)).toEqual({
-    [REPOSITORY]: { ...STORED_REVIEW, reviewer: ["me"], review: "me" },
-  });
+  expect(stored(storage)).toEqual({ [REPOSITORY]: { ...STORED_FILTERS, review: "me" } });
 
   actions.clearAll();
   expect(stored(storage)).toEqual({});
   expect(remembered.filters.value).toEqual(NO_FILTERS);
+});
+
+test("review_with_no_filters_stores_the_review_word_alone", () => {
+  const { storage, remembered } = reviewRig({});
+
+  filterActions(remembered).review(ANNA_REVIEW);
+
+  expect(stored(storage)).toEqual({
+    [REPOSITORY]: { assignee: [], reviewer: [], label: [], draft: "all", review: "user:anna" },
+  });
+  expect(remembered.filters.value).toEqual({ ...NO_FILTERS, review: ANNA_REVIEW });
 });
 
 test("the picker's choices are the reviewer choices without None, the review included", () => {

@@ -34,7 +34,7 @@ function filterMenu(menu: Menu): Promise<string> {
 }
 
 function pickerMenu(menu: Menu): Promise<string> {
-  const props = { ...menu, active: false };
+  const props = { ...menu, sort: null, viewer: { kind: "me", username: null } } as const;
   return renderToString(createSSRApp({ render: () => h(MergeRequestReviewMode, props) }));
 }
 

@@ -1,0 +1,768 @@
+diff --git a/frontend/src/ipc/fixtureMergeRequestDiscussions.test.ts b/frontend/src/ipc/fixtureMergeRequestDiscussions.test.ts
+index 7db95ba..a6d0a3e 100644
+--- a/frontend/src/ipc/fixtureMergeRequestDiscussions.test.ts
++++ b/frontend/src/ipc/fixtureMergeRequestDiscussions.test.ts
+@@ -4,13 +4,14 @@ import {
+   byDueDate,
+   calendarDayFrom,
+   filtered,
+-  reviewing,
++  NO_FILTERS,
+   personGroupOf,
+   reviewOrdered,
+   withDraft,
+   type CalendarDay,
+   type Filters,
+   type ReviewDetails,
++  type ReviewFor,
+ } from "../mergeRequests";
+ import type * as Generated from "./bindings";
+ import { toRowDiscussions, type OpenDiscussion } from "./discussionDomain";
+@@ -262,6 +263,9 @@ test("the_review_orders_the_smoke_expects", () => {
+   const listed = fixtureRows(0, SMOKE_ROWS);
+   const { rows } = toMergeRequestPage({ me: FIXTURE_ME, rows: listed }, fixtureUploadedPicture);
+   const detailsOf = smokeDetails(createDiscussionStore(SMOKE_ROWS));
++  function reviewerReady(who: ReviewFor): Filters {
++    return { ...NO_FILTERS, reviewer: [{ value: who, mode: "included" }], draft: "ready" };
++  }
+   function orders(filters: Filters, reviewer: string) {
+     const passing = filtered(rows, filters, FIXTURE_ME);
+     const order = reviewOrdered(passing, reviewer, smokeDue, detailsOf);
+@@ -273,9 +277,9 @@ test("the_review_orders_the_smoke_expects", () => {
+       failed: order.kind === "failed" ? order.row.iid : null,
+     };
+   }
+-  const anna = reviewing({ kind: "person", username: "anna" });
++  const anna = reviewerReady({ kind: "person", username: "anna" });
+ 
+-  expect(orders(reviewing({ kind: "me" }), FIXTURE_ME)).toEqual({
++  expect(orders(reviewerReady({ kind: "me" }), FIXTURE_ME)).toEqual({
+     normal: "!622 !618 !633 !623 !638 !608 !603",
+     review: "!622 !618 !633 !623 !638 !603 !608",
+     failed: null,
+@@ -288,7 +292,7 @@ test("the_review_orders_the_smoke_expects", () => {
+   expect(orders(withDraft(anna, "all"), "anna").review).toBe(
+     "!622 !602 !630 !627 !612 !632 !617 !606",
+   );
+-  expect(orders(reviewing({ kind: "person", username: "chiara" }), "chiara")).toEqual({
++  expect(orders(reviewerReady({ kind: "person", username: "chiara" }), "chiara")).toEqual({
+     normal: "!638 !635 !630 !615 !614 !605",
+     review: "!638 !635 !630 !615 !614 !605",
+     failed: 615,
+diff --git a/frontend/src/mergeRequests/AGENTS.md b/frontend/src/mergeRequests/AGENTS.md
+index 9de3157..77b1e58 100644
+--- a/frontend/src/mergeRequests/AGENTS.md
++++ b/frontend/src/mergeRequests/AGENTS.md
+@@ -22,7 +22,7 @@ Discussions (request `docs/slices/request-mr-discussions.md` rules 2, 3, 5, `doc
+ 
+ The viewer's possessive is `viewerPossessive(viewer, at)` alone ("Your"/"your" by `at`, a person "Anna Berg's"): `turnText` reads it at `start`, `reviewSortedText` and `reviewFailedText` `inside`. The viewer addressed is `viewerAddressed(viewer)` alone ("you", a person's name): `turnSummaryText` and `reviewSortedText` read it.
+ 
+-Review mode (request `docs/slices/request-mr-review-mode.md` rules 1–3, 5, 6, `docs/slices/request-mr-review-fixes.md` D1–D5, design `docs/slices/briefs/mr-review-mode-design.md` option A §1.1–1.5): `ReviewFor` is Me or a person, never "None"; it is `Filters.review` (null: the normal order). `reviewing(who)` is Reviewer = who included, Draft ready, every other filter off; every other edit spreads the filters, so it keeps `review`; `NO_FILTERS` has none, so Clear filters ends it; `isFiltered` counts it. `stored` writes it as a fifth key `review`, `"me"` or `"user:<username>"` (the person words), only while it is set, so the four other keys are exactly what an older yamt reads; "none", junk or a non-string reads as off. `reviewChoices` is the picker: the Reviewer filter's choices without "None", in their order, the chosen one `included`. `reviewOrdered(rows, reviewer, dueOf, detailsOf)` (`reviewOrder`; a row carries its `author`; the window passes the discussions not resolved in the box, as its header counts): the normal order (`byDueDate`); the first row in it whose `ReviewDetails` are `failed` gives `failed` with that row and the window's own failure value, the rows left in the normal order; else one stable sort of the normal order by `turnCounts(…, reviewer, row author)`: D1 `dueFirst` (`order.ts`, the one due-day rule `byDueDate` sorts by too: rows with a day first, the soonest on top, `compareDays`; an overdue day is sooner than today's); D2 `viewersTurn`, most first; D3 `viewerWrote`, fewest first (`wroteIn`, the same "wrote a comment" as the viewer's turn B2.4); D4 a tie keeps the normal order (newest first). `none` and `loading` count as 0 and 0 (`NO_TURNS`), and `loading` is how many rows have not arrived. Words: `reviewSortedText` "Sorted for your review: soonest due date first, then most discussions waiting for you, then fewest discussions you wrote in" (a person: "Sorted for Anna Berg's review: soonest due date first, then most discussions waiting for Anna Berg, then fewest discussions Anna Berg wrote in"), plus " (the discussions of 1 merge request are still loading; it moves when they arrive)" or "… of 3 merge requests … they move …"; `reviewFailedText` "Not sorted for your review: the discussions of !633 could not be read. <reason>".
++Review mode (request `docs/slices/request-mr-review-mode.md` rules 1–3, 5, 6, `docs/slices/request-mr-review-fixes.md` D1–D5, design `docs/slices/briefs/mr-review-mode-design.md` option A §1.1–1.5): `ReviewFor` is Me or a person, never "None"; it is `Filters.review` (null: the normal order). `withReview(filters, who)` sets only `review` (request `docs/slices/request-mr-review-launch.md` A: Reviewer, Draft and the rest stay the user's), and every other edit spreads the filters, so it keeps `review`; `NO_FILTERS` has none, so Clear filters ends it; `isFiltered` counts it. `stored` writes it as a fifth key `review`, `"me"` or `"user:<username>"` (the person words), only while it is set, so the four other keys are exactly what an older yamt reads; "none", junk or a non-string reads as off. `reviewChoices` is the picker: the Reviewer filter's choices without "None", in their order, the chosen one `included`. `reviewOrdered(rows, reviewer, dueOf, detailsOf)` (`reviewOrder`; a row carries its `author`; the window passes the discussions not resolved in the box, as its header counts): the normal order (`byDueDate`); the first row in it whose `ReviewDetails` are `failed` gives `failed` with that row and the window's own failure value, the rows left in the normal order; else one stable sort of the normal order by `turnCounts(…, reviewer, row author)`: D1 `dueFirst` (`order.ts`, the one due-day rule `byDueDate` sorts by too: rows with a day first, the soonest on top, `compareDays`; an overdue day is sooner than today's); D2 `viewersTurn`, most first; D3 `viewerWrote`, fewest first (`wroteIn`, the same "wrote a comment" as the viewer's turn B2.4); D4 a tie keeps the normal order (newest first). `none` and `loading` count as 0 and 0 (`NO_TURNS`), and `loading` is how many rows have not arrived. Words: `reviewSortedText` "Sorted for your review: soonest due date first, then most discussions waiting for you, then fewest discussions you wrote in" (a person: "Sorted for Anna Berg's review: soonest due date first, then most discussions waiting for Anna Berg, then fewest discussions Anna Berg wrote in"), plus " (the discussions of 1 merge request are still loading; it moves when they arrive)" or "… of 3 merge requests … they move …"; `reviewFailedText` "Not sorted for your review: the discussions of !633 could not be read. <reason>".
+ 
+ Job log (request `docs/slices/request-ci-job-log.md` rules 4–6, design `docs/slices/briefs/ci-job-log-design.md` §1.2, §1.7–1.9, plan §2 #159): `jobLogView(raw)` turns the raw `/trace` text into `LogLine`s of styled `LogRun`s as GitLab's job page shows it (`lib/gitlab/ci/ansi2json/converter.rb`, `parser.rb`, `style.rb`, `line.rb`; bold from `ansi2html.rb`), in one scan: a break is `\r*\n`; the 32-character timestamp prefix is stripped from every line when the first line has it, and a line whose prefix ends in `+` continues the one before (only the `\n` goes, a `\r` before it then clears); `section_start`/`section_end` markers vanish and end a line that has text; a lone `\r` clears the line; only `ESC[…m` (SGR) is applied, by GitLab's exact-text code table (`sgr.ts` `penAfter`: `01` is nothing, `38;5;n` an indexed colour, `38;2;…` no truecolor, its numbers read as codes); every other escape, and C0 controls but tab, vanish; an escape cut off at a line's end drops the rest; 30–37 show bright while bold; the style carries across lines; a line without text is not shown; neighbouring text in equal styles is one run. Run text is text, never markup (RK57). `text` is the shown lines joined by `"\n"`: what the page's `search/` matcher runs over; `hitPlaces` maps its `{ line, from, to }` hits onto runs (a `from` at a run's end starts the next run, a `to` there ends in that run; a hit outside the view is left out). `basicColour` turns a 256-colour index into one of the 16 `AnsiColour`s, 16–255 the nearest on xterm's default palette (the triples classify, never paint: the page maps `AnsiColour` to the `--color-ansi-*` tokens). `jobLogSearch`: `firstHit` the last match, `steppedHit` wraps both ways, `hitCountText` "3 of 17", `NO_RESULTS`; for the page's highlights only the lines near the view count: `firstLineBelow(count, edge, y)` the first line whose growing `edge` is past `y` (binary search), `placesOnLines(places, first, end)` the places on lines `first` to `end` exclusive (binary search on the line order `hitPlaces` gives).
+ 
+diff --git a/frontend/src/mergeRequests/index.ts b/frontend/src/mergeRequests/index.ts
+index 05281c9..cb99390 100644
+--- a/frontend/src/mergeRequests/index.ts
++++ b/frontend/src/mergeRequests/index.ts
+@@ -8,9 +8,9 @@ export {
+   filtered,
+   isFiltered,
+   passes,
+-  reviewing,
+   stateOf,
+   withDraft,
++  withReview,
+   type ChoiceState,
+   type DraftFilter,
+   type Filters,
+diff --git a/frontend/src/mergeRequests/internal/filters.test.ts b/frontend/src/mergeRequests/internal/filters.test.ts
+index 3ca6990..621fb2c 100644
+--- a/frontend/src/mergeRequests/internal/filters.test.ts
++++ b/frontend/src/mergeRequests/internal/filters.test.ts
+@@ -8,9 +8,9 @@ import {
+   filtered,
+   isFiltered,
+   passes,
+-  reviewing,
+   stateOf,
+   withDraft,
++  withReview,
+   type ChoiceState,
+   type DraftFilter,
+   type Filters,
+@@ -304,30 +304,35 @@ test.each<[ListFilter, Filters, string]>([
+   },
+ );
+ 
+-test("reviewing_replaces_every_filter_with_reviewer_and_ready", () => {
++test("a_review_pick_keeps_every_filter_and_sets_only_the_order", () => {
+   const anna: ReviewFor = { kind: "person", username: "anna" };
+-  expect(reviewing(anna)).toEqual({
+-    assignee: [],
+-    reviewer: [included(anna)],
+-    label: [],
+-    draft: "ready",
+-    review: anna,
+-  });
+-  expect(iids(reviewing(anna), null)).toEqual([1, 3]);
+-  expect(reviewing({ kind: "me" })).toEqual({
+-    ...NO_FILTERS,
+-    reviewer: [included(ME)],
+-    draft: "ready",
+-    review: ME,
+-  });
++  const set: Filters = {
++    assignee: [included(ME)],
++    reviewer: [excluded(person("sam"))],
++    label: [included(label("bug"))],
++    draft: "drafts",
++    review: null,
++  };
++  expect(withReview(set, anna)).toEqual({ ...set, review: anna });
++  expect(withReview({ ...set, review: anna }, ME)).toEqual({ ...set, review: ME });
++  expect(iids(withReview(LABELLED, anna), null)).toEqual(iids(LABELLED, null));
++});
++
++test("a_review_pick_with_no_filters_sets_only_the_order", () => {
++  expect(withReview(NO_FILTERS, ME)).toEqual({ ...NO_FILTERS, review: ME });
++  expect(iids(withReview(NO_FILTERS, ME), "sam")).toEqual([1, 2, 3, 4]);
+ });
+ 
+ test("a_filter_edit_keeps_the_review_order", () => {
+-  const anna = reviewing({ kind: "person", username: "anna" });
+-  const edited = cleared(withDraft(clicked(anna, "label", label("bug"), false), "all"), "reviewer");
++  const anna = withReview(NO_FILTERS, { kind: "person", username: "anna" });
++  const edited = cleared(
++    withDraft(clicked(anna, "label", label("bug"), false), "ready"),
++    "reviewer",
++  );
+   expect(edited).toEqual({
+     ...NO_FILTERS,
+     label: [included(label("bug"))],
++    draft: "ready",
+     review: { kind: "person", username: "anna" },
+   });
+   expect(clicked(anna, "assignee", ME, true).review).toEqual(anna.review);
+diff --git a/frontend/src/mergeRequests/internal/filters.ts b/frontend/src/mergeRequests/internal/filters.ts
+index 15fc4d5..26432b6 100644
+--- a/frontend/src/mergeRequests/internal/filters.ts
++++ b/frontend/src/mergeRequests/internal/filters.ts
+@@ -186,14 +186,8 @@ export function cleared(filters: Filters, filter: ListFilter): Filters {
+   return { ...filters, [filter]: [] };
+ }
+ 
+-/** Rule 2: Reviewer = who (included), Draft = ready, every other filter off, the order for who. */
+-export function reviewing(who: ReviewFor): Filters {
+-  return {
+-    ...NO_FILTERS,
+-    reviewer: [{ value: who, mode: "included" }],
+-    draft: "ready",
+-    review: who,
+-  };
++export function withReview(filters: Filters, who: ReviewFor): Filters {
++  return { ...filters, review: who };
+ }
+ 
+ export function isFiltered(filters: Filters): boolean {
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index 83d5ce7..28379a2 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -58,7 +58,7 @@ Themes (plan §2 #102): `useThemeAttribute` (`settingsStore.ts`, every root) is
+ 
+ Search (plan §2 #127): one `searching.ts` `createSearching` per window store (`store.ts` `search` + `liveResults` from `mergeSearch.ts`, `rangeStore.ts` `search` from `rangeSearch.ts`), the only writer of the query, case, filters and closed groups; the runner in `searchRun.ts` writes only `results` and `running` (full runs by generation, each with its own `Working` matcher, ranks and results, 8 ms slices, one-file re-runs by `changed` after `SEARCH_PAUSE_MS`, stale replies dropped per path; `onFullRun` lets `searching.ts` open every group and count `fullRuns`, one per new search). The merge source's `loadFile` replies go through `landed` with the stop they were sent in (`currentStop`). Matching and rows are `search/`'s only. `SideColumn.vue` holds the left column's width and handle (`usePanelWidth`, "File list width"), its visibility and the islands' overlap between the shown panel and list, with `SearchPanel.vue` (box, Match Case, pane toggles from `searchIcons.ts`, summary words in `searchText.ts`, `SearchResults.vue`'s virtual list, `overflow-x-hidden`: WebKitGTK's overlay scrollbar would take the clicks on the last row, #1719; its keys in `searchListKeys.ts` `stepSearchList`) above `FileList.vue`; both roots call `search.toggleKey` after `fileListKey` (`windowKey`, the one guard). `SearchResults.vue` alone owns the list's scroll position and its active row: each new search (`fullRuns`) scrolls to the top and clears the active row, so Down from the box starts at the first row; rows that shrink below the scroll position clamp it to the end; `keepInView` follows the keys. Hiding the panel while the keyboard is in it or on `<body>`: with a file on screen (both roots pass `SearchPanel` the shown path only while `screen.kind === 'files'`), the pane focused at show — CodeMirror's content element, `role=textbox aria-multiline` — when still connected and the same path is shown, else `focusShownFile`; with no file on screen (Settings, a server log), the element focused at show when still connected, never a go-to. A row asks `goTo` and opens its file; the shown view takes it through `took`. `opening.ts` holds the merge store's file opening (`open`, `pick`, `thenMoveOn`).
+ 
+-Merge requests (plan §2 #128–#135): one `mergeRequests.ts` slice per window, created by `compareStore.ts` / `rangeStore.ts` through `mergeRequestsStore.ts` `windowMergeRequests` and read by every page file through `useMergeRequests()`, never through a root (fence PM10 in `scripts/windowFence.ts`: `MergeRequest*`, `mergeRequest*`, `CiStatus*` under `ui/` import no window root and no `lsp/`). `MergeRequestsButton.vue` (Lucide `git-pull-request`, only while `project.kind === "found"`) sits directly before the gear in every header that shows one: `CompareView`, `RangeView` and the range window's empty-range header, which stays mounted (`v-show`) so the keyboard can return to it. The page `MergeRequestsView.vue` is a screen like Settings (`screen.kind === "mergeRequests"`, mounted by each root with `asking`): Back (focused at mount; a click, or Enter/Space on it) closes it, never Escape (request `docs/slices/request-mr-review-fixes.md` C1, C2: `escapePressed` only closes an open filter menu), and `focusReturn.ts` `returnFocus` — the one rule of every full-window page, `SettingsView.vue`'s too — returns the keyboard to the element focused before once it renders, if still connected and visible. A load streams its pages while no row is shown (the first load, Retry after a failed first load, Refresh of an empty list) and the page shows "Loading merge requests…" while it runs; a load over shown rows swaps them in at its end. Which list end is a failure is `mergeRequestsText.ts` `listFailureText` alone: the slice's `failure` (the sentence with Retry) and its row swap both read it. What the page shows from the loaded rows is `mergeRequestsShown.ts` `shownOf`: the remembered filters, `shownRows` (`datedFirst(searched(filtered(…)))`, or the review order while `filters.review` is set; one computed gives it and `reviewSort`), the checklists' `choices` (over every loaded row, never searched; `choices.review` is the picker's, `reviewChoices`), the summary, `viewer` (`viewerOf`) and `reviewSort` (null without review mode). Its filter row starts with `MergeRequestSearch.vue` (request #2150: the title or any `!number` named in the text, `mergeRequests/` `searched`; the slice's `search`, written by `setSearch` and emptied by `show`, kept through Refresh, never stored; × and Escape with text empty it and keep the focus; the field prevents only the Escape it used), then three `MergeRequestFilter.vue` checklists (a Lucide icon before each name: `user-round` for Assignee and Reviewer, `tag` for Label; presentational: the View holds their one menu; `menuitemcheckbox` items keep it open; the menu is a `MergeRequestMenu.vue`, below; × clears), review mode's button and sort icon (below), and the Draft `ChoiceButtons` at the row's right end; the list scrolls inside. "Clear filters" (request `docs/slices/request-mr-list-fixes.md` A, plan §2 #207) is the slice's one `clearAll` (`mergeRequestsSearch.ts` `searchOf`, handed the remembered filters' `clearAll` renamed `clearFilters` before the shown part is spread): the filters cleared and the search emptied, focus not moved; the button shows while the slice's `clearable` holds (a filter set or search text). `MergeRequestRow.vue` shows one row and draws no message under it: a refused open of its changes is a toast (`openReplyText`, below); a successful open shows nothing. A row is two lines, like GitLab's list (owner 2026-10-31): the title alone, truncated, then at the same left edge in every row `!iid · created … · +X −Y · N files` in `text-xs`, truncated too (no size: it ends after the age, no dangling `·`); the iid, the age and the `·` are muted, `+X` `text-success-signal` and `−Y` `text-problem-error` (the range window's line-count pair, `RangeCounts.vue`), `N files` `text-fg` (owner 2026-10-31); the separators are plain text between the spans, so the line copies as it reads. The fixed-width icon columns sit right of both lines, centred against them, so they line up across rows. A row with a page shows the hand everywhere and `bg-row-hover` under the pointer, except over its controls (each marked `data-row-control`: the people stack, the "+N" labels chip, the due date, the CI box, the action, open changes): there only the enabled button under the pointer shows the hand and `bg-hover`, and a disabled one the arrow and no highlight, so a row click and a button click look different (owner 2026-10-31). `CiStatusBox.vue` opens its failed-jobs box through `useHoverBox` on pointer or focus, `position: fixed` but not teleported (Tab reaches the jobs), held while the pointer or focus is inside icon or box, closed by leaving both, by Escape (back to the icon) or by any scroll outside it; a scroll that closes the box with the keyboard on a job lets the focus go with it, so the next hover opens and leaving closes. Words come only from `mergeRequestsText.ts` (sentences, labels, titles, the counts through `serverText.ts` `counted`) and `mergeRequests/` (filter names, choices, summary, `ciStatusText` for the icon's name and the box), except the buttons shared with other pages: Back (`serverText.ts` `BACK`), Retry (`aiText.ts` `RETRY`), Dismiss (`searchText.ts` `DISMISS_LABEL`).
++Merge requests (plan §2 #128–#135): one `mergeRequests.ts` slice per window, created by `compareStore.ts` / `rangeStore.ts` through `mergeRequestsStore.ts` `windowMergeRequests` and read by every page file through `useMergeRequests()`, never through a root (fence PM10 in `scripts/windowFence.ts`: `MergeRequest*`, `mergeRequest*`, `CiStatus*` under `ui/` import no window root and no `lsp/`). `MergeRequestsButton.vue` (Lucide `git-pull-request`, only while `project.kind === "found"`) sits directly before the gear in every header that shows one: `CompareView`, `RangeView` and the range window's empty-range header, which stays mounted (`v-show`) so the keyboard can return to it. The page `MergeRequestsView.vue` is a screen like Settings (`screen.kind === "mergeRequests"`, mounted by each root with `asking`): Back (focused at mount; a click, or Enter/Space on it) closes it, never Escape (request `docs/slices/request-mr-review-fixes.md` C1, C2: `escapePressed` only closes an open filter menu), and `focusReturn.ts` `returnFocus` — the one rule of every full-window page, `SettingsView.vue`'s too — returns the keyboard to the element focused before once it renders, if still connected and visible. Its header: Back, the title, the Discussions button (the person view's toggle, `aria-pressed` while shown, the focus back on it when the view closes; request `docs/slices/request-mr-review-launch.md` E), then the list's age and Refresh at the right. A load streams its pages while no row is shown (the first load, Retry after a failed first load, Refresh of an empty list) and the page shows "Loading merge requests…" while it runs; a load over shown rows swaps them in at its end. Which list end is a failure is `mergeRequestsText.ts` `listFailureText` alone: the slice's `failure` (the sentence with Retry) and its row swap both read it. What the page shows from the loaded rows is `mergeRequestsShown.ts` `shownOf`: the remembered filters, `shownRows` (`datedFirst(searched(filtered(…)))`, or the review order while `filters.review` is set; one computed gives it and `reviewSort`), the checklists' `choices` (over every loaded row, never searched; `choices.review` is the picker's, `reviewChoices`), the summary, `viewer` (`viewerOf`) and `reviewSort` (null without review mode). Its filter row starts with `MergeRequestSearch.vue` (request #2150: the title or any `!number` named in the text, `mergeRequests/` `searched`; the slice's `search`, written by `setSearch` and emptied by `show`, kept through Refresh, never stored; × and Escape with text empty it and keep the focus; the field prevents only the Escape it used), then three `MergeRequestFilter.vue` checklists (a Lucide icon before each name: `user-round` for Assignee and Reviewer, `tag` for Label; presentational: the View holds their one menu; `menuitemcheckbox` items keep it open; the menu is a `MergeRequestMenu.vue`, below; × clears), review mode's button (below), and the Draft `ChoiceButtons` at the row's right end; the list scrolls inside. "Clear filters" (request `docs/slices/request-mr-list-fixes.md` A, plan §2 #207) is the slice's one `clearAll` (`mergeRequestsSearch.ts` `searchOf`, handed the remembered filters' `clearAll` renamed `clearFilters` before the shown part is spread): the filters cleared and the search emptied, focus not moved; the button shows while the slice's `clearable` holds (a filter set or search text). `MergeRequestRow.vue` shows one row and draws no message under it: a refused open of its changes is a toast (`openReplyText`, below); a successful open shows nothing. A row is two lines, like GitLab's list (owner 2026-10-31): the title alone, truncated, then at the same left edge in every row `!iid · created … · +X −Y · N files` in `text-xs`, truncated too (no size: it ends after the age, no dangling `·`); the iid, the age and the `·` are muted, `+X` `text-success-signal` and `−Y` `text-problem-error` (the range window's line-count pair, `RangeCounts.vue`), `N files` `text-fg` (owner 2026-10-31); the separators are plain text between the spans, so the line copies as it reads. The fixed-width icon columns sit right of both lines, centred against them, so they line up across rows. A row with a page shows the hand everywhere and `bg-row-hover` under the pointer, except over its controls (each marked `data-row-control`: the people stack, the "+N" labels chip, the due date, the CI box, the action, open changes): there only the enabled button under the pointer shows the hand and `bg-hover`, and a disabled one the arrow and no highlight, so a row click and a button click look different (owner 2026-10-31). `CiStatusBox.vue` opens its failed-jobs box through `useHoverBox` on pointer or focus, `position: fixed` but not teleported (Tab reaches the jobs), held while the pointer or focus is inside icon or box, closed by leaving both, by Escape (back to the icon) or by any scroll outside it; a scroll that closes the box with the keyboard on a job lets the focus go with it, so the next hover opens and leaving closes. Words come only from `mergeRequestsText.ts` (sentences, labels, titles, the counts through `serverText.ts` `counted`) and `mergeRequests/` (filter names, choices, summary, `ciStatusText` for the icon's name and the box), except the buttons shared with other pages: Back (`serverText.ts` `BACK`), Retry (`aiText.ts` `RETRY`), Dismiss (`searchText.ts` `DISMISS_LABEL`).
+ 
+ The list's age (request `docs/slices/request-mr-starts.md` part A): the slice's `listedAt` is when the list now on screen finished loading, null until one has; `ended` writes it (its only writer) only on an end without a failure text, the end that swaps the rows in, so a Refresh in flight, a failed or thrown call and a failure end keep it (`listing`'s `at`, the stale reload's clock, is every end's). Left of Refresh, in one `ml-auto` group with it, the header shows `useListAge(listedAt)`: `mergeRequests/` `agoText(listedAt, now)` in `text-fg-muted` with `timeTitle` as its `v-tooltip` (`HH:MM` on today's local day, else `dateTimeText`), nothing while null. Its `now` is its own: read when `listedAt` changes and by a timeout set for the next whole minute after `listedAt` (rule A1: "just now" only under a minute), so the rows keep the page's minute `now` and never re-render for the header.
+ 
+@@ -80,7 +80,7 @@ One person's discussions (request `docs/slices/request-mr-person-discussions.md`
+ 
+ The instant preview and the explicit refreshes (request `docs/slices/request-mr-fast-preview.md` A1–A4, B2, plan §2 #186, #187, owner #2423): `preview` asks `mergeRequestPreview.ts` `previewHere(iid, text)` — `empty` for a blank text, else `localPreview` from `editor/index.ts`, the one owner of "renders as GitLab would" — whose non-null answer (a local read is the same `{ kind: "read", preview }` GitLab's becomes) is set at once with no `loading` and no call (so the reply field never draws "Loading…"), a local read logged `mergeRequests.preview_local { iid, blocks }` (counts only); null goes to `readPreview` as before (`loading`, `previewMarkdown`, `preview_read`), and a late GitLab answer lands only while its own `loading` is still shown, so it never replaces a later local read. `mergeRequestsRefresh.ts` `createRefreshes` (spread into the slice) holds the buttons that ask GitLab for the login and the project again first, and each shows its work at the press, before the ask: `refresh` (the page's Refresh and its Retry) is `loadList(state, askAgain)`, which sets `listing` loading (the button disabled and spinning; a press while loading does nothing), then awaits `askGitLabAgain` through `attempt`, then lists; `refreshDiscussions(iid)` (the discussions box's reload button) is the queue's `reloadDiscussions(iid, askFirst)`, which marks the row (`reloads` `running`, or a `loading` entry) at once, then runs `askFirst` (the ask, then the shown thread's re-read) and sends the row's read only after it, unless a refresh or "Off" dropped the queue meanwhile; a press on a marked row asks nothing. With "Off" the queue reads nothing and the box stays only for a shown thread, so the press is that thread's alone: `threadsRefreshed(iid, asked)` marks it refreshing at once (the button spins while `isBeingRead`), awaits the ask, then reads it; a press while it `isBeingRead` (loading or refreshing) asks nothing. A failed ask logs `mergeRequests.ask_again_failed { kind }` and the reload runs anyway. The window's slice has no reload without the ask: `discussionsOf` gives it the queue's `Discussions` only. `show` (the first load, the 30 s stale reload) and the reload a submit triggers (`mergeRequestThread.ts`, the queue's `reloadDiscussions(iid)` with no `askFirst`) never ask again: no button was pressed.
+ 
+-Review mode (request `docs/slices/request-mr-review-mode.md`, design `docs/slices/briefs/mr-review-mode-design.md` option A, plan §2 #165, #166): it is `filters.review`, a field of the remembered filters. `mergeRequestFilters.ts` `createRememberedFilters(repository, reviewable, storage)` is the gate (RK62): `review` reads null while `!reviewable()` (details not "full"), and turning false with a stored review writes the entry once without it, keeping Reviewer and Draft. `review(who)` writes `reviewing(who)` (Reviewer = who, Ready, the other filters off); "Clear filters" (`clearAll`, `NO_FILTERS`) is the only way out. `MergeRequestReviewMode.vue` is the button (Lucide `user-round-search`, `vTooltip` and name `REVIEW_MODE`, a set filter's `border-primary` while on), shown only while `discussionDetails === "full"`, after the three filters; its picker is a `menuitemradio` list of `choices.review` (Me, then the Reviewer list's people, no None; `MENU_ITEMS` steps radio items too) in the filters' `MergeRequestMenu.vue`, named Reviewer; a pick calls `review(value)` and closes the menu with the focus back on the button. `MergeRequestReviewSort.vue` is the sort icon (Lucide `arrow-down-wide-narrow`, a `role="img"` span with `vTooltip` and `aria-label`), shown while `reviewSort` is not null: `text-primary` with `reviewSortedText(viewer, loading)` when sorted, `text-problem-error` with `reviewFailedText(viewer, iid, discussionsFailedText(…))` when a shown row's details failed (RK63: the list keeps the normal order).
++Review mode (request `docs/slices/request-mr-review-mode.md`, design `docs/slices/briefs/mr-review-mode-design.md` option A, plan §2 #165, #166): it is `filters.review`, a field of the remembered filters. `mergeRequestFilters.ts` `createRememberedFilters(repository, reviewable, storage)` is the gate (RK62): `review` reads null while `!reviewable()` (details not "full"), and turning false with a stored review writes the entry once without it, keeping Reviewer and Draft. `review(who)` writes core `withReview(filters, who)` (request `docs/slices/request-mr-review-launch.md` A: only the order; every filter and the search stay as they were); "Clear filters" (`clearAll`, `NO_FILTERS`) is the only way out. `MergeRequestReviewMode.vue` is the button (Lucide `user-round-search`, a set filter's `border-primary` while `sort` is not null; props `sort` (`reviewSort`) and `viewer`; request B: one computed is its `vTooltip` and `aria-label`, `REVIEW_MODE` while `sort` is null, `reviewSortedText(viewer, loading)` when sorted, `reviewFailedText(viewer, iid, discussionsFailedText(…))` when a shown row's details failed — then the icon is `text-problem-error`; RK63: the list keeps the normal order; the menu's own name stays `REVIEW_MODE`), shown only while `discussionDetails === "full"`, after the three filters; its picker is a `menuitemradio` list of `choices.review` (Me, then the Reviewer list's people, no None; `MENU_ITEMS` steps radio items too) in the filters' `MergeRequestMenu.vue`, named Reviewer; a pick calls `review(value)` and closes the menu with the focus back on the button.
+ 
+ Local conflict results (request `docs/slices/request-local-conflict-check.md`): `mergeRequests.ts` `checked` replaces one row's `readiness` by iid (`rechecked`, `mergeRequests/`) among its own load's rows only — `rows` while `shown` (the load whose rows are on the page, written by a first load's start and a refresh's swap, `null` once a failed first load cleared them) is that load, else the load's own buffer (empty unless it is a refresh, read only by a refresh's swap) — so any other is dropped, with no problem and no log; `MergeRequestReadiness.vue` shows `mergesCleanly` as the muted dashed ring (`circle-dashed-check`).
+ 
+diff --git a/frontend/src/ui/MergeRequestDiscussionsBox.test.ts b/frontend/src/ui/MergeRequestDiscussionsBox.test.ts
+index 284b342..8a7cf73 100644
+--- a/frontend/src/ui/MergeRequestDiscussionsBox.test.ts
++++ b/frontend/src/ui/MergeRequestDiscussionsBox.test.ts
+@@ -311,6 +311,8 @@ test("a_discussion_resolved_in_the_box_unmarks_the_button_at_once_and_moves_its_
+   mode.value = "full";
+   await slice.findProject();
+   await slice.refresh();
++  slice.click("reviewer", { kind: "me" }, false);
++  slice.setDraft("ready");
+   slice.review({ kind: "me" });
+   await vi.advanceTimersByTimeAsync(PAUSE_MS);
+   const entry = slice.discussions.value.get(iid(ASKS_SAM));
+@@ -341,6 +343,8 @@ test("a_row_whose_thread_panel_is_open_keeps_its_index_while_rows_around_it_move
+   mode.value = "full";
+   await slice.findProject();
+   await slice.refresh();
++  slice.click("reviewer", { kind: "me" }, false);
++  slice.setDraft("ready");
+   slice.review({ kind: "me" });
+   await vi.advanceTimersByTimeAsync(PAUSE_MS);
+   const before = slice.shownRows.value.map((row) => row.iid);
+diff --git a/frontend/src/ui/MergeRequestFilter.test.ts b/frontend/src/ui/MergeRequestFilter.test.ts
+index 286de1b..6e725da 100644
+--- a/frontend/src/ui/MergeRequestFilter.test.ts
++++ b/frontend/src/ui/MergeRequestFilter.test.ts
+@@ -34,7 +34,7 @@ function filterMenu(menu: Menu): Promise<string> {
+ }
+ 
+ function pickerMenu(menu: Menu): Promise<string> {
+-  const props = { ...menu, active: false };
++  const props = { ...menu, sort: null, viewer: { kind: "me", username: null } } as const;
+   return renderToString(createSSRApp({ render: () => h(MergeRequestReviewMode, props) }));
+ }
+ 
+diff --git a/frontend/src/ui/MergeRequestReviewMode.vue b/frontend/src/ui/MergeRequestReviewMode.vue
+index 7772fe5..f1cd91f 100644
+--- a/frontend/src/ui/MergeRequestReviewMode.vue
++++ b/frontend/src/ui/MergeRequestReviewMode.vue
+@@ -3,14 +3,24 @@ import { computed, useTemplateRef } from "vue";
+ import Check from "~icons/lucide/check";
+ import UserRoundSearch from "~icons/lucide/user-round-search";
+ 
+-import { filterName, viewerKey, type Choice, type ReviewFor } from "../mergeRequests";
++import {
++  filterName,
++  reviewFailedText,
++  reviewSortedText,
++  viewerKey,
++  type Choice,
++  type ReviewFor,
++  type Viewer,
++} from "../mergeRequests";
+ import MergeRequestMenu from "./MergeRequestMenu.vue";
+-import { REVIEW_MODE } from "./mergeRequestsText";
++import type { ReviewSort } from "./mergeRequestsShown";
++import { discussionsFailedText, REVIEW_MODE } from "./mergeRequestsText";
+ import { vTooltip } from "./tooltip";
+ 
+ const props = defineProps<{
+   choices: readonly Choice<ReviewFor>[];
+-  active: boolean;
++  sort: ReviewSort | null;
++  viewer: Viewer;
+   open: boolean;
+   above: boolean;
+ }>();
+@@ -29,6 +39,27 @@ const box = useTemplateRef("box");
+ 
+ const menu = computed(() => box.value?.menu ?? null);
+ const narrowBox = computed(() => box.value?.narrowBox ?? null);
++const text = computed(() => {
++  const { sort, viewer } = props;
++  if (sort === null) {
++    return REVIEW_MODE;
++  }
++  switch (sort.kind) {
++    case "sorted":
++      return reviewSortedText(viewer, sort.loading);
++    case "failed":
++      return reviewFailedText(
++        viewer,
++        sort.iid,
++        discussionsFailedText(sort.failure, navigator.platform),
++      );
++    default: {
++      const _exhaustive: never = sort;
++      return _exhaustive;
++    }
++  }
++});
++const failed = computed(() => props.sort?.kind === "failed");
+ defineExpose({ opener, menu, narrowBox });
+ </script>
+ 
+@@ -40,16 +71,20 @@ defineExpose({ opener, menu, narrowBox });
+   >
+     <button
+       ref="opener"
+-      v-tooltip="REVIEW_MODE"
++      v-tooltip="text"
+       type="button"
+       aria-haspopup="menu"
+       :aria-expanded="open"
+-      :aria-label="REVIEW_MODE"
++      :aria-label="text"
+       class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2 pl-2.5 hover:bg-hover aria-expanded:bg-row-selected"
+-      :class="{ 'border-primary': active }"
++      :class="{ 'border-primary': sort !== null }"
+       @click="emit('openerClick')"
+     >
+-      <UserRoundSearch class="size-4" aria-hidden="true" />
++      <UserRoundSearch
++        class="size-4"
++        :class="{ 'text-problem-error': failed }"
++        aria-hidden="true"
++      />
+     </button>
+     <MergeRequestMenu
+       ref="box"
+diff --git a/frontend/src/ui/MergeRequestReviewSort.vue b/frontend/src/ui/MergeRequestReviewSort.vue
+deleted file mode 100644
+index f2b198d..0000000
+--- a/frontend/src/ui/MergeRequestReviewSort.vue
++++ /dev/null
+@@ -1,39 +0,0 @@
+-<script setup lang="ts">
+-import { computed } from "vue";
+-import ArrowDownWideNarrow from "~icons/lucide/arrow-down-wide-narrow";
+-
+-import { reviewFailedText, reviewSortedText, type Viewer } from "../mergeRequests";
+-import type { ReviewSort } from "./mergeRequestsShown";
+-import { discussionsFailedText } from "./mergeRequestsText";
+-import { vTooltip } from "./tooltip";
+-
+-const props = defineProps<{ sort: ReviewSort; viewer: Viewer }>();
+-
+-const text = computed(() => {
+-  const { sort, viewer } = props;
+-  switch (sort.kind) {
+-    case "sorted":
+-      return reviewSortedText(viewer, sort.loading);
+-    case "failed":
+-      return reviewFailedText(
+-        viewer,
+-        sort.iid,
+-        discussionsFailedText(sort.failure, navigator.platform),
+-      );
+-    default: {
+-      const _exhaustive: never = sort;
+-      return _exhaustive;
+-    }
+-  }
+-});
+-</script>
+-
+-<template>
+-  <span v-tooltip="text" role="img" :aria-label="text" class="flex items-center px-1">
+-    <ArrowDownWideNarrow
+-      class="size-4"
+-      :class="sort.kind === 'failed' ? 'text-problem-error' : 'text-primary'"
+-      aria-hidden="true"
+-    />
+-  </span>
+-</template>
+diff --git a/frontend/src/ui/MergeRequestsPage.test.ts b/frontend/src/ui/MergeRequestsPage.test.ts
+index 3bba162..ba5126f 100644
+--- a/frontend/src/ui/MergeRequestsPage.test.ts
++++ b/frontend/src/ui/MergeRequestsPage.test.ts
+@@ -10,8 +10,16 @@ import {
+   type DiscussionId,
+   type MergeRequestIid,
+ } from "../ipc";
++import { reviewFailedText, reviewSortedText } from "../mergeRequests";
+ import { createMergeRequests, type MergeRequests } from "./mergeRequests";
+ import { registerMergeRequests } from "./mergeRequestsStore";
++import {
++  discussionsFailedText,
++  PAGE_TITLE,
++  PERSON_VIEW,
++  PERSON_VIEW_TIP,
++  REVIEW_MODE,
++} from "./mergeRequestsText";
+ import MergeRequestsView from "./MergeRequestsView.vue";
+ import type { Screen } from "./screen";
+ 
+@@ -196,3 +204,130 @@ test("a refused Resolve is a toast naming its merge request, not a line under th
+   expect(toasts).toContain(text);
+   expect(toasts).toContain("text-problem-error");
+ });
++
++const PLATFORM = "Linux x86_64";
++const ANNA = { kind: "person", username: "anna" } as const;
++const CHIARA = { kind: "person", username: "chiara" } as const;
++
++async function fullSlice(): Promise<void> {
++  vi.stubGlobal("navigator", { platform: PLATFORM });
++  slice = createMergeRequests({
++    source: createFixtureCompareSource(log, "?mr=list", {}),
++    screen,
++    report: () => undefined,
++    discussionDetails: () => "full",
++  });
++  registerMergeRequests(slice);
++  const finding = slice.findProject();
++  slice.show();
++  await vi.advanceTimersByTimeAsync(0);
++  await finding;
++}
++
++async function page(): Promise<string> {
++  const html = await renderToString(
++    createSSRApp({ render: () => h(MergeRequestsView, { asking: false }) }),
++  );
++  return html.replaceAll(/<!--[[\]]?-->/gu, "");
++}
++
++function attribute(text: string): string {
++  return text
++    .replaceAll("&", "&amp;")
++    .replaceAll('"', "&quot;")
++    .replaceAll("'", "&#39;")
++    .replaceAll("<", "&lt;")
++    .replaceAll(">", "&gt;");
++}
++
++/** The review-mode opener's markup, found by the one `aria-label` the page gives it. */
++function reviewButton(html: string, text: string): string {
++  const label = `aria-label="${attribute(text)}"`;
++  expect(html.split(label)).toHaveLength(2);
++  const start = html.lastIndexOf("<button", html.indexOf(label));
++  return html.slice(start, html.indexOf("</button>", start));
++}
++
++test("the_review_mode_button_reads_review_mode_while_off", async () => {
++  await fullSlice();
++  const button = reviewButton(await page(), REVIEW_MODE);
++
++  expect(button).toContain('aria-haspopup="menu"');
++  expect(button).toContain(`data-tooltip="${REVIEW_MODE}"`);
++  expect(button).not.toContain("border-primary");
++  expect(button).not.toContain("text-problem-error");
++});
++
++test("the_review_mode_button_takes_the_order_words_with_and_without_loading_rows", async () => {
++  await fullSlice();
++  slice.click("reviewer", ANNA, false);
++  slice.setDraft("ready");
++  slice.review(ANNA);
++  const loading = slice.reviewSort.value;
++  if (loading?.kind !== "sorted" || loading.loading === 0) {
++    throw new Error("the fixture answers the discussions at once");
++  }
++  const whileLoading = reviewSortedText(slice.viewer.value, loading.loading);
++  const early = reviewButton(await page(), whileLoading);
++  expect(early).toContain(`data-tooltip="${attribute(whileLoading)}"`);
++  expect(early).toContain("border-primary");
++  expect(early).not.toContain("text-problem-error");
++
++  await vi.advanceTimersByTimeAsync(PAUSE_MS * 10);
++  expect(slice.reviewSort.value).toEqual({ kind: "sorted", loading: 0 });
++  const sorted = reviewSortedText(slice.viewer.value, 0);
++  const html = await page();
++  const late = reviewButton(html, sorted);
++  expect(late).toContain(`data-tooltip="${attribute(sorted)}"`);
++  expect(late).not.toContain("text-problem-error");
++  expect(html.split(attribute(sorted))).toHaveLength(3);
++});
++
++test("the_review_mode_button_names_a_failed_row_in_the_error_colour", async () => {
++  await fullSlice();
++  slice.review(CHIARA);
++  await vi.advanceTimersByTimeAsync(PAUSE_MS * 10);
++  const sort = slice.reviewSort.value;
++  if (sort?.kind !== "failed") {
++    throw new Error("the fixture fails one row's discussions");
++  }
++  const text = reviewFailedText(
++    slice.viewer.value,
++    sort.iid,
++    discussionsFailedText(sort.failure, PLATFORM),
++  );
++  const button = reviewButton(await page(), text);
++
++  expect(button).toContain(`data-tooltip="${attribute(text)}"`);
++  expect(button).toContain("text-problem-error");
++});
++
++test("the_discussions_button_sits_in_the_header_right_of_the_title_and_opens_the_view", async () => {
++  slice.show();
++  await vi.advanceTimersByTimeAsync(0);
++  await slice.refresh();
++  const html = await page();
++  const header = html.slice(html.indexOf("<header"), html.indexOf("</header>"));
++  const filters = html.slice(html.indexOf('aria-label="Filters"'));
++  const title = header.indexOf(`${PAGE_TITLE}</h2>`);
++  const discussions = header.indexOf(`data-tooltip="${PERSON_VIEW_TIP}"`);
++
++  expect(title).toBeGreaterThan(0);
++  expect(discussions).toBeGreaterThan(title);
++  expect(header.indexOf("ml-auto")).toBeGreaterThan(discussions);
++  expect(header).toContain('aria-pressed="false"');
++  expect(header).toContain(PERSON_VIEW);
++  expect(filters).not.toContain(PERSON_VIEW_TIP);
++
++  slice.openPersonView();
++  const open = await page();
++  const openHeader = open.slice(open.indexOf("<header"), open.indexOf("</header>"));
++  expect(openHeader).toContain('aria-pressed="true"');
++  expect(open).toContain("Back to list");
++
++  slice.leavePersonView();
++  const left = await page();
++  expect(left.slice(left.indexOf("<header"), left.indexOf("</header>"))).toContain(
++    'aria-pressed="false"',
++  );
++});
+diff --git a/frontend/src/ui/MergeRequestsView.vue b/frontend/src/ui/MergeRequestsView.vue
+index 2c0d34d..699faf6 100644
+--- a/frontend/src/ui/MergeRequestsView.vue
++++ b/frontend/src/ui/MergeRequestsView.vue
+@@ -14,7 +14,6 @@ import MergeRequestDescription from "./MergeRequestDescription.vue";
+ import MergeRequestFilter from "./MergeRequestFilter.vue";
+ import MergeRequestPersonView from "./MergeRequestPersonView.vue";
+ import MergeRequestReviewMode from "./MergeRequestReviewMode.vue";
+-import MergeRequestReviewSort from "./MergeRequestReviewSort.vue";
+ import MergeRequestRow from "./MergeRequestRow.vue";
+ import type { RerequestAsk } from "./mergeRequests";
+ import MergeRequestSearch from "./MergeRequestSearch.vue";
+@@ -177,6 +176,19 @@ function listShownAgain(shown: boolean): void {
+         {{ BACK }}
+       </button>
+       <h2 class="font-semibold">{{ PAGE_TITLE }}</h2>
++      <span v-tooltip="PERSON_VIEW_TIP" class="flex">
++        <button
++          ref="discussionsButton"
++          type="button"
++          :aria-pressed="viewShown"
++          :disabled="shownRows.length === 0 && !viewShown"
++          class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2.5 pl-2 hover:bg-hover disabled:pointer-events-none disabled:text-fg-muted aria-pressed:border-primary"
++          @click="discussionsPressed"
++        >
++          <MessagesSquare class="size-4" aria-hidden="true" />
++          {{ PERSON_VIEW }}
++        </button>
++      </span>
+       <div class="ml-auto flex items-center gap-3">
+         <span v-if="age !== null" v-tooltip="age.title" class="text-fg-muted">{{ age.text }}</span>
+         <button
+@@ -218,7 +230,8 @@ function listShownAgain(shown: boolean): void {
+         v-if="discussionDetails === 'full'"
+         ref="picker"
+         :choices="choices.review"
+-        :active="filters.review !== null"
++        :sort="reviewSort"
++        :viewer="viewer"
+         :open="openFor === 'review'"
+         :above="above"
+         @pick="pick"
+@@ -227,20 +240,6 @@ function listShownAgain(shown: boolean): void {
+         @pointer-leave="pointerLeft"
+         @menu-key="menuKey"
+       />
+-      <MergeRequestReviewSort v-if="reviewSort !== null" :sort="reviewSort" :viewer="viewer" />
+-      <span v-tooltip="PERSON_VIEW_TIP" class="flex">
+-        <button
+-          ref="discussionsButton"
+-          type="button"
+-          :aria-pressed="viewShown"
+-          :disabled="shownRows.length === 0 && !viewShown"
+-          class="flex items-center gap-1.5 rounded border border-control-border py-1 pr-2.5 pl-2 hover:bg-hover disabled:pointer-events-none disabled:text-fg-muted aria-pressed:border-primary"
+-          @click="discussionsPressed"
+-        >
+-          <MessagesSquare class="size-4" aria-hidden="true" />
+-          {{ PERSON_VIEW }}
+-        </button>
+-      </span>
+       <button
+         v-if="clearable"
+         type="button"
+diff --git a/frontend/src/ui/mergeRequestFilters.test.ts b/frontend/src/ui/mergeRequestFilters.test.ts
+index 41a5c70..b9cacd2 100644
+--- a/frontend/src/ui/mergeRequestFilters.test.ts
++++ b/frontend/src/ui/mergeRequestFilters.test.ts
+@@ -255,30 +255,34 @@ test("the_review_order_reads_as_off_while_details_are_not_full", () => {
+   ).toEqual(ANNA_REVIEW);
+ });
+ 
+-test("review_sets_reviewer_and_ready_and_stores_the_review_word", () => {
++test("review_keeps_the_stored_filters_and_stores_only_the_review_word", () => {
+   const { storage, remembered } = reviewRig({ [REPOSITORY]: STORED_FILTERS });
+   const actions = filterActions(remembered);
+ 
+   actions.review(ANNA_REVIEW);
+ 
+-  expect(stored(storage)).toEqual({ [REPOSITORY]: STORED_REVIEW });
+-  expect(remembered.filters.value).toEqual({
+-    ...NO_FILTERS,
+-    reviewer: [{ value: ANNA_REVIEW, mode: "included" }],
+-    draft: "ready",
+-    review: ANNA_REVIEW,
+-  });
++  expect(stored(storage)).toEqual({ [REPOSITORY]: { ...STORED_FILTERS, review: "user:anna" } });
++  expect(remembered.filters.value).toEqual({ ...FILTERS, review: ANNA_REVIEW });
+ 
+   actions.review({ kind: "me" });
+-  expect(stored(storage)).toEqual({
+-    [REPOSITORY]: { ...STORED_REVIEW, reviewer: ["me"], review: "me" },
+-  });
++  expect(stored(storage)).toEqual({ [REPOSITORY]: { ...STORED_FILTERS, review: "me" } });
+ 
+   actions.clearAll();
+   expect(stored(storage)).toEqual({});
+   expect(remembered.filters.value).toEqual(NO_FILTERS);
+ });
+ 
++test("review_with_no_filters_stores_the_review_word_alone", () => {
++  const { storage, remembered } = reviewRig({});
++
++  filterActions(remembered).review(ANNA_REVIEW);
++
++  expect(stored(storage)).toEqual({
++    [REPOSITORY]: { assignee: [], reviewer: [], label: [], draft: "all", review: "user:anna" },
++  });
++  expect(remembered.filters.value).toEqual({ ...NO_FILTERS, review: ANNA_REVIEW });
++});
++
+ test("the picker's choices are the reviewer choices without None, the review included", () => {
+   const choices = choicesOf([], { ...NO_FILTERS, review: { kind: "me" } }, "sam");
+   expect(choices.reviewer.map((choice) => choice.label)).toEqual(["Me", "None"]);
+diff --git a/frontend/src/ui/mergeRequestFilters.ts b/frontend/src/ui/mergeRequestFilters.ts
+index 38895cc..f24af6a 100644
+--- a/frontend/src/ui/mergeRequestFilters.ts
++++ b/frontend/src/ui/mergeRequestFilters.ts
+@@ -11,9 +11,9 @@ import {
+   NO_FILTERS,
+   personChoices,
+   reviewChoices,
+-  reviewing,
+   storedFilters,
+   withDraft,
++  withReview,
+   type Choice,
+   type DraftFilter,
+   type Filters,
+@@ -39,7 +39,6 @@ export type FilterActions = {
+   setDraft(draft: DraftFilter): void;
+   clear(filter: ListFilter): void;
+   readonly clearAll: () => void;
+-  /** Rule 2: replaces the filters with reviewing(who). */
+   review(who: ReviewFor): void;
+ };
+ 
+@@ -93,7 +92,7 @@ export function filterActions(remembered: RememberedFilters): FilterActions {
+       remembered.set(NO_FILTERS);
+     },
+     review: (who) => {
+-      remembered.set(reviewing(who));
++      remembered.set(withReview(filters.value, who));
+     },
+   };
+ }
+diff --git a/frontend/src/ui/mergeRequests.test.ts b/frontend/src/ui/mergeRequests.test.ts
+index 3569d80..7268179 100644
+--- a/frontend/src/ui/mergeRequests.test.ts
++++ b/frontend/src/ui/mergeRequests.test.ts
+@@ -33,6 +33,7 @@ import {
+   type SourceResult,
+   type WebPage,
+ } from "../ipc";
++import { NO_FILTERS, type ReviewFor } from "../mergeRequests";
+ import { RECHECK_PAUSE_MS } from "./glab";
+ import type { RowActing } from "./mergeRequestActions";
+ import { SEARCH_PAUSE_MS } from "./mergeRequestPeople";
+@@ -1785,8 +1786,14 @@ async function reviewing(storage = memoryStorage()): Promise<Rig> {
+   return live;
+ }
+ 
++function reviewerReady(live: Rig, who: ReviewFor): void {
++  live.slice.click("reviewer", who, false);
++  live.slice.setDraft("ready");
++}
++
+ test("review_mode_orders_the_shown_rows_and_a_late_answer_moves_them", async () => {
+   const live = await reviewing();
++  reviewerReady(live, { kind: "me" });
+   live.slice.review({ kind: "me" });
+   const mine = reviewedBy("sam");
+   const discussed = mine.filter((row) => row.openDiscussions > 0);
+@@ -1818,6 +1825,7 @@ test("review_mode_orders_the_shown_rows_and_a_late_answer_moves_them", async ()
+ 
+ test("clear_filters_returns_the_normal_order_and_the_viewer_me", async () => {
+   const live = await reviewing();
++  reviewerReady(live, ANNA);
+   live.slice.review(ANNA);
+   expect(iids(live.slice.shownRows.value)).toEqual(iids(reviewedBy("anna")));
+   expect(live.slice.viewer.value).toEqual({ kind: "person", username: "anna", name: "Anna Berg" });
+@@ -1836,6 +1844,7 @@ test("the_viewer_follows_review_mode", async () => {
+   expect(live.slice.viewer.value).toEqual({ kind: "me", username: "sam" });
+   expect(live.slice.reviewSort.value).toBeNull();
+ 
++  reviewerReady(live, ANNA);
+   live.slice.review(ANNA);
+   expect(live.slice.viewer.value).toEqual({ kind: "person", username: "anna", name: "Anna Berg" });
+   expect(
+@@ -1854,6 +1863,7 @@ test("the_viewer_follows_review_mode", async () => {
+ 
+ test("a_failed_row_leaves_the_normal_order_with_reviewSort_failed", async () => {
+   const live = await reviewing();
++  reviewerReady(live, { kind: "me" });
+   live.slice.review({ kind: "me" });
+   const discussed = reviewedBy("sam").filter((row) => row.openDiscussions > 0);
+   const [newer, , older] = discussed;
+@@ -1881,6 +1891,7 @@ test("a_failed_row_leaves_the_normal_order_with_reviewSort_failed", async () =>
+ 
+ test("an_ipc_failure_names_the_first_row_with_its_cause", async () => {
+   const live = await reviewing();
++  reviewerReady(live, { kind: "me" });
+   live.slice.review({ kind: "me" });
+   const [first] = reviewedBy("sam").filter((row) => row.openDiscussions > 0);
+   live.discussionCalls[0]?.answer({ ok: false, failure: STOPPED });
+@@ -1901,9 +1912,9 @@ test("review_mode_comes_back_on_a_new_slice_over_the_same_storage", async () =>
+   expect(JSON.parse(storage.items.get(FILTERS_KEY) ?? "null")).toEqual({
+     [REPOSITORY]: {
+       assignee: [],
+-      reviewer: ["user:anna"],
++      reviewer: [],
+       label: [],
+-      draft: "ready",
++      draft: "all",
+       review: "user:anna",
+     },
+   });
+@@ -1919,6 +1930,31 @@ test("review_mode_comes_back_on_a_new_slice_over_the_same_storage", async () =>
+   expect(reopened.slice.reviewSort.value?.kind).toBe("sorted");
+ });
+ 
++test("a_review_pick_keeps_every_filter_and_the_search_and_sets_only_the_order", async () => {
++  const live = await reviewing();
++  live.slice.click("assignee", { kind: "me" }, false);
++  live.slice.click("reviewer", { kind: "person", username: "bob" }, true);
++  live.slice.setDraft("ready");
++  live.slice.setSearch("e");
++  const before = live.slice.filters.value;
++  const shown = iids(live.slice.shownRows.value);
++  expect(shown.length).toBeGreaterThan(1);
++
++  live.slice.review(ANNA);
++
++  expect(live.slice.filters.value).toEqual({ ...before, review: ANNA });
++  expect(live.slice.search.value).toBe("e");
++  expect(new Set(iids(live.slice.shownRows.value))).toEqual(new Set(shown));
++  expect(live.slice.reviewSort.value?.kind).toBe("sorted");
++
++  live.slice.review({ kind: "me" });
++  expect(live.slice.filters.value).toEqual({ ...before, review: { kind: "me" } });
++
++  live.slice.clearAll();
++  expect(live.slice.filters.value).toEqual(NO_FILTERS);
++  expect(live.slice.reviewSort.value).toBeNull();
++});
++
+ async function viewRead(live: Rig): Promise<readonly MergeRequestIid[]> {
+   live.mode.value = "lazy";
+   await loaded(live);
+diff --git a/frontend/src/ui/mergeRequestsText.ts b/frontend/src/ui/mergeRequestsText.ts
+index c29837f..8c90f27 100644
+--- a/frontend/src/ui/mergeRequestsText.ts
++++ b/frontend/src/ui/mergeRequestsText.ts
+@@ -101,7 +101,7 @@ export function listFailureText(end: ListEnd): string | null {
+ }
+ 
+ /** Why a row's discussions are missing: refused → glabRefusalText(answer); failed → problemText at step
+- *  "discussions". Shared by the discussions box and the review order's icon. */
++ *  "discussions". Shared by the discussions box and the review-mode button. */
+ export function discussionsFailedText(failure: DiscussionFailure, platform: string): string {
+   return failure.kind === "refused"
+     ? glabRefusalText(failure.answer)

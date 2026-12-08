@@ -8,9 +8,9 @@ import {
   filtered,
   isFiltered,
   passes,
-  reviewing,
   stateOf,
   withDraft,
+  withReview,
   type ChoiceState,
   type DraftFilter,
   type Filters,
@@ -304,30 +304,35 @@ test.each<[ListFilter, Filters, string]>([
   },
 );
 
-test("reviewing_replaces_every_filter_with_reviewer_and_ready", () => {
+test("a_review_pick_keeps_every_filter_and_sets_only_the_order", () => {
   const anna: ReviewFor = { kind: "person", username: "anna" };
-  expect(reviewing(anna)).toEqual({
-    assignee: [],
-    reviewer: [included(anna)],
-    label: [],
-    draft: "ready",
-    review: anna,
-  });
-  expect(iids(reviewing(anna), null)).toEqual([1, 3]);
-  expect(reviewing({ kind: "me" })).toEqual({
-    ...NO_FILTERS,
-    reviewer: [included(ME)],
-    draft: "ready",
-    review: ME,
-  });
+  const set: Filters = {
+    assignee: [included(ME)],
+    reviewer: [excluded(person("sam"))],
+    label: [included(label("bug"))],
+    draft: "drafts",
+    review: null,
+  };
+  expect(withReview(set, anna)).toEqual({ ...set, review: anna });
+  expect(withReview({ ...set, review: anna }, ME)).toEqual({ ...set, review: ME });
+  expect(iids(withReview(LABELLED, anna), null)).toEqual(iids(LABELLED, null));
+});
+
+test("a_review_pick_with_no_filters_sets_only_the_order", () => {
+  expect(withReview(NO_FILTERS, ME)).toEqual({ ...NO_FILTERS, review: ME });
+  expect(iids(withReview(NO_FILTERS, ME), "sam")).toEqual([1, 2, 3, 4]);
 });
 
 test("a_filter_edit_keeps_the_review_order", () => {
-  const anna = reviewing({ kind: "person", username: "anna" });
-  const edited = cleared(withDraft(clicked(anna, "label", label("bug"), false), "all"), "reviewer");
+  const anna = withReview(NO_FILTERS, { kind: "person", username: "anna" });
+  const edited = cleared(
+    withDraft(clicked(anna, "label", label("bug"), false), "ready"),
+    "reviewer",
+  );
   expect(edited).toEqual({
     ...NO_FILTERS,
     label: [included(label("bug"))],
+    draft: "ready",
     review: { kind: "person", username: "anna" },
   });
   expect(clicked(anna, "assignee", ME, true).review).toEqual(anna.review);

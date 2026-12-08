@@ -1,0 +1,2 @@
+just mutants HEAD (filters.ts, mergeRequestFilters.ts, mergeRequestsText.ts): 432 killed, 0 timeout, 12 survived, 16 no coverage; score 93.91%
+
