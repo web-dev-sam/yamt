@@ -1,15 +1,1 @@
-{
-  "MrReviewLaunchDocs": {
-    "owned": [
-      "docs/architecture.md",
-      "docs/plan.md",
-      ".omp/skills/project-map/**",
-      ".omp/skills/ipc-contract/SKILL.md",
-      ".omp/skills/risk-register/SKILL.md",
-      ".omp/skills/rust-conventions/SKILL.md",
-      "CHANGELOG.md",
-      ".readmer/readme.json",
-      "README.md"
-    ]
-  }
-}
+{}
