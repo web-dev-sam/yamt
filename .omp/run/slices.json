@@ -41,7 +41,32 @@
       "frontend/scripts/app-session/args.test.ts",
       "frontend/scripts/app-session/startArgs.ts",
       "frontend/scripts/app-session/startArgs.test.ts",
-      "frontend/scripts/app-session/start.ts"
+      "frontend/scripts/app-session/start.ts",
+      "frontend/src/ui/diskChanges.test.ts",
+      "frontend/src/ui/listing.test.ts",
+      "frontend/src/ui/saving.test.ts",
+      "frontend/src/ui/stops.test.ts",
+      "frontend/src/ui/store.test.ts"
+    ]
+  },
+  "MrLaunchShellR1": {
+    "owned": [
+      "src-tauri/src/args.rs",
+      "src-tauri/src/args/**",
+      "src-tauri/src/lib.rs",
+      "src-tauri/src/start_environment.rs",
+      "src-tauri/src/login_path.rs",
+      "src-tauri/src/second_window.rs",
+      "src-tauri/src/merge_requests.rs",
+      "src-tauri/src/merge_requests/project.rs",
+      "src-tauri/src/merge_requests/tests.rs",
+      "src-tauri/src/merge_requests/tests/**",
+      "src-tauri/AGENTS.md",
+      "scripts/arch-check.sh",
+      "crates/merge-requests/src/**",
+      "crates/merge-requests/tests/**",
+      "crates/merge-requests/AGENTS.md",
+      ".vscode/tasks.json"
     ]
   }
 }
