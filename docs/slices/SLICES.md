@@ -17,8 +17,8 @@ before the labels, check icon 2 s on success, "Copy failed" in error colour on f
 | --- | ---------------------------------------- | --------- | ------- | -------- |
 | 1   | rust (`briefs/mr-copy-branch-rust.md`)   | rust-impl | done    | `3881d4cc` (+ bindings): `sourceBranch` on `MergeRequestRow`, list query + 15 fake list pages (distinct names, fork bare); 242 unit tests; mutants 2 caught, 1 unviable. Reviews pass; R1 `1b492b69` docs (#2694–#2698); re-reviews pass. Notes `MrCopyBranchRust*.md` |
 | 2   | web (`briefs/mr-copy-branch-web.md`)     | web-impl  | done    | `3946533b`: `MergeRequestBranchCopy.vue`, composable, `mergeRequestBranchText.ts` (granted: mergeRequestsText at 299 lines), `SUCCESS_SHOWN_MS` exported; 4920 TS tests; WebKit fixture dark+light: copies bare name (fork too), no page open, check/“Copy failed” 2 s. Correctness pass; R1 `a8b61755` (#2699 fence rename `mergeRequestBranchCopy.ts`, #2700–#2702); re-review pass. Notes `MrCopyBranchWeb*.md` |
-| 3   | docs keeper; final                       | mixed     | todo    |          |
-| 4   | owner check                              | human     | todo    |          |
+| 3   | docs keeper; final (`briefs/mr-copy-branch-verify.md`) | mixed | done | Docs `c4ac22f3` (architecture, plan #211, tree, ipc-contract, CHANGELOG; map-check ok). Final `MrCopyBranchFinal`: B fixture dark+light, C real app (!12 `feature`, !13 `snooze`, fork !8 `deploy-previews`, no page opened) pass; gate failed on `deny` (serde 1.0.229 yanked) → `940d2fa6` bump. Re-pass `MrCopyBranchFinalR1`: `just check` pass (1706 Rust + 4920 TS tests, hooks 18/18). Notes `MrCopyBranchFinal*.md` |
+| 4   | owner check                              | human     | handed over | merge-request list: click a row's copy icon after its `!iid · created …` line, paste: the bare source branch name |
 
 ## Release 0.7.9 (session 65, owner: "release patch")
 
