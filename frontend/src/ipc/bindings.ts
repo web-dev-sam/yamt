@@ -1201,6 +1201,8 @@ export type MergeRequestRow = {
 	size: ChangeSize | null,
 	/**  Whether it can be merged. */
 	readiness: Readiness,
+	/**  Its source branch's name as GitLab sends it, a fork's included. */
+	sourceBranch: string,
 	/**  Whether its branch lives in another project than its target, or in a deleted one. */
 	fromFork: boolean,
 };

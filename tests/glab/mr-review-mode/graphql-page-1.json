@@ -34,6 +34,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "card-reminders",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -72,6 +73,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "board-filters",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -104,6 +106,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "card-archive",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -136,6 +139,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "week-view",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -168,6 +172,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "export-csv",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -200,6 +205,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "swimlanes",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -238,6 +244,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "card-colours-v2",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -270,6 +277,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "import-trello",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null

@@ -6,6 +6,20 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Copy source branch name (session 66; owner: "in the mr list there should be a button to copy the origin source branch name of the MR")
+
+Request `docs/slices/request-mr-copy-branch.md` (rules 1–6, acceptance, non-goals); proposed plan #211; base
+`dac69607`. Shape given (OR13, owner may veto): bare `sourceBranch` (forks too), copy icon on the row's second line
+before the labels, check icon 2 s on success, "Copy failed" in error colour on failure. Order: rust → `just bindings`
+→ web (wires the window) → smoke ∥ reviews → docs keeper → final.
+
+| row | slice                                    | owner     | status  | evidence |
+| --- | ---------------------------------------- | --------- | ------- | -------- |
+| 1   | rust (`briefs/mr-copy-branch-rust.md`)   | rust-impl | review  | `sourceBranch` on `MergeRequestRow`, list query + 15 fake list pages (distinct names, fork bare); 242 unit tests; mutants 2 caught, 1 unviable; + bindings. Note `MrCopyBranchRust.md` |
+| 2   | web (`briefs/mr-copy-branch-web.md`)     | web-impl  | planned |          |
+| 3   | docs keeper; final                       | mixed     | todo    |          |
+| 4   | owner check                              | human     | todo    |          |
+
 ## Release 0.7.9 (session 65, owner: "release patch")
 
 0.7.9 = 0.7.8 plus the review-mode button's spinner while the order waits for discussions. The owner pushes `main`,

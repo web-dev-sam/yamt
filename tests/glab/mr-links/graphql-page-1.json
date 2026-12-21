@@ -16,6 +16,7 @@
             "conflicts": false,
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "snooze-reminder",
             "targetBranch": "main"
           },
           {
@@ -28,6 +29,7 @@
             "conflicts": false,
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "link-nothing",
             "targetBranch": "main"
           },
           {
@@ -40,6 +42,7 @@
             "conflicts": false,
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "links-timeout",
             "targetBranch": "main"
           },
           {
@@ -52,6 +55,7 @@
             "conflicts": false,
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "links-on-free",
             "targetBranch": "main"
           },
           {
@@ -64,6 +68,7 @@
             "conflicts": false,
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "link-commits",
             "targetBranch": "main"
           },
           {
@@ -76,6 +81,7 @@
             "conflicts": false,
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "no-description",
             "targetBranch": "main"
           }
         ]

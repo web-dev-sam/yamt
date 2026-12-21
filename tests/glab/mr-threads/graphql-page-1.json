@@ -38,6 +38,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "lock-archive-board",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -80,6 +81,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "lane-order",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null

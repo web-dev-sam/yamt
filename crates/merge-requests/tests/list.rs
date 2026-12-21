@@ -224,12 +224,12 @@ fn detailed_rows() -> Value {
           "labels": [colored("frontend", "#428BCA"), colored("bug", "#D9534F"), colourless],
           "openDiscussions": 0, "approvedBy": [chiara], "mayRerequest": true, "pipeline": no_jobs("passed"),
           "page": page_of(52), "size": { "additions": 0, "deletions": 0, "files": 0 },
-          "readiness": { "kind": "ready" }, "fromFork": false },
+          "readiness": { "kind": "ready" }, "sourceBranch": "colour-card-labels", "fromFork": false },
         { "iid": 51, "title": "Archive old boards", "hasDescription": false, "createdAt": "2026-10-31T15:30:00Z",
           "draft": false,
           "author": null, "assignees": [], "reviewers": [], "labels": [], "openDiscussions": 0, "approvedBy": [],
           "mayRerequest": true, "pipeline": null, "page": page_of(51), "size": null,
-          "readiness": { "kind": "checking" }, "fromFork": false },
+          "readiness": { "kind": "checking" }, "sourceBranch": "archive-old-boards", "fromFork": false },
         { "iid": 50, "title": "Keyboard shortcuts for cards", "hasDescription": false,
           "createdAt": "2026-10-30T08:45:00Z", "draft": false,
           "author": ben, "assignees": [dmitri],
@@ -238,7 +238,8 @@ fn detailed_rows() -> Value {
           "labels": [colored("frontend", "#428BCA")], "openDiscussions": 2, "approvedBy": [anna, sam],
           "mayRerequest": false, "pipeline": no_jobs("running"), "page": page_of(50),
           "size": { "additions": 52, "deletions": 6, "files": 2 },
-          "readiness": { "kind": "blocked", "reason": { "kind": "discussions" } }, "fromFork": false },
+          "readiness": { "kind": "blocked", "reason": { "kind": "discussions" } },
+          "sourceBranch": "keyboard-shortcuts", "fromFork": false },
     ])
 }
 

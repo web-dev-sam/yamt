@@ -116,6 +116,7 @@ struct Node {
     conflicts: bool,
     diff_stats: Option<Vec<FileStats>>,
     diff_refs: Option<IgnoredAny>,
+    source_branch: String,
     target_branch: String,
     diff_head_sha: Option<String>,
     source_project_id: Option<i64>,
@@ -233,6 +234,7 @@ fn row(
         page,
         size: change_size(files, node.diff_refs.is_some()),
         readiness: gitlab.readiness(),
+        source_branch: node.source_branch,
         from_fork: is_from_fork(node.source_project_id, node.target_project_id),
     };
     let to_check = RowToCheck {

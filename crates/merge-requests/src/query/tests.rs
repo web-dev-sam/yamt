@@ -7,7 +7,7 @@ fn the_query_is_one_line_with_balanced_braces_the_failed_job_limit_and_the_merge
     assert_eq!(query.matches('{').count(), query.matches('}').count());
     assert!(query.contains("first: 50)"), "{query}");
     let merge_fields = "resolvedDiscussionsCount detailedMergeStatus conflicts \
-         diffStats { additions deletions } diffRefs { baseSha } sourceProjectId targetProjectId targetBranch \
+         diffStats { additions deletions } diffRefs { baseSha } sourceProjectId targetProjectId sourceBranch targetBranch \
          diffHeadSha headPipeline";
     assert!(query.contains(merge_fields), "{query}");
 }

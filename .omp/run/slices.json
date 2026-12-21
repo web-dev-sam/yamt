@@ -1,1 +1,17 @@
-{}
+{
+  "MrCopyBranchRust": {
+    "owned": [
+      "crates/merge-requests/src/row.rs",
+      "crates/merge-requests/src/page.rs",
+      "crates/merge-requests/src/page/tests.rs",
+      "crates/merge-requests/src/list.rs",
+      "crates/merge-requests/src/query.rs",
+      "crates/merge-requests/src/query/tests.rs",
+      "crates/merge-requests/tests/**",
+      "crates/merge-requests/AGENTS.md",
+      "tests/glab/**/graphql-page-*.json",
+      "tests/glab/README.md"
+    ],
+    "readonly": ["**"]
+  }
+}

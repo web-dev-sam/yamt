@@ -80,6 +80,7 @@ fn snooze_a_reminder() -> MergeRequestRow {
         )),
         size: Some(size(64, 9, 4)),
         readiness: blocked(BlockedReason::PipelineMustPass),
+        source_branch: "snooze".to_owned(),
         from_fork: false,
     }
 }
@@ -87,7 +88,8 @@ fn snooze_a_reminder() -> MergeRequestRow {
 /// A node with GitLab's non-null fields, then `fields` over them.
 fn node_with(fields: &Value) -> Value {
     let mut node = json!({ "iid": "4", "title": "t", "createdAt": "2026-01-01T00:00:00Z", "draft": false,
-        "conflicts": false, "targetBranch": "main", "sourceProjectId": 1, "targetProjectId": 1 });
+        "conflicts": false, "sourceBranch": "feature/login-form", "targetBranch": "main",
+        "sourceProjectId": 1, "targetProjectId": 1 });
     for (name, value) in fields.as_object().unwrap() {
         node[name] = value.clone();
     }
@@ -443,6 +445,37 @@ fn a_negative_count_is_0_a_huge_sum_saturates_and_another_or_no_source_project_i
     assert!(!counted.from_fork);
     assert!(row_with(&json!({ "sourceProjectId": 2, "targetProjectId": 1 })).from_fork);
     assert!(row_with(&json!({ "sourceProjectId": null })).from_fork);
+}
+
+#[test]
+fn each_row_carries_its_source_branch_as_sent_a_fork_s_bare_name_included() {
+    let first = parsed(PAGE_1, &taskboard(Some(ORIGIN))).unwrap();
+    let last = parsed(PAGE_2, &taskboard(Some(ORIGIN))).unwrap();
+    let branches: Vec<(&str, bool)> = first
+        .rows
+        .iter()
+        .chain(&last.rows)
+        .map(|row| (row.source_branch.as_str(), row.from_fork))
+        .collect();
+
+    let expected = [
+        ("snooze", false),
+        ("feature", false),
+        ("reminder-settings", false),
+        ("archive-finished-boards", false),
+        ("deploy-previews", true),
+    ];
+    assert_eq!(branches, expected);
+}
+
+#[test]
+fn a_node_without_a_source_branch_fails_the_page() {
+    let mut node = node_with(&json!({}));
+    node.as_object_mut().unwrap().remove("sourceBranch");
+
+    let error = last_page_of(&json!([node])).err().unwrap();
+
+    assert!(error.contains("sourceBranch"), "{error}");
 }
 
 #[test]

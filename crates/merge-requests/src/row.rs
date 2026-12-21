@@ -233,6 +233,8 @@ pub struct MergeRequestRow {
     pub size: Option<ChangeSize>,
     /// Whether it can be merged.
     pub readiness: Readiness,
+    /// Its source branch's name as GitLab sends it, a fork's included.
+    pub source_branch: String,
     /// Whether its branch lives in another project than its target, or in a deleted one.
     pub from_fork: bool,
 }

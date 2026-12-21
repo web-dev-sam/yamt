@@ -171,6 +171,7 @@ mod tests {
             page: None,
             size: None,
             readiness: Readiness::Ready,
+            source_branch: format!("feature/{iid}"),
             from_fork: false,
         }
     }

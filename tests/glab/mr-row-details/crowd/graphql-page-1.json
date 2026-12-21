@@ -40,6 +40,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "team-board",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null

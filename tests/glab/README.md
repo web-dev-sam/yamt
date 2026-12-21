@@ -134,7 +134,10 @@ answered: <address or endpoint>            (a picture or a job's log, after its 
   user `sam`. Page 1: !13 (failed pipeline, two failed jobs, `lint` allowed to fail; `CI_MUST_PASS`), !12 (passed, 2
   approvals, 1 open discussion; `MERGEABLE`), !11 (a draft, "Draft: …", running; `DRAFT_STATUS` and conflicts), more
   to come (`page-2`); page 2: !9 (no pipeline; `NEED_REBASE`, no diff stats), !8 (manual; no merge status, from a
-  fork), the last. Details over GraphQL (`graphql-merge-request-<iid>.json`: `state`, `title`, `sourceBranch`,
+  fork), the last; each list node's `sourceBranch` is the one its details answer names (!13 `snooze`, !12 `feature`),
+  !11 `reminder-settings`, !9 `archive-finished-boards`, !8 the fork's bare `deploy-previews`; every other recorded
+  list page gives each node its own `sourceBranch` too. Details over GraphQL (`graphql-merge-request-<iid>.json`:
+  `state`, `title`, `sourceBranch`,
   `targetBranch`, `sourceProjectId`, `targetProjectId`, `sourceProject { namespace { fullPath } }`, `diffRefs`), all
   from `scripts/range-repo.sh`'s merge base `531ea52` and, but for !17, into `main`, every one but !18 and !19 from
   project 7 itself: !12 ("Reminders before a card is due", `feature`) ends at `feature` (`9c1ba3f`), !13 ("Snooze a

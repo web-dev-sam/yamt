@@ -25,6 +25,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "sort-cards-by-due-date",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": {
@@ -85,6 +86,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "archive-finished-boards",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": {
@@ -121,6 +123,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 2,
             "targetProjectId": 7,
+            "sourceBranch": "dark-card-colours",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": {

@@ -29,6 +29,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "due-dates-on-cards",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -52,6 +53,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "card-colours",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -75,6 +77,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "archive-old-boards",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -102,6 +105,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "board-search",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null
@@ -125,6 +129,7 @@
             "diffRefs": { "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85" },
             "sourceProjectId": 7,
             "targetProjectId": 7,
+            "sourceBranch": "card-templates",
             "targetBranch": "main",
             "diffHeadSha": null,
             "headPipeline": null

@@ -69,9 +69,10 @@ const SET_REVIEWERS_MUTATION: &str = "mutation SetReviewers($projectPath: ID!, $
 
 /// One page of the project's open merge requests, newest created first, each with its description (only whether it
 /// holds more than white space reaches the window), its latest pipeline's failed jobs (the latest run of each), its
-/// merge status and size, its people, labels and your permission to update it, and its target branch and head commit
-/// for the local conflict check; 172 of GitLab's complexity limit of 250, measured logged in on gitlab.com on
-/// 2026-11-04 (`docs/slices/briefs/mr-row-details-rust.md`; `.omp/run/notes/MrOverviewDesign.md` §2.2,
+/// merge status and size, its people, labels and your permission to update it, its source branch's name to copy, and
+/// its target branch and head commit for the local conflict check; 172 of GitLab's complexity limit of 250, measured
+/// logged in on gitlab.com on 2026-11-04, before the one scalar field `sourceBranch` was added
+/// (`docs/slices/briefs/mr-row-details-rust.md`; `.omp/run/notes/MrOverviewDesign.md` §2.2,
 /// `docs/slices/briefs/mr-conflicts-design.md` §1, `docs/slices/briefs/local-conflicts-design.md` §1,
 /// `docs/slices/briefs/mr-row-details-design.md` §1.1, `docs/slices/briefs/mr-description-design.md` §1.3). One line,
 /// so the fake glab logs each call on one line.
@@ -93,7 +94,7 @@ fn list_query() -> String {
          userPermissions {{ updateMergeRequest }} \
          resolvableDiscussionsCount resolvedDiscussionsCount \
          detailedMergeStatus conflicts diffStats {{ additions deletions }} diffRefs {{ baseSha }} \
-         sourceProjectId targetProjectId targetBranch diffHeadSha \
+         sourceProjectId targetProjectId sourceBranch targetBranch diffHeadSha \
          headPipeline {{ status \
          jobs(statuses: [FAILED], retried: false, first: {MAX_FAILED_JOBS}) {{ \
          pageInfo {{ hasNextPage }} nodes {{ name allowFailure webPath stage {{ name }} }} }} }} \
