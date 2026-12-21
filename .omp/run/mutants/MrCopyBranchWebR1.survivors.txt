@@ -1,0 +1,2 @@
+just mutants HEAD — 29 mutants: 27 killed, 0 survived, 2 no coverage (score 93.10, covered 100.00)
+frontend/src/ui/mergeRequestBranchCopy.ts:43 ConditionalExpression/BlockStatement on the `default: { const _exhaustive: never … }` arm — equivalent: the branch cannot be reached, because the `never` check (TS3) leaves no value for it

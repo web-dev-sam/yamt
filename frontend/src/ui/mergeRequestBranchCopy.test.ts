@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { effectScope, shallowRef } from "vue";
 
 import { log } from "../ipc";
+import { useBranchCopy } from "./mergeRequestBranchCopy";
 import { COPY_FAILED_WORD } from "./rangeText";
-import { useBranchCopy } from "./useBranchCopy";
 
 const SHOWN_MS = 2_000;
 const BRANCH = "639-show-overdue-cards-in-red";
@@ -39,10 +39,10 @@ function mounted(branch: () => string) {
 }
 
 function shown(copy: {
-  readonly copying: { readonly value: string };
+  readonly outcome: { readonly value: string };
   readonly title: { readonly value: string };
 }): [string, string] {
-  return [copy.copying.value, copy.title.value];
+  return [copy.outcome.value, copy.title.value];
 }
 
 test("a copy writes the bare branch, shows Copied for two seconds, then the copy words again", async () => {
@@ -53,7 +53,7 @@ test("a copy writes the bare branch, shows Copied for two seconds, then the copy
   expect(writeText.mock.calls).toEqual([[BRANCH]]);
   expect(shown(copy)).toEqual(["copied", `Copied ${BRANCH}`]);
   vi.advanceTimersByTime(SHOWN_MS - 1);
-  expect(copy.copying.value).toBe("copied");
+  expect(copy.outcome.value).toBe("copied");
   vi.advanceTimersByTime(1);
   expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
   expect(log.warn).not.toHaveBeenCalled();
@@ -65,9 +65,9 @@ test("a second copy while Copied shows restarts the two seconds", async () => {
   vi.advanceTimersByTime(SHOWN_MS / 2);
   await copy.copy();
   vi.advanceTimersByTime(SHOWN_MS - 1);
-  expect(copy.copying.value).toBe("copied");
+  expect(copy.outcome.value).toBe("copied");
   vi.advanceTimersByTime(1);
-  expect(copy.copying.value).toBe("ready");
+  expect(copy.outcome.value).toBe("ready");
   expect(writeText).toHaveBeenCalledTimes(2);
 });
 
@@ -79,7 +79,7 @@ test("a refused clipboard shows Copy failed for two seconds and logs it", async 
   expect(shown(copy)).toEqual(["failed", COPY_FAILED_WORD]);
   expect(log.warn).toHaveBeenCalledWith("mergeRequests.copy_branch_failed");
   vi.advanceTimersByTime(SHOWN_MS - 1);
-  expect(copy.copying.value).toBe("failed");
+  expect(copy.outcome.value).toBe("failed");
   vi.advanceTimersByTime(1);
   expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
 });

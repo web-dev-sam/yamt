@@ -2,12 +2,12 @@
 import Check from "~icons/lucide/check";
 import Copy from "~icons/lucide/copy";
 
+import { useBranchCopy } from "./mergeRequestBranchCopy";
 import { vTooltip } from "./tooltip";
-import { useBranchCopy } from "./useBranchCopy";
 
 const props = defineProps<{ branch: string }>();
 
-const { copying, title, copy } = useBranchCopy(() => props.branch);
+const { outcome, title, copy } = useBranchCopy(() => props.branch);
 </script>
 
 <template>
@@ -17,10 +17,10 @@ const { copying, title, copy } = useBranchCopy(() => props.branch);
     data-row-control
     :aria-label="title"
     class="shrink-0 cursor-pointer rounded p-1 hover:bg-hover"
-    :class="{ 'text-problem-error': copying === 'failed' }"
+    :class="{ 'text-problem-error': outcome === 'failed' }"
     @click.stop="copy"
   >
-    <Check v-if="copying === 'copied'" class="size-4" aria-hidden="true" />
+    <Check v-if="outcome === 'copied'" class="size-4" aria-hidden="true" />
     <Copy v-else class="size-4" aria-hidden="true" />
   </button>
 </template>

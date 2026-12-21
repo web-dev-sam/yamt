@@ -14,27 +14,26 @@ import { copiedBranchTitle, copyBranchTitle } from "./mergeRequestBranchText";
 import { SUCCESS_SHOWN_MS } from "./mergeRequestToasts";
 import { COPY_FAILED_WORD } from "./rangeText";
 
-type BranchCopying = "ready" | "copied" | "failed";
+type CopyOutcome = "ready" | "copied" | "failed";
 
 interface BranchCopy {
-  readonly copying: Readonly<ShallowRef<BranchCopying>>;
+  readonly outcome: Readonly<ShallowRef<CopyOutcome>>;
   readonly title: ComputedRef<string>;
   readonly copy: () => Promise<void>;
 }
 
-/** A merge request's source branch copy: its words, and the copy's outcome shown for the success toast's time. */
 export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
-  const copying = shallowRef<BranchCopying>("ready");
+  const outcome = shallowRef<CopyOutcome>("ready");
   const shown = useTimeoutFn(
     () => {
-      copying.value = "ready";
+      outcome.value = "ready";
     },
     SUCCESS_SHOWN_MS,
     { immediate: false },
   );
 
   const title = computed(() => {
-    switch (copying.value) {
+    switch (outcome.value) {
       case "ready":
         return copyBranchTitle(toValue(branch));
       case "copied":
@@ -42,7 +41,7 @@ export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
       case "failed":
         return COPY_FAILED_WORD;
       default: {
-        const _exhaustive: never = copying.value;
+        const _exhaustive: never = outcome.value;
         return _exhaustive;
       }
     }
@@ -50,12 +49,12 @@ export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
 
   async function copy(): Promise<void> {
     const copied = await copyOrSelect(toValue(branch), null);
-    copying.value = copied ? "copied" : "failed";
+    outcome.value = copied ? "copied" : "failed";
     shown.start();
     if (!copied) {
       log.warn("mergeRequests.copy_branch_failed");
     }
   }
 
-  return { copying, title, copy };
+  return { outcome, title, copy };
 }

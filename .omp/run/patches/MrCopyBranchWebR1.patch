@@ -1,0 +1,181 @@
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index d6cc57d..e89b6b1 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -102,4 +102,4 @@ A merge request's links (request `docs/slices/request-mr-links.md`, design `docs
+ 
+ A hover box control the page removes while it may hold focus (the links box's Retry, a people line's re-request or menu after a reply) is preceded by `useHoverBox`'s `keepFocus()`: focus inside the box moves to the box, because the HTML focus fixup after a removal sends no focusout and the box would stay held. The spans of a box line button (links, discussions) are separated by a `{{ " " }}` text node, so its accessible name reads "#12 Snooze a reminder Closed"; `gap` keeps the visual spacing (Vue's whitespace condensing drops the template's own line breaks between them).
+ 
+-A row's source branch copy (request `docs/slices/request-mr-copy-branch.md`, plan §2 #211): `MergeRequestBranchCopy.vue`, a `data-row-control` icon button between the meta line and the labels, copies `row.sourceBranch` through `useBranchCopy.ts` (`copyOrSelect`; the check and `copiedBranchTitle`, or the error colour and `COPY_FAILED_WORD`, for `SUCCESS_SHOWN_MS`, restarted by each click).
++A row's source branch copy (request `docs/slices/request-mr-copy-branch.md`, plan §2 #211): `MergeRequestBranchCopy.vue`, a `data-row-control` icon button between the meta line and the labels, copies `row.sourceBranch` through `useBranchCopy` in `mergeRequestBranchCopy.ts` (`copyOrSelect`; the check and `copiedBranchTitle`, or the error colour and `COPY_FAILED_WORD`, for `SUCCESS_SHOWN_MS`, restarted by each click).
+diff --git a/frontend/src/ui/MergeRequestBranchCopy.vue b/frontend/src/ui/MergeRequestBranchCopy.vue
+index b2e99a5..9e306cb 100644
+--- a/frontend/src/ui/MergeRequestBranchCopy.vue
++++ b/frontend/src/ui/MergeRequestBranchCopy.vue
+@@ -2,12 +2,12 @@
+ import Check from "~icons/lucide/check";
+ import Copy from "~icons/lucide/copy";
+ 
++import { useBranchCopy } from "./mergeRequestBranchCopy";
+ import { vTooltip } from "./tooltip";
+-import { useBranchCopy } from "./useBranchCopy";
+ 
+ const props = defineProps<{ branch: string }>();
+ 
+-const { copying, title, copy } = useBranchCopy(() => props.branch);
++const { outcome, title, copy } = useBranchCopy(() => props.branch);
+ </script>
+ 
+ <template>
+@@ -17,10 +17,10 @@ const { copying, title, copy } = useBranchCopy(() => props.branch);
+     data-row-control
+     :aria-label="title"
+     class="shrink-0 cursor-pointer rounded p-1 hover:bg-hover"
+-    :class="{ 'text-problem-error': copying === 'failed' }"
++    :class="{ 'text-problem-error': outcome === 'failed' }"
+     @click.stop="copy"
+   >
+-    <Check v-if="copying === 'copied'" class="size-4" aria-hidden="true" />
++    <Check v-if="outcome === 'copied'" class="size-4" aria-hidden="true" />
+     <Copy v-else class="size-4" aria-hidden="true" />
+   </button>
+ </template>
+diff --git a/frontend/src/ui/useBranchCopy.test.ts b/frontend/src/ui/mergeRequestBranchCopy.test.ts
+similarity index 89%
+rename from frontend/src/ui/useBranchCopy.test.ts
+rename to frontend/src/ui/mergeRequestBranchCopy.test.ts
+index 724aab5..8aa3311 100644
+--- a/frontend/src/ui/useBranchCopy.test.ts
++++ b/frontend/src/ui/mergeRequestBranchCopy.test.ts
+@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
+ import { effectScope, shallowRef } from "vue";
+ 
+ import { log } from "../ipc";
++import { useBranchCopy } from "./mergeRequestBranchCopy";
+ import { COPY_FAILED_WORD } from "./rangeText";
+-import { useBranchCopy } from "./useBranchCopy";
+ 
+ const SHOWN_MS = 2_000;
+ const BRANCH = "639-show-overdue-cards-in-red";
+@@ -39,10 +39,10 @@ function mounted(branch: () => string) {
+ }
+ 
+ function shown(copy: {
+-  readonly copying: { readonly value: string };
++  readonly outcome: { readonly value: string };
+   readonly title: { readonly value: string };
+ }): [string, string] {
+-  return [copy.copying.value, copy.title.value];
++  return [copy.outcome.value, copy.title.value];
+ }
+ 
+ test("a copy writes the bare branch, shows Copied for two seconds, then the copy words again", async () => {
+@@ -53,7 +53,7 @@ test("a copy writes the bare branch, shows Copied for two seconds, then the copy
+   expect(writeText.mock.calls).toEqual([[BRANCH]]);
+   expect(shown(copy)).toEqual(["copied", `Copied ${BRANCH}`]);
+   vi.advanceTimersByTime(SHOWN_MS - 1);
+-  expect(copy.copying.value).toBe("copied");
++  expect(copy.outcome.value).toBe("copied");
+   vi.advanceTimersByTime(1);
+   expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
+   expect(log.warn).not.toHaveBeenCalled();
+@@ -65,9 +65,9 @@ test("a second copy while Copied shows restarts the two seconds", async () => {
+   vi.advanceTimersByTime(SHOWN_MS / 2);
+   await copy.copy();
+   vi.advanceTimersByTime(SHOWN_MS - 1);
+-  expect(copy.copying.value).toBe("copied");
++  expect(copy.outcome.value).toBe("copied");
+   vi.advanceTimersByTime(1);
+-  expect(copy.copying.value).toBe("ready");
++  expect(copy.outcome.value).toBe("ready");
+   expect(writeText).toHaveBeenCalledTimes(2);
+ });
+ 
+@@ -79,7 +79,7 @@ test("a refused clipboard shows Copy failed for two seconds and logs it", async
+   expect(shown(copy)).toEqual(["failed", COPY_FAILED_WORD]);
+   expect(log.warn).toHaveBeenCalledWith("mergeRequests.copy_branch_failed");
+   vi.advanceTimersByTime(SHOWN_MS - 1);
+-  expect(copy.copying.value).toBe("failed");
++  expect(copy.outcome.value).toBe("failed");
+   vi.advanceTimersByTime(1);
+   expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
+ });
+diff --git a/frontend/src/ui/useBranchCopy.ts b/frontend/src/ui/mergeRequestBranchCopy.ts
+similarity index 72%
+rename from frontend/src/ui/useBranchCopy.ts
+rename to frontend/src/ui/mergeRequestBranchCopy.ts
+index d2ea702..47caf11 100644
+--- a/frontend/src/ui/useBranchCopy.ts
++++ b/frontend/src/ui/mergeRequestBranchCopy.ts
+@@ -14,27 +14,26 @@ import { copiedBranchTitle, copyBranchTitle } from "./mergeRequestBranchText";
+ import { SUCCESS_SHOWN_MS } from "./mergeRequestToasts";
+ import { COPY_FAILED_WORD } from "./rangeText";
+ 
+-type BranchCopying = "ready" | "copied" | "failed";
++type CopyOutcome = "ready" | "copied" | "failed";
+ 
+ interface BranchCopy {
+-  readonly copying: Readonly<ShallowRef<BranchCopying>>;
++  readonly outcome: Readonly<ShallowRef<CopyOutcome>>;
+   readonly title: ComputedRef<string>;
+   readonly copy: () => Promise<void>;
+ }
+ 
+-/** A merge request's source branch copy: its words, and the copy's outcome shown for the success toast's time. */
+ export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
+-  const copying = shallowRef<BranchCopying>("ready");
++  const outcome = shallowRef<CopyOutcome>("ready");
+   const shown = useTimeoutFn(
+     () => {
+-      copying.value = "ready";
++      outcome.value = "ready";
+     },
+     SUCCESS_SHOWN_MS,
+     { immediate: false },
+   );
+ 
+   const title = computed(() => {
+-    switch (copying.value) {
++    switch (outcome.value) {
+       case "ready":
+         return copyBranchTitle(toValue(branch));
+       case "copied":
+@@ -42,7 +41,7 @@ export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
+       case "failed":
+         return COPY_FAILED_WORD;
+       default: {
+-        const _exhaustive: never = copying.value;
++        const _exhaustive: never = outcome.value;
+         return _exhaustive;
+       }
+     }
+@@ -50,12 +49,12 @@ export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
+ 
+   async function copy(): Promise<void> {
+     const copied = await copyOrSelect(toValue(branch), null);
+-    copying.value = copied ? "copied" : "failed";
++    outcome.value = copied ? "copied" : "failed";
+     shown.start();
+     if (!copied) {
+       log.warn("mergeRequests.copy_branch_failed");
+     }
+   }
+ 
+-  return { copying, title, copy };
++  return { outcome, title, copy };
+ }
+diff --git a/frontend/src/ui/mergeRequestBranchText.ts b/frontend/src/ui/mergeRequestBranchText.ts
+index ad98008..4c65e10 100644
+--- a/frontend/src/ui/mergeRequestBranchText.ts
++++ b/frontend/src/ui/mergeRequestBranchText.ts
+@@ -1,7 +1,9 @@
++import { COPIED } from "./serverText";
++
+ export function copyBranchTitle(branch: string): string {
+   return `Copy source branch name: ${branch}`;
+ }
+ 
+ export function copiedBranchTitle(branch: string): string {
+-  return `Copied ${branch}`;
++  return `${COPIED} ${branch}`;
+ }
