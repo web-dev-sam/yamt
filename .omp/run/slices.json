@@ -1,16 +1,23 @@
 {
-  "MrCopyBranchRust": {
+  "MrCopyBranchRustR1": {
+    "owned": ["crates/merge-requests/AGENTS.md", "tests/glab/README.md"],
+    "readonly": ["**"]
+  },
+  "MrCopyBranchWeb": {
     "owned": [
-      "crates/merge-requests/src/row.rs",
-      "crates/merge-requests/src/page.rs",
-      "crates/merge-requests/src/page/tests.rs",
-      "crates/merge-requests/src/list.rs",
-      "crates/merge-requests/src/query.rs",
-      "crates/merge-requests/src/query/tests.rs",
-      "crates/merge-requests/tests/**",
-      "crates/merge-requests/AGENTS.md",
-      "tests/glab/**/graphql-page-*.json",
-      "tests/glab/README.md"
+      "frontend/src/ui/MergeRequestRow.vue",
+      "frontend/src/ui/MergeRequestBranchCopy.vue",
+      "frontend/src/ui/mergeRequestsText.ts",
+      "frontend/src/ui/mergeRequestsText.test.ts",
+      "frontend/src/ui/MergeRequestsPage.test.ts",
+      "frontend/src/ui/mergeRequestRowReplyText.test.ts",
+      "frontend/src/ipc/fixtureMergeRequestData.ts",
+      "frontend/src/ipc/fixtureMergeRequestData.test.ts",
+      "frontend/src/ipc/mergeRequestDomain.test.ts",
+      "frontend/src/ipc/tauriMergeRequests.test.ts",
+      "frontend/src/mergeRequests/internal/*.test.ts",
+      "frontend/src/ui/AGENTS.md",
+      "frontend/src/ui/mergeRequestToasts.ts"
     ],
     "readonly": ["**"]
   }
