@@ -2,7 +2,7 @@ import { shallowRef, type ShallowRef } from "vue";
 
 import type { MergeRequestIid, MergeRequestRow } from "../ipc";
 
-const SUCCESS_SHOWN_MS = 2_000;
+export const SUCCESS_SHOWN_MS = 2_000;
 const REFUSAL_SHOWN_MS = 5_000;
 const MOST_TOASTS = 4;
 

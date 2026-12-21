@@ -1,0 +1,372 @@
+diff --git a/frontend/src/ipc/fixtureMergeRequestData.test.ts b/frontend/src/ipc/fixtureMergeRequestData.test.ts
+index 5463ac9..62de5e4 100644
+--- a/frontend/src/ipc/fixtureMergeRequestData.test.ts
++++ b/frontend/src/ipc/fixtureMergeRequestData.test.ts
+@@ -68,6 +68,15 @@ test("the readiness cycle holds each of its eight positions with their conflict
+   ]);
+ });
+ 
++test("every row has its own bare source branch, a fork's too (catches a branch shared by two rows)", () => {
++  const rows = fixtureRows(0, LISTED);
++  const branches = rows.map((row) => row.sourceBranch);
++  expect(new Set(branches).size).toBe(LISTED);
++  expect(rowOf(rows, 640).sourceBranch).toBe("640-snooze-a-reminder");
++  expect(rowOf(rows, 639).sourceBranch).toBe("639-show-overdue-cards-in-red");
++  expect(rowOf(rows, 638).sourceBranch).toBe("638-keep-the-board-s-scroll-position-on-reload");
++});
++
+ test("every fifth row has no size and the others grow with the row (catches a size cycle off by one)", () => {
+   const rows = fixtureRows(0, LISTED);
+   expect(rowOf(rows, 636).size).toBeNull();
+diff --git a/frontend/src/ipc/fixtureMergeRequestData.ts b/frontend/src/ipc/fixtureMergeRequestData.ts
+index 92bd7cb..8512a5d 100644
+--- a/frontend/src/ipc/fixtureMergeRequestData.ts
++++ b/frontend/src/ipc/fixtureMergeRequestData.ts
+@@ -286,6 +286,7 @@ function row(index: number): Generated.MergeRequestRow {
+     page: `${ORIGIN}/-/merge_requests/${iid}`,
+     size: size(index),
+     readiness: readiness(index, draft),
++    sourceBranch: `${iid}-${title.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-")}`,
+     fromFork: index % READINESS.length === FORK_AT,
+   };
+ }
+diff --git a/frontend/src/ipc/mergeRequestDomain.test.ts b/frontend/src/ipc/mergeRequestDomain.test.ts
+index baceea3..a3db32c 100644
+--- a/frontend/src/ipc/mergeRequestDomain.test.ts
++++ b/frontend/src/ipc/mergeRequestDomain.test.ts
+@@ -59,6 +59,7 @@ const ROW: Generated.MergeRequestRow = {
+       notText: 0,
+     },
+   },
++  sourceBranch: "snooze-reminder",
+   fromFork: true,
+ };
+ 
+diff --git a/frontend/src/ipc/tauriMergeRequests.test.ts b/frontend/src/ipc/tauriMergeRequests.test.ts
+index de536d9..7c5161c 100644
+--- a/frontend/src/ipc/tauriMergeRequests.test.ts
++++ b/frontend/src/ipc/tauriMergeRequests.test.ts
+@@ -65,6 +65,7 @@ const ROW: Generated.MergeRequestRow = {
+   page: null,
+   size: null,
+   readiness: { kind: "blocked", reason: { kind: "other", status: "MERGE_TRAIN_STUCK" } },
++  sourceBranch: "12-show-overdue-cards-in-red",
+   fromFork: false,
+ };
+ 
+diff --git a/frontend/src/ui/AGENTS.md b/frontend/src/ui/AGENTS.md
+index f7a5502..d6cc57d 100644
+--- a/frontend/src/ui/AGENTS.md
++++ b/frontend/src/ui/AGENTS.md
+@@ -101,3 +101,5 @@ A merge request's description (request `docs/slices/request-mr-description.md`,
+ A merge request's links (request `docs/slices/request-mr-links.md`, design `docs/slices/briefs/mr-links-design.md` option A, plan §2 #176, #177, RK70): the row's links column (`w-7`, directly after the info column and before the CI box, always rendered so the column stays) holds `MergeRequestLinks.vue` only when `row.hasDescription`: Lucide `link` opening a hover box (`useHoverBox`, the discussions box's rules and look; `@click.stop`, so a click never opens the row's page). Its state is the slice's `links` (`mergeRequestLinks.ts`, written only by its queue: one call at a time, newest ask first, dropped with the list on a refresh); `useRowLinks` asks when the box opens and the row has no entry or a failed one, and Retry calls `keepFocus()` (below), then `askLinks(iid)`. Every word and line is `mergeRequestLinkLines.ts` `linkBox(load, platform)`: "Loading…", the empty sentence, the failure sentence (`linksFailedText`, `problemText` step `links` for a thrown call; the glab Retry sentences are `glab.ts` `glabRetryText`, shared with the description panel) with Retry, or the non-empty groups Epics, Issues, Commits; a line (group icon, reference, title and "Closed", or "Not found or no access") calls `openPage("link", page)` and the box stays; an issue GitLab shows with a parent has a second button (Lucide `arrow-up-to-line`, `parentTooltip`) opening the parent's page.
+ 
+ A hover box control the page removes while it may hold focus (the links box's Retry, a people line's re-request or menu after a reply) is preceded by `useHoverBox`'s `keepFocus()`: focus inside the box moves to the box, because the HTML focus fixup after a removal sends no focusout and the box would stay held. The spans of a box line button (links, discussions) are separated by a `{{ " " }}` text node, so its accessible name reads "#12 Snooze a reminder Closed"; `gap` keeps the visual spacing (Vue's whitespace condensing drops the template's own line breaks between them).
++
++A row's source branch copy (request `docs/slices/request-mr-copy-branch.md`, plan §2 #211): `MergeRequestBranchCopy.vue`, a `data-row-control` icon button between the meta line and the labels, copies `row.sourceBranch` through `useBranchCopy.ts` (`copyOrSelect`; the check and `copiedBranchTitle`, or the error colour and `COPY_FAILED_WORD`, for `SUCCESS_SHOWN_MS`, restarted by each click).
+diff --git a/frontend/src/ui/MergeRequestBranchCopy.vue b/frontend/src/ui/MergeRequestBranchCopy.vue
+new file mode 100644
+index 0000000..b2e99a5
+--- /dev/null
++++ b/frontend/src/ui/MergeRequestBranchCopy.vue
+@@ -0,0 +1,26 @@
++<script setup lang="ts">
++import Check from "~icons/lucide/check";
++import Copy from "~icons/lucide/copy";
++
++import { vTooltip } from "./tooltip";
++import { useBranchCopy } from "./useBranchCopy";
++
++const props = defineProps<{ branch: string }>();
++
++const { copying, title, copy } = useBranchCopy(() => props.branch);
++</script>
++
++<template>
++  <button
++    v-tooltip="title"
++    type="button"
++    data-row-control
++    :aria-label="title"
++    class="shrink-0 cursor-pointer rounded p-1 hover:bg-hover"
++    :class="{ 'text-problem-error': copying === 'failed' }"
++    @click.stop="copy"
++  >
++    <Check v-if="copying === 'copied'" class="size-4" aria-hidden="true" />
++    <Copy v-else class="size-4" aria-hidden="true" />
++  </button>
++</template>
+diff --git a/frontend/src/ui/MergeRequestRow.vue b/frontend/src/ui/MergeRequestRow.vue
+index 188c9d1..4a0b9d1 100644
+--- a/frontend/src/ui/MergeRequestRow.vue
++++ b/frontend/src/ui/MergeRequestRow.vue
+@@ -20,6 +20,7 @@ import {
+ } from "../mergeRequests";
+ import CiStatusBox from "./CiStatusBox.vue";
+ import type { RowActing } from "./mergeRequestActions";
++import MergeRequestBranchCopy from "./MergeRequestBranchCopy.vue";
+ import { SHOW_DESCRIPTION } from "./mergeRequestDescriptionText";
+ import MergeRequestDiscussions from "./MergeRequestDiscussions.vue";
+ import MergeRequestDueDate from "./MergeRequestDueDate.vue";
+@@ -148,6 +149,7 @@ function act(): void {
+               ></template
+             >
+           </p>
++          <MergeRequestBranchCopy :branch="row.sourceBranch" />
+           <MergeRequestLabels :labels="row.labels" />
+         </div>
+       </div>
+diff --git a/frontend/src/ui/MergeRequestsPage.test.ts b/frontend/src/ui/MergeRequestsPage.test.ts
+index 283c592..7e82a58 100644
+--- a/frontend/src/ui/MergeRequestsPage.test.ts
++++ b/frontend/src/ui/MergeRequestsPage.test.ts
+@@ -11,6 +11,7 @@ import {
+   type MergeRequestIid,
+ } from "../ipc";
+ import { reviewFailedText, reviewSortedText } from "../mergeRequests";
++import { copyBranchTitle } from "./mergeRequestBranchText";
+ import { createMergeRequests, type MergeRequests } from "./mergeRequests";
+ import { registerMergeRequests } from "./mergeRequestsStore";
+ import {
+@@ -353,3 +354,28 @@ test("the_discussions_button_sits_in_the_header_right_of_the_title_and_opens_the
+     'aria-pressed="false"',
+   );
+ });
++
++test("each_row_has_a_branch_copy_row_control_after_its_meta_line_and_before_its_labels", async () => {
++  slice.show();
++  await vi.advanceTimersByTimeAsync(0);
++  await slice.refresh();
++  const html = await page();
++  const fork = slice.rows.value.find((row) => row.fromFork && row.labels.length > 0);
++  if (fork === undefined) {
++    throw new Error("the fixture lists a labelled fork row");
++  }
++  const start = html.lastIndexOf("<li", html.indexOf(`>!${fork.iid}<`));
++  const row = html.slice(start, html.indexOf("</li>", start));
++  const words = copyBranchTitle(fork.sourceBranch);
++  const label = row.indexOf(`aria-label="${attribute(words)}"`);
++  const button = row.slice(row.lastIndexOf("<button", label), row.indexOf("</button>", label));
++
++  expect(fork.sourceBranch).toBe(`${fork.iid}-show-overdue-cards-in-red`);
++  expect(button).toContain("data-row-control");
++  expect(button).toContain(`data-tooltip="${attribute(words)}"`);
++  expect(button).toContain("shrink-0");
++  expect(button).not.toContain("text-problem-error");
++  expect(row.indexOf("</p>")).toBeLessThan(label);
++  expect(label).toBeLessThan(row.indexOf(attribute(fork.labels[0]?.title ?? "")));
++  expect(html.split("Copy source branch name: ")).toHaveLength(slice.rows.value.length * 2 + 1);
++});
+diff --git a/frontend/src/ui/mergeRequestBranchText.test.ts b/frontend/src/ui/mergeRequestBranchText.test.ts
+new file mode 100644
+index 0000000..33af971
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestBranchText.test.ts
+@@ -0,0 +1,10 @@
++import { expect, test } from "vitest";
++
++import { copiedBranchTitle, copyBranchTitle } from "./mergeRequestBranchText";
++
++test("the branch copy's words name the branch it copies, and what it copied (request rules 3, 4)", () => {
++  expect(copyBranchTitle("639-show-overdue-cards-in-red")).toBe(
++    "Copy source branch name: 639-show-overdue-cards-in-red",
++  );
++  expect(copiedBranchTitle("feature/week-view")).toBe("Copied feature/week-view");
++});
+diff --git a/frontend/src/ui/mergeRequestBranchText.ts b/frontend/src/ui/mergeRequestBranchText.ts
+new file mode 100644
+index 0000000..ad98008
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestBranchText.ts
+@@ -0,0 +1,7 @@
++export function copyBranchTitle(branch: string): string {
++  return `Copy source branch name: ${branch}`;
++}
++
++export function copiedBranchTitle(branch: string): string {
++  return `Copied ${branch}`;
++}
+diff --git a/frontend/src/ui/mergeRequestToasts.ts b/frontend/src/ui/mergeRequestToasts.ts
+index 13f8217..ddf27da 100644
+--- a/frontend/src/ui/mergeRequestToasts.ts
++++ b/frontend/src/ui/mergeRequestToasts.ts
+@@ -2,7 +2,7 @@ import { shallowRef, type ShallowRef } from "vue";
+ 
+ import type { MergeRequestIid, MergeRequestRow } from "../ipc";
+ 
+-const SUCCESS_SHOWN_MS = 2_000;
++export const SUCCESS_SHOWN_MS = 2_000;
+ const REFUSAL_SHOWN_MS = 5_000;
+ const MOST_TOASTS = 4;
+ 
+diff --git a/frontend/src/ui/useBranchCopy.test.ts b/frontend/src/ui/useBranchCopy.test.ts
+new file mode 100644
+index 0000000..724aab5
+--- /dev/null
++++ b/frontend/src/ui/useBranchCopy.test.ts
+@@ -0,0 +1,98 @@
++import { afterEach, beforeEach, expect, test, vi } from "vitest";
++import { effectScope, shallowRef } from "vue";
++
++import { log } from "../ipc";
++import { COPY_FAILED_WORD } from "./rangeText";
++import { useBranchCopy } from "./useBranchCopy";
++
++const SHOWN_MS = 2_000;
++const BRANCH = "639-show-overdue-cards-in-red";
++
++const writeText = vi.fn<(text: string) => Promise<void>>();
++
++vi.hoisted(() => {
++  vi.stubGlobal("document", { createElement: () => ({}) });
++  vi.stubGlobal("window", new EventTarget());
++});
++
++beforeEach(() => {
++  vi.useFakeTimers();
++  writeText.mockReset();
++  writeText.mockResolvedValue(undefined);
++  vi.stubGlobal("navigator", { clipboard: { writeText } });
++  vi.spyOn(log, "warn").mockImplementation(() => undefined);
++});
++
++afterEach(() => {
++  vi.useRealTimers();
++  vi.unstubAllGlobals();
++  vi.restoreAllMocks();
++});
++
++function mounted(branch: () => string) {
++  const scope = effectScope();
++  const copy = scope.run(() => useBranchCopy(branch));
++  if (copy === undefined) {
++    throw new Error("the scope ran nothing");
++  }
++  return { scope, ...copy };
++}
++
++function shown(copy: {
++  readonly copying: { readonly value: string };
++  readonly title: { readonly value: string };
++}): [string, string] {
++  return [copy.copying.value, copy.title.value];
++}
++
++test("a copy writes the bare branch, shows Copied for two seconds, then the copy words again", async () => {
++  const copy = mounted(() => BRANCH);
++  expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
++
++  await copy.copy();
++  expect(writeText.mock.calls).toEqual([[BRANCH]]);
++  expect(shown(copy)).toEqual(["copied", `Copied ${BRANCH}`]);
++  vi.advanceTimersByTime(SHOWN_MS - 1);
++  expect(copy.copying.value).toBe("copied");
++  vi.advanceTimersByTime(1);
++  expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
++  expect(log.warn).not.toHaveBeenCalled();
++});
++
++test("a second copy while Copied shows restarts the two seconds", async () => {
++  const copy = mounted(() => BRANCH);
++  await copy.copy();
++  vi.advanceTimersByTime(SHOWN_MS / 2);
++  await copy.copy();
++  vi.advanceTimersByTime(SHOWN_MS - 1);
++  expect(copy.copying.value).toBe("copied");
++  vi.advanceTimersByTime(1);
++  expect(copy.copying.value).toBe("ready");
++  expect(writeText).toHaveBeenCalledTimes(2);
++});
++
++test("a refused clipboard shows Copy failed for two seconds and logs it", async () => {
++  writeText.mockRejectedValue(new Error("not allowed"));
++  const copy = mounted(() => BRANCH);
++
++  await copy.copy();
++  expect(shown(copy)).toEqual(["failed", COPY_FAILED_WORD]);
++  expect(log.warn).toHaveBeenCalledWith("mergeRequests.copy_branch_failed");
++  vi.advanceTimersByTime(SHOWN_MS - 1);
++  expect(copy.copying.value).toBe("failed");
++  vi.advanceTimersByTime(1);
++  expect(shown(copy)).toEqual(["ready", `Copy source branch name: ${BRANCH}`]);
++});
++
++test("the words follow the row's branch, and stopping the scope clears the pending timer", async () => {
++  const branch = shallowRef(BRANCH);
++  const copy = mounted(() => branch.value);
++  expect(vi.getTimerCount()).toBe(0);
++  await copy.copy();
++  branch.value = "week-view";
++  expect(copy.title.value).toBe("Copied week-view");
++
++  expect(vi.getTimerCount()).toBe(1);
++  copy.scope.stop();
++  expect(vi.getTimerCount()).toBe(0);
++});
+diff --git a/frontend/src/ui/useBranchCopy.ts b/frontend/src/ui/useBranchCopy.ts
+new file mode 100644
+index 0000000..d2ea702
+--- /dev/null
++++ b/frontend/src/ui/useBranchCopy.ts
+@@ -0,0 +1,61 @@
++import { useTimeoutFn } from "@vueuse/core";
++import {
++  computed,
++  shallowRef,
++  toValue,
++  type ComputedRef,
++  type MaybeRefOrGetter,
++  type ShallowRef,
++} from "vue";
++
++import { log } from "../ipc";
++import { copyOrSelect } from "./copyOrSelect";
++import { copiedBranchTitle, copyBranchTitle } from "./mergeRequestBranchText";
++import { SUCCESS_SHOWN_MS } from "./mergeRequestToasts";
++import { COPY_FAILED_WORD } from "./rangeText";
++
++type BranchCopying = "ready" | "copied" | "failed";
++
++interface BranchCopy {
++  readonly copying: Readonly<ShallowRef<BranchCopying>>;
++  readonly title: ComputedRef<string>;
++  readonly copy: () => Promise<void>;
++}
++
++/** A merge request's source branch copy: its words, and the copy's outcome shown for the success toast's time. */
++export function useBranchCopy(branch: MaybeRefOrGetter<string>): BranchCopy {
++  const copying = shallowRef<BranchCopying>("ready");
++  const shown = useTimeoutFn(
++    () => {
++      copying.value = "ready";
++    },
++    SUCCESS_SHOWN_MS,
++    { immediate: false },
++  );
++
++  const title = computed(() => {
++    switch (copying.value) {
++      case "ready":
++        return copyBranchTitle(toValue(branch));
++      case "copied":
++        return copiedBranchTitle(toValue(branch));
++      case "failed":
++        return COPY_FAILED_WORD;
++      default: {
++        const _exhaustive: never = copying.value;
++        return _exhaustive;
++      }
++    }
++  });
++
++  async function copy(): Promise<void> {
++    const copied = await copyOrSelect(toValue(branch), null);
++    copying.value = copied ? "copied" : "failed";
++    shown.start();
++    if (!copied) {
++      log.warn("mergeRequests.copy_branch_failed");
++    }
++  }
++
++  return { copying, title, copy };
++}

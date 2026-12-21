@@ -286,6 +286,7 @@ function row(index: number): Generated.MergeRequestRow {
     page: `${ORIGIN}/-/merge_requests/${iid}`,
     size: size(index),
     readiness: readiness(index, draft),
+    sourceBranch: `${iid}-${title.toLowerCase().replaceAll(/[^a-z0-9]+/gu, "-")}`,
     fromFork: index % READINESS.length === FORK_AT,
   };
 }

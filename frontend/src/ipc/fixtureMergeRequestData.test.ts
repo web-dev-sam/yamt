@@ -68,6 +68,15 @@ test("the readiness cycle holds each of its eight positions with their conflict 
   ]);
 });
 
+test("every row has its own bare source branch, a fork's too (catches a branch shared by two rows)", () => {
+  const rows = fixtureRows(0, LISTED);
+  const branches = rows.map((row) => row.sourceBranch);
+  expect(new Set(branches).size).toBe(LISTED);
+  expect(rowOf(rows, 640).sourceBranch).toBe("640-snooze-a-reminder");
+  expect(rowOf(rows, 639).sourceBranch).toBe("639-show-overdue-cards-in-red");
+  expect(rowOf(rows, 638).sourceBranch).toBe("638-keep-the-board-s-scroll-position-on-reload");
+});
+
 test("every fifth row has no size and the others grow with the row (catches a size cycle off by one)", () => {
   const rows = fixtureRows(0, LISTED);
   expect(rowOf(rows, 636).size).toBeNull();

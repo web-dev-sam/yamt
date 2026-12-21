@@ -59,6 +59,7 @@ const ROW: Generated.MergeRequestRow = {
       notText: 0,
     },
   },
+  sourceBranch: "snooze-reminder",
   fromFork: true,
 };
 

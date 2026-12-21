@@ -20,6 +20,7 @@ import {
 } from "../mergeRequests";
 import CiStatusBox from "./CiStatusBox.vue";
 import type { RowActing } from "./mergeRequestActions";
+import MergeRequestBranchCopy from "./MergeRequestBranchCopy.vue";
 import { SHOW_DESCRIPTION } from "./mergeRequestDescriptionText";
 import MergeRequestDiscussions from "./MergeRequestDiscussions.vue";
 import MergeRequestDueDate from "./MergeRequestDueDate.vue";
@@ -148,6 +149,7 @@ function act(): void {
               ></template
             >
           </p>
+          <MergeRequestBranchCopy :branch="row.sourceBranch" />
           <MergeRequestLabels :labels="row.labels" />
         </div>
       </div>

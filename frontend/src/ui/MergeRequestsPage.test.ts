@@ -11,6 +11,7 @@ import {
   type MergeRequestIid,
 } from "../ipc";
 import { reviewFailedText, reviewSortedText } from "../mergeRequests";
+import { copyBranchTitle } from "./mergeRequestBranchText";
 import { createMergeRequests, type MergeRequests } from "./mergeRequests";
 import { registerMergeRequests } from "./mergeRequestsStore";
 import {
@@ -352,4 +353,29 @@ test("the_discussions_button_sits_in_the_header_right_of_the_title_and_opens_the
   expect(left.slice(left.indexOf("<header"), left.indexOf("</header>"))).toContain(
     'aria-pressed="false"',
   );
+});
+
+test("each_row_has_a_branch_copy_row_control_after_its_meta_line_and_before_its_labels", async () => {
+  slice.show();
+  await vi.advanceTimersByTimeAsync(0);
+  await slice.refresh();
+  const html = await page();
+  const fork = slice.rows.value.find((row) => row.fromFork && row.labels.length > 0);
+  if (fork === undefined) {
+    throw new Error("the fixture lists a labelled fork row");
+  }
+  const start = html.lastIndexOf("<li", html.indexOf(`>!${fork.iid}<`));
+  const row = html.slice(start, html.indexOf("</li>", start));
+  const words = copyBranchTitle(fork.sourceBranch);
+  const label = row.indexOf(`aria-label="${attribute(words)}"`);
+  const button = row.slice(row.lastIndexOf("<button", label), row.indexOf("</button>", label));
+
+  expect(fork.sourceBranch).toBe(`${fork.iid}-show-overdue-cards-in-red`);
+  expect(button).toContain("data-row-control");
+  expect(button).toContain(`data-tooltip="${attribute(words)}"`);
+  expect(button).toContain("shrink-0");
+  expect(button).not.toContain("text-problem-error");
+  expect(row.indexOf("</p>")).toBeLessThan(label);
+  expect(label).toBeLessThan(row.indexOf(attribute(fork.labels[0]?.title ?? "")));
+  expect(html.split("Copy source branch name: ")).toHaveLength(slice.rows.value.length * 2 + 1);
 });

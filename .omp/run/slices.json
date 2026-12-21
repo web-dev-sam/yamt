@@ -17,7 +17,11 @@
       "frontend/src/ipc/tauriMergeRequests.test.ts",
       "frontend/src/mergeRequests/internal/*.test.ts",
       "frontend/src/ui/AGENTS.md",
-      "frontend/src/ui/mergeRequestToasts.ts"
+      "frontend/src/ui/mergeRequestToasts.ts",
+      "frontend/src/ui/useBranchCopy.ts",
+      "frontend/src/ui/useBranchCopy.test.ts",
+      "frontend/src/ui/mergeRequestBranchText.ts",
+      "frontend/src/ui/mergeRequestBranchText.test.ts"
     ],
     "readonly": ["**"]
   }

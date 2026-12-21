@@ -15,8 +15,8 @@ before the labels, check icon 2 s on success, "Copy failed" in error colour on f
 
 | row | slice                                    | owner     | status  | evidence |
 | --- | ---------------------------------------- | --------- | ------- | -------- |
-| 1   | rust (`briefs/mr-copy-branch-rust.md`)   | rust-impl | review  | `sourceBranch` on `MergeRequestRow`, list query + 15 fake list pages (distinct names, fork bare); 242 unit tests; mutants 2 caught, 1 unviable; + bindings. Note `MrCopyBranchRust.md` |
-| 2   | web (`briefs/mr-copy-branch-web.md`)     | web-impl  | planned |          |
+| 1   | rust (`briefs/mr-copy-branch-rust.md`)   | rust-impl | done    | `3881d4cc` (+ bindings): `sourceBranch` on `MergeRequestRow`, list query + 15 fake list pages (distinct names, fork bare); 242 unit tests; mutants 2 caught, 1 unviable. Reviews pass; R1 `1b492b69` docs (#2694–#2698); re-reviews pass. Notes `MrCopyBranchRust*.md` |
+| 2   | web (`briefs/mr-copy-branch-web.md`)     | web-impl  | review  | `MergeRequestBranchCopy.vue`, `useBranchCopy.ts`, `mergeRequestBranchText.ts` (granted: mergeRequestsText at 299 lines), `SUCCESS_SHOWN_MS` exported; 4920 TS tests; WebKit fixture dark+light: copies bare name (fork too), no page open, check/“Copy failed” 2 s. Note `MrCopyBranchWeb.md` |
 | 3   | docs keeper; final                       | mixed     | todo    |          |
 | 4   | owner check                              | human     | todo    |          |
 

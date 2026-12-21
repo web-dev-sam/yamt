@@ -65,6 +65,7 @@ const ROW: Generated.MergeRequestRow = {
   page: null,
   size: null,
   readiness: { kind: "blocked", reason: { kind: "other", status: "MERGE_TRAIN_STUCK" } },
+  sourceBranch: "12-show-overdue-cards-in-red",
   fromFork: false,
 };
 
