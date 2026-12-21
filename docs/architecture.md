@@ -1053,7 +1053,8 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   GitLab page or `None` off https, `size: Option<ChangeSize { additions, deletions, files }>` (the sums over
   `diffStats`, `files` its entry count; +0 −0 for no entries with `diffRefs` set — a computed empty diff —, none
   without `diffRefs` — not yet computed), `readiness: Readiness`, `fromFork`; #138; `hasDescription`: GitLab's
-  `description` holds more than white space, #171), `RerequestReply` `requested {
+  `description` holds more than white space, #171; `sourceBranch`: GitLab's bare `sourceBranch` as sent, a fork's
+  included, #211), `RerequestReply` `requested {
   reviewers }` | `notReviewer` | `notOpen` | `glabMissing` | `notLoggedIn { detail }` | `refused { message }` | `failed
   { message }`, `PeopleSearchReply` `found { people: Person[] }` | `glabMissing` | `notLoggedIn { detail }` | `failed {
   message }`, `PeopleChange { group: PeopleGroup (assignees | reviewers), action: PeopleAction (add | remove), username }`,
@@ -1121,7 +1122,8 @@ reply, one resolve or unresolve, or one `bulk_publish` (RK54).
   `description` (folded to `hasDescription`, the text never kept), `author { username name avatarUrl }`, `avatarUrl` on
   assignees, reviewers and approvers, reviewers' `mergeRequestInteraction { approved reviewState }`, `userPermissions {
   updateMergeRequest }`, labels' `color textColor`, `detailedMergeStatus conflicts diffStats { additions
-  deletions } diffRefs { baseSha } sourceProjectId targetProjectId targetBranch diffHeadSha` too — never `diffStatsSummary`, beside which gitlab.com answers
+  deletions } diffRefs { baseSha } sourceProjectId targetProjectId sourceBranch targetBranch diffHeadSha` too (the 172
+  measured before the one scalar `sourceBranch` was added) — never `diffStatsSummary`, beside which gitlab.com answers
   `CONFLICT` for clean merge requests in a list), each its own glab call handed to `on_page` as a `ListedPage { page,
   pictures: Vec<OfferedPicture> }` (the page's uploaded pictures, one per username, the last named) as
   it arrives; a 5th page with more to come → `Cut { limit: 500 }`; a failing page → `Failed`, the pages sent stay;
@@ -1541,7 +1543,7 @@ export type TabTexts = { left: string; right: string; comparison: Comparison };
 export type ListMessage = { kind: "page"; page: MergeRequestPage } | { kind: "end"; end: ListEnd } | { kind: "checked"; row: CheckedRow }; // every page, then one end, then each row the local check changed and each GitLab conflict it could not merge, with why, on the load's Channel
 export type GitLabProject = { kind: "none"; why: NoProject } | { kind: "found"; repository: string }; // the shell's (#210): why = what the page says when the window was asked to open it
 export type NoProject = { kind: "notRemembered" } | { kind: "folderGone"; folder: string } | { kind: "notOnGitLab"; folder: string }; // folder absolute, lossy UTF-8
-export type MergeRequestRow = { iid: MergeRequestIid; title: string; createdAt: string; draft: boolean; author: Person | null; assignees: Person[]; reviewers: Reviewer[]; labels: Label[]; openDiscussions: number; approvedBy: Person[]; mayRerequest: boolean; pipeline: Pipeline | null; page: WebPage | null; size: ChangeSize | null; readiness: Readiness; fromFork: boolean };
+export type MergeRequestRow = { iid: MergeRequestIid; title: string; createdAt: string; draft: boolean; author: Person | null; assignees: Person[]; reviewers: Reviewer[]; labels: Label[]; openDiscussions: number; approvedBy: Person[]; mayRerequest: boolean; pipeline: Pipeline | null; page: WebPage | null; size: ChangeSize | null; readiness: Readiness; fromFork: boolean; sourceBranch: string };
 export type Person = { username: string; name: string; picture: PersonPicture };
 export type PersonPicture = { kind: "uploaded" } | { kind: "gravatar"; address: GravatarAddress } | { kind: "none" }; // uploaded: the window asks yamt-picture://localhost/<username>
 export type Reviewer = { person: Person; state: ReviewState }; export type ReviewState = "requested" | "reviewed" | "approved" | "changesRequested";
@@ -2486,8 +2488,8 @@ own; the filter bar holds, first, `MergeRequestSearch.vue` (the search
 field, below) then three `MergeRequestFilter.vue` checklists, with "Load fully" the review-mode button and, in review
 mode, its sort icon (below), and the Draft
 `ChoiceButtons`; the list scrolls inside, one `MergeRequestRow.vue` per shown row (a row's replies are toasts, below). A
-row with a page opens it on a click anywhere but its controls (CI, people, labels, due date, the action and
-open-changes buttons), which stop the click; its
+row with a page opens it on a click anywhere but its controls (CI, people, labels, due date, the branch copy, the
+action and open-changes buttons), which stop the click; its
 title is a button (`openPageTitle`: "Open !N on GitLab: <title>") for the keyboard; a page-less row is plain. Both a
 row's, a failed job's and a comment's click go through the slice's `openPage(kind, page)` (`PageKind` `job` | `mergeRequest` | `discussion`):
 an IPC failure reaches the problem bar at that step; an answer sets `pageProblem` to `pageProblemText` (`null` when
@@ -2498,7 +2500,12 @@ turned by `hue-rotate(pictureHue)`, the domain `picture` as an `img` over them s
 error, `referrerpolicy="no-referrer"` set before `src`; nobody is the muted `user-round`; tooltip `authorText`); the
 text column — the title, then the muted `!iid · created …` (its tooltip `dateTimeText` of the creation, "05.10.2026, 11:00":
 the local day first, a 24-hour time) with the size (`sizeParts`: `+X` green, `−Y` red, `N files`
-in the text colour; tooltip `sizeTitle`) and at its end `MergeRequestLabels.vue` (the first chip in GitLab's colours, a
+in the text colour; tooltip `sizeTitle`), after it `MergeRequestBranchCopy.vue` (plan §2 #211: a `data-row-control`
+Lucide `copy` icon button, `@click.stop`, tooltip and accessible name "Copy source branch name: <branch>"; a click
+copies `row.sourceBranch` through `useBranchCopy` in `mergeRequestBranchCopy.ts` — `copyOrSelect`, no IPC — and shows,
+for `SUCCESS_SHOWN_MS` 2 s restarted by each click, Lucide `check` with "Copied <branch>", or on a failure the error
+colour with `COPY_FAILED_WORD` "Copy failed" and a `mergeRequests.copy_branch_failed` warning; the outcome is the
+component's own) and at its end `MergeRequestLabels.vue` (the first chip in GitLab's colours, a
 plain chip without them, and "+N" with a hover box of the rest, `labelsShown`); `MergeRequestPeople.vue` (`peopleStack`:
 3 overlapping pictures and "+N"; its hover box lists Assignees, then Reviewers each with the state icon and, when
 `mayRerequest` and `reviewDone`, GitLab's re-request button `rotate-ccw` — a spinner while the ask runs, `aria-disabled`

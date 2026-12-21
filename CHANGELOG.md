@@ -7,6 +7,10 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Each merge request in the list has a button that copies its source branch name.
+
 ## [0.7.9] - 2026-12-08
 
 ### Changed

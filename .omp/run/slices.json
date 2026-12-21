@@ -1,12 +1,1 @@
-{
-  "MrCopyBranchDoc": {
-    "owned": [
-      "docs/architecture.md",
-      "docs/plan.md",
-      ".omp/skills/project-map/**",
-      ".omp/skills/ipc-contract/SKILL.md",
-      "CHANGELOG.md"
-    ],
-    "readonly": ["**"]
-  }
-}
+{}
