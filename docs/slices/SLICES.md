@@ -14,8 +14,8 @@ yanked). The owner pushes `main`, waits for green ci, then tags.
 | row | slice                                                                                             | owner        | status  | evidence                            |
 | --- | ------------------------------------------------------------------------------------------------- | ------------ | ------- | ----------------------------------- |
 | 1   | release commit 0.7.10: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `685e1cbc` (`readmer check` exit 0) |
-| 2   | final run 0.7.10 before tagging (`briefs/release-0.7.10-verify.md`)                               | verifier     | running |                                     |
-| 3   | push `main`, ci green on all four jobs, tag `v0.7.10`, publish                                    | human        | todo    |                                     |
+| 2   | final run 0.7.10 before tagging (`briefs/release-0.7.10-verify.md`)                               | verifier     | done    | `Release0710Verify` at `7e28598b`: `just check` pass (hooks 18/18), readmer, licences pass; `yamt_0.7.10_amd64.deb` Version `0.7.10`, `Exec=yamt --last-project`, `yamt 0.7.10`; release binary: !12/!13/fork !8 copy `feature`/`snooze`/`deploy-previews`, no page opened. Note `Release0710Verify.md` |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.10`, publish                                    | human        | handed over |                                     |
 
 ## Copy source branch name (session 66; owner: "in the mr list there should be a button to copy the origin source branch name of the MR")
 
