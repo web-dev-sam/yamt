@@ -15,7 +15,7 @@ yanked). The owner pushes `main`, waits for green ci, then tags.
 | --- | ------------------------------------------------------------------------------------------------- | ------------ | ------- | ----------------------------------- |
 | 1   | release commit 0.7.10: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `685e1cbc` (`readmer check` exit 0) |
 | 2   | final run 0.7.10 before tagging (`briefs/release-0.7.10-verify.md`)                               | verifier     | done    | `Release0710Verify` at `7e28598b`: `just check` pass (hooks 18/18), readmer, licences pass; `yamt_0.7.10_amd64.deb` Version `0.7.10`, `Exec=yamt --last-project`, `yamt 0.7.10`; release binary: !12/!13/fork !8 copy `feature`/`snooze`/`deploy-previews`, no page opened. Note `Release0710Verify.md` |
-| 3   | push `main`, ci green on all four jobs, tag `v0.7.10`, publish                                    | human        | handed over |                                     |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.10`, publish                                    | human        | handed over | ci 51010529449 at `961e3d97`: windows stopped installing tools (`unzip: command not found`, runner image change; install-action v2.90.19 works around it), macOS runner not acquired; ubuntu + frontend green. Fix `install-action` v2.87.28 → v2.91.6 |                                     |
 
 ## Copy source branch name (session 66; owner: "in the mr list there should be a button to copy the origin source branch name of the MR")
 
