@@ -6,6 +6,17 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Release 0.7.10 (session 66, owner: "release patch")
+
+0.7.10 = 0.7.9 plus the merge-request row's copy button for the source branch name and serde 1.0.230 (1.0.229
+yanked). The owner pushes `main`, waits for green ci, then tags.
+
+| row | slice                                                                                             | owner        | status  | evidence                            |
+| --- | ------------------------------------------------------------------------------------------------- | ------------ | ------- | ----------------------------------- |
+| 1   | release commit 0.7.10: `Cargo.toml`/`Cargo.lock`, `CHANGELOG.md`, README (`.readmer` + `readmer`) | orchestrator | done    | `685e1cbc` (`readmer check` exit 0) |
+| 2   | final run 0.7.10 before tagging (`briefs/release-0.7.10-verify.md`)                               | verifier     | running |                                     |
+| 3   | push `main`, ci green on all four jobs, tag `v0.7.10`, publish                                    | human        | todo    |                                     |
+
 ## Copy source branch name (session 66; owner: "in the mr list there should be a button to copy the origin source branch name of the MR")
 
 Request `docs/slices/request-mr-copy-branch.md` (rules 1–6, acceptance, non-goals); proposed plan #211; base
