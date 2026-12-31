@@ -1,0 +1,1292 @@
+diff --git a/docs/slices/briefs/mr-activity-design.md b/docs/slices/briefs/mr-activity-design.md
+new file mode 100644
+index 0000000..ca05318
+--- /dev/null
++++ b/docs/slices/briefs/mr-activity-design.md
+@@ -0,0 +1,590 @@
++# Design — one person's recent activity as a dot on each merge-request row
++
++Request `docs/slices/request-mr-activity.md` (rules 1–6, acceptance, non-goals); brief
++`docs/slices/briefs/mr-activity-design-brief.md`; scout facts `.omp/run/notes/PlanScoutPersonActivity.md` (cited as
++"scout §n"). Base: main `cc3472d2`. Proposed plan §2 #212 (text in §7).
++
++## 0. What was measured, and how
++
++This design session had no shell, so the owner's logged-in glab could not run. Instead, every GitLab fact below
++marked **measured** comes from read-only GETs to gitlab.com's public API, logged out, on 2026-12-31: GraphQL queries
++sent as `GET https://gitlab.com/api/graphql?query=…&variables=…`, and REST `GET /api/v4/users/:username/events`. They
++ran against the public project `gitlab-org/gitlab` (3,429 open merge requests, measured). Logged out, GitLab's
++complexity limit is 200 (measured, `queryComplexity.limit`); logged in it is 250 (`crates/merge-requests/src/query.rs`
++list-query comment). The time of a 10-merge-request batch through glab was **not measured**. Slice
++`mr-activity-rust` step 1 measures it logged in through glab, and that number decides `ACTIVITY_BATCH` (§3.1).
++
++## 1. The source (question 1)
++
++### 1.1 What each source gives, measured
++
++**(b) Each listed merge request's notes, system notes included**: `MergeRequest.notes` (GraphQL), plus
++`MergeRequest.resourceLabelEvents` for labels.
++
++- Every note comes with `system`, `systemNoteMetadata { action }`, `author { username }`, `body`, `createdAt`, `url`,
++  `position` and `discussion { id resolvedAt resolvedBy { username } }`. Measured on !287739, !284933, !286724 and 7
++  others. The notes come oldest first (the cursor encodes `created_at`, `id`, measured).
++- `systemNoteMetadata.action` names each system note's kind. Measured values:
++  - `commit`: "added 1 commit\n\n<ul><li>d8c9751ce12f91e6f594feae2cac720976f12049 - Apply 1 suggestion(s) to 1 file(s)</li></ul>\n\n[Compare with previous version](…)"
++  - `approved`: "approved this merge request"
++  - `requested_changes`: "requested changes"
++  - `title`: "marked this merge request as \*\*ready\*\*", and also a title change, `<p>changed title from <code class="idiff">…</code> to …</p>`
++  - `description`: "changed the description"
++  - `reviewer`: "requested review from @bemcgrew"
++  - `assignee`: "assigned to @rfarber"
++  - `discussion`: "resolved all threads"
++  - also `outdated`, `cross_reference`, `duo_agent_started` and `duo_agent_completed`
++- GitLab's own source gives the texts it did not show in the sample
++  (`app/services/system_notes/merge_requests_service.rb`, master, read 2026-12-31):
++  - `unapprove_mr`: "unapproved this merge request", action `unapproved`
++  - `handle_merge_request_draft`: "marked this merge request as \*\*draft\*\*" or `READY_NOTE`, action `title`
++  - `resolve_all_discussions`: "resolved all threads", action `discussion`
++  - The file itself says: "Other code finds these notes by their text."
++- A commit note's body is defined in `app/services/system_notes/commit_service.rb`:
++  - The first line is `added N commit(s)`, where N is all commits, existing ones included.
++  - Then a `<ul>` with one `<li>` per new commit, `<li><id> - <title></li>`, with the title HTML-escaped by
++    `content_tag`.
++  - `NEW_COMMIT_DISPLAY_LIMIT = 10`: past ten, the oldest commits fold into one `<li><a>...<b> - N earlier commits</li>`.
++  - Existing commits show as one `<li><a>...<b> - N commits from branch <code>main</code></li>`.
++  - The id is the full SHA today ("Full SHAs: abbreviated prefixes collide…", #614048). Older GitLab wrote `short_id`
++    [INFERENCE from that comment].
++- **The doer of a commit note is the pusher.** On !287739 (by `rfarber`), `kevenhughes` is the author of
++  "added 1 commit" at 2026-12-31T19:12:28Z (measured). His push event for the same time names branch
++  `docs-compute-minutes-wrong-namespace` in project 278964 (measured, §1.1 (a)).
++- **Thread replies are included.** Notes with gid `gid://gitlab/DiscussionNote/…` are in the flat connection
++  (measured, !286724). That is the type the events API does not support (scout §4).
++- **Resolved threads.** `discussion.resolvedAt` and `resolvedBy` are on every note of the discussion. Measured:
++  `fac8af…` resolved by `bemcgrew` at 18:41:20, at the same second as her "resolved all threads" note.
++  - Unresolving writes nothing. `Discussions::UnresolveService#execute` calls `@discussion.unresolve!` and creates
++    no note. `ResolveService` writes no per-thread note either (both read on master, 2026-12-31).
++  - So **"reopened a thread" is given by no source**, and a resolve undone later is lost (§1.3).
++- **Labels** come only from `resourceLabelEvents { action (ADD|REMOVE) createdAt user { username } label { title } }`
++  (measured, !287739: nine `ADD` events by three users). No label note appeared in the flat notes of the 10 merge
++  requests (measured).
++  - The field has no `experiment` mark in `app/graphql/types/merge_request_type.rb` (master). The GitLab version that
++    added it is **[unverified]**.
++  - `discussionsWithActivity` (synthetic notes for label, milestone and state changes) is `experiment: 19.2`, so it is
++    not used.
++- **Fork merge requests are included.** !286724 comes from a fork: its failed job runs under
++  `gitlab-community/gitlab-org/gitlab`. Its "added 1 commit" notes are on the target project's merge request, written
++  by the fork's author `AnythingLinux` (measured).
++- **Edits of title and description** come as `title` and `description` notes (measured).
++- **Opened** is not a note. It is the row's own `author` and `createdAt`, already in the list query
++  (`query.rs:79-101`).
++
++**(a) The person's events**, `GET /users/:id/events`. Measured for `kevenhughes`, `after=2026-12-29`:
++
++- Actions seen: `pushed to` (with `push_data.ref` the branch only, `commit_count`, one `commit_title`), `accepted`
++  (merged), `commented on` (target `Note`), `approved`, `deleted` (a branch).
++- **Missing**: his resolve of all threads on !287739 at 19:12:27 (a `discussion` note, measured in (b)) has no
++  event. The same goes for ready/draft, title/description edits, reviewers, assignees and labels: none is an event
++  action (scout §4, the contributions-calendar list).
++- A push names a branch, not a merge request. Mapping it needs `source_branch=` per branch, which is ambiguous for a
++  reused branch [INFERENCE] (scout §4).
++- A push to a fork carries the fork's `project_id` [INFERENCE from the measured `project_id` on each push]. It is
++  missed unless every fork is known.
++- The `after`/`before` filters exclude the named day, and visibility filtering after pagination can return empty
++  pages (scout §4).
++
++**(c) A mix.** (b) already covers everything (a) gives for this project (opened, pushed, commented, approved). Adding
++(a) adds calls and a branch-to-merge-request mapping, and no kind.
++
++### 1.2 Which of rule 4's kinds each gives
++
++| rule 4 kind | (a) events | (b) notes + label events |
++| --- | --- | --- |
++| opened the merge request | `created` | the row's `author`/`createdAt` (no read) |
++| added commits (count, titles) | `pushed to`: a branch, one title, the fork's project | `commit` note by the pusher: count and up to 10 titles |
++| comment or reply, others' threads too | `commented on`; replies (`DiscussionNote`) missing | every person note, replies included, place and page |
++| resolved a thread | none | `discussion.resolvedBy`/`resolvedAt` (the current state) |
++| reopened a thread | none | **none**: GitLab records no unresolve |
++| approved / revoked | `approved` / none | `approved` / `unapproved` notes (+ `requested_changes`, §2.2) |
++| marked ready / draft | none | `title` note, by its text |
++| edited title / description | none | `title` / `description` notes |
++| changed reviewers / assignees | none | `reviewer` / `assignee` notes |
++| changed labels | none | `resourceLabelEvents` |
++
++### 1.3 Cost: 3 months on a busy project
++
++The range does not change the cost of (b). GraphQL `notes` has no date argument (the introspected `MergeRequest.notes`
++takes `filter`, `after`, `before`, `first`, `last`), so a row costs the same for 1 week as for 3 months. The cost
++grows with the rows shown and their note counts.
++
++- **Note counts.** Of the 100 most recently updated open merge requests of gitlab-org/gitlab, 6 have more than 100
++  notes, at most 169 (measured, `notes { count }`).
++- **One batch of the 10 busiest of those** (!278431, !286320, !277182, !285888, !257253, !280336, !284933, !286724,
++  !281602, !273279) with the full query of §3.1 (notes `first: 100` with `discussion`, label events `first: 100`):
++  - `queryComplexity` 137 of 200, logged out (measured; the score depends on the query's shape, not the data).
++  - 6 of the 10 answered `notes.pageInfo.hasNextPage: true`; none had more than 100 label events (measured).
++  - So that batch takes 1 call plus 6 single-merge-request calls for second pages.
++- **Time is unmeasured.** The closest measured number: the discussions query (every note of every discussion)
++  without `bodyHtml` took 19.7 s for the 10 busiest of 100 (architecture §3.9, `discussions.rs:34-37`). That is
++  close to glab's 20 s (`crates/gitio/src/glab.rs:14`).
++  - The activity query reads at most 100 notes and 100 label events per merge request per call, so it is bounded
++    where the discussions query is not [INFERENCE: faster]. Slice `mr-activity-rust` step 1 measures it.
++- **The whole list.** For the list's 500-row cap (`lib.rs:87-89`), (b) costs ⌈500 / 10⌉ = 50 batch calls, plus
++  about 6 % of rows needing a second page (≈ 30 calls). That is about 80 glab runs, one at a time, top row first, so
++  dots fill from the top. At 5–10 s each that is 7–13 min for all 500 rows of gitlab-org [INFERENCE]. A filtered list
++  of 30 rows takes 3 calls.
++- **(a) for comparison.** `kevenhughes` had fewer than 50 events in under 2 days (measured, one page of 50). For 90
++  days that is ~2–3k events, ~27 pages of 100, across all his projects [INFERENCE]. Fewer calls, but it misses the
++  kinds above.
++
++**Decision: (b).** It is the only source that gives rule 4's kinds with the person as the doer and a time. Push to
++someone else's merge request, thread replies and forks are measured above. Rule 4's "reopened a thread" cannot be
++given by any source. The design drops it, as the request allows ("the design measures which GitLab can give"). This
++also meets rule 5: the read is per shown row.
++
++## 2. Reuse or separate read (question 2)
++
++### 2.1 Why the discussions read cannot carry it
++
++- `open_notes` keeps only `resolvable && !resolved` discussions (`discussions/turn.rs:16-29`).
++- `person_notes` drops every system note (`:39-42`).
++- `OpenDiscussion.earlier` has no times (`discussions.rs:107-114`).
++- Its query reads `bodyHtml` for every note of every discussion: 19.7–23.5 s for the 10 busiest
++  (`discussions.rs:34-37`). It has no room for label events.
++- Its queue follows the "Discussion details" setting (full / lazy / off, plan #163; RK61 allows details while "Off"
++  only for the person view). Activity must read whatever that setting says (rule 6 says nothing of the setting).
++- Carrying the timeline there would change `RowDiscussions` for every consumer: the box, review order (#165, #209),
++  the person view (#193). It would also make the box's data and the timeline's data one piece with two meanings.
++
++### 2.2 Separate read, one owner per fact (vision 2)
++
++| fact | one source | one owner (writer) |
++| --- | --- | --- |
++| who opened a row, when | the list's `MergeRequestRow.author`/`createdAt` | `ui/mergeRequestsList.ts` (unchanged) |
++| one person's notes, label events and resolves on a row | `read_activity` (new) | `ui/mergeRequestActivity.ts` cache (new) |
++| the chosen person and range | `localStorage` `yamt.mergeRequests.activity` (new key) | `ui/mergeRequestActivity.ts` (new) |
++| open discussions, turns | `read_discussions` (unchanged) | `ui/mergeRequestDiscussions.ts` (unchanged) |
++
++- The menu's people are the Discussions view's: `personLines(shownRows, writers of the read discussions, me,
++  chosen)` (`mergeRequestPersonView.ts:147-160`). They are read from the discussions queue, never written by
++  activity. The writers' derivation moves to one exported function both menus call.
++- "Requested changes" (`requested_changes`) is kept beside approved and revoked. It is the same family of review
++  verdict and was measured on two merge requests. This refines rule 4's "approved or revoked" and reopens no rule.
++- "Left review comments" (`reviewed`) is dropped: the comments themselves are entries.
++- "Resolved all threads" is dropped: it repeats the last thread's own resolve at the same second (measured).
++
++## 3. The read (Rust, slice `mr-activity-rust`)
++
++### 3.1 Data structures first
++
++```rust
++// crates/merge-requests/src/activity.rs  (pub use in lib.rs)
++pub const ACTIVITY_BATCH: usize = 10;          // set by step 1's measurement: 10, else 5, else 3
++pub(crate) const ACTIVITY_PAGES: u32 = 10;     // per merge request; more → that row Failed
++
++pub struct RowActivity { pub iid: MergeRequestIid, pub answer: ActivityAnswer }      // Serialize, Type, camelCase
++
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub enum ActivityAnswer {
++    Read { entries: Vec<ActivityEntry> },       // the person's, in no promised order
++    GlabMissing,
++    NotLoggedIn { detail: String },
++    Failed { message: String },
++}
++
++pub struct ActivityEntry { pub at: String /* GitLab's ISO 8601, as sent */, pub what: Activity }
++
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub enum Activity {
++    Commits { count: u32, titles: Vec<String> },    // count from "added N commit(s)", titles of the listed new ones
++    Comment { role: CommentRole, place: DiscussionPlace, text: String /* raw body */, page: Option<WebPage> },
++    Resolved { place: DiscussionPlace, page: Option<WebPage> },
++    Approved, Unapproved, RequestedChanges,
++    MarkedReady, MarkedDraft,
++    EditedTitle, EditedDescription,
++    Reviewers { text: String },                     // GitLab's sentence, as sent
++    Assignees { text: String },
++    Labels { added: Vec<String>, removed: Vec<String> },
++}
++
++#[serde(rename_all = "camelCase")]
++pub enum CommentRole { Started, Replied }
++
++pub struct ReadActivity { pub rows: Vec<RowActivity>, pub pages: Vec<WebPage> }   // not serialized
++
++pub fn read_activity(repository: &GitLabRepository, glab: Option<&Glab>, username: &str,
++                     iids: &[MergeRequestIid]) -> ReadActivity;
++pub fn unread_activity(iids: &[MergeRequestIid], message: &str) -> Vec<RowActivity>;
++```
++
++`DiscussionPlace` and `WebPage` are the existing types (`discussions.rs:115-126`, `lib.rs`). An entry has no
++`Person`, because every entry is the asked person's. So the reply offers **no picture**. The box header's picture is
++the menu line's, already offered by the list or the discussions read (RK53).
++
++The query, one line (`query.rs`, beside `discussions_query`):
++
++```
++query MergeRequestActivity($fullPath: ID!, $iids: [String!], $first: Int!, $notesAfter: String, $labelsAfter: String) {
++  queryComplexity { score limit }
++  project(fullPath: $fullPath) { mergeRequests(iids: $iids, first: $first) { nodes { iid
++    notes(first: 100, after: $notesAfter) { pageInfo { hasNextPage endCursor } nodes {
++      system systemNoteMetadata { action } author { username } body createdAt url
++      position { filePath newLine oldLine } discussion { id resolvedAt resolvedBy { username } } } }
++    resourceLabelEvents(first: 100, after: $labelsAfter) { pageInfo { hasNextPage endCursor } nodes {
++      action createdAt user { username } label { title } } } } } } }
++```
++
++It asks fewer fields than the measured 137-of-200 query (no `name`/`avatarUrl`, no merge request `createdAt` or
++`author`), so its score is ≤ 137 [INFERENCE; step 1 measures it].
++
++### 3.2 Rules of the read
++
++1. **The batch.** It covers the first `ACTIVITY_BATCH` distinct iids in the asked order, and is nothing (no glab
++   run) for none. The batch cut is shared with the discussions read: `discussions.rs` `batch` becomes `pub(crate)
++   fn first_distinct(iids, count)`.
++2. **Failures.** glab missing → each row `GlabMissing`. `logged_in_project` refused → each row `NotLoggedIn` or
++   `Failed` (a `From<ProjectRefusal>` as for discussions). The batch call failing or GraphQL `errors` → each row
++   `Failed` with GitLab's first error, going through `repository.refusal(glab, message)` as `discussions.rs` does
++   (RK75). An iid the answer does not name → that row `Failed`, with the discussions read's words.
++3. **Later pages.** A merge request whose notes or label events have `hasNextPage` is asked alone (`-F iids=[<iid>]
++   -F first=1`).
++   - `-f notesAfter=<endCursor>` is sent only while its notes are unfinished, and `-f labelsAfter=<endCursor>` only
++     while its label events are unfinished.
++   - The answer of a connection already finished is ignored: it starts over without a cursor, so it would
++     duplicate.
++   - At most `ACTIVITY_PAGES` calls per merge request; more → that row `Failed` ("more than 1,000 notes"). A failing
++     later page or a missing `endCursor` fails that row alone.
++4. **The person's entries.** A note's or event's user is compared with `username` exactly.
++   - A non-system note by the person → `Comment`:
++     - `role`: `Started` when it is the first non-system note of its `discussion.id` in this read, else `Replied`.
++     - `place`: the discussion's first non-system note's `position`, as `turn.rs` `place_of` does.
++     - `page`: `WebPage::note` of the note's `url`, added to `pages`.
++   - A discussion whose `resolvedBy.username` is the person → one `Resolved` at `resolvedAt`, with the first
++     non-system note's place and page (page added to `pages`).
++   - A system note by the person, by `systemNoteMetadata.action`:
++     - `commit` → `Commits`, parsed per rule 5.
++     - `approved` → `Approved`; `unapproved` → `Unapproved`; `requested_changes` → `RequestedChanges`.
++     - `title`, its body exactly `marked this merge request as **ready**` → `MarkedReady`.
++     - `title`, its body starting `marked this merge request as **draft**` → `MarkedDraft`.
++     - any other `title` → `EditedTitle`.
++     - `description` → `EditedDescription`.
++     - `reviewer` → `Reviewers { text: body }`; `assignee` → `Assignees { text: body }`.
++     - Every other action, or none, is dropped.
++   - Label events by the person with the same `createdAt` → one `Labels`. Titles are kept in GitLab's order, `ADD` in
++     `added` and `REMOVE` in `removed`. A null `label` is skipped, and an empty group is dropped.
++5. **Commits.**
++   - `count` comes from the first line `added <N> commit` / `commits`. A first line that does not read that way drops
++     the note (counted in the log, never logged as text).
++   - `titles`: each `li` of the body's HTML (`dom_query`, already a dependency) whose text is `<id> - <title>`, where
++     `<id>` is 7–40 hex digits. A range id (`a...b` or `a..b`) is a summary line, not a commit. `dom_query` decodes
++     the escaped titles.
++6. **Logging.** One `info` line per call: asked, answered, failed, queries, entries, dropped notes, the batch's
++   `queryComplexity`. Never a name, a body or an address (as `discussions.rs` `log_read`).
++
++### 3.3 The shell and the IPC (`skill://ipc-contract`)
++
++- `read_activity(username: String, iids: Vec<MergeRequestIid>) -> Vec<RowActivity>`, async on a `blocking_reply`
++  worker, beside `read_discussions` (`src-tauri/src/merge_requests.rs:326-340`). Binding: `readActivity(username,
++  iids)`.
++- `merge_requests/activity.rs` `activity_reply`:
++  - no project → `unread_activity(iids, NO_PROJECT)`;
++  - else `read_activity`, then `offer(state, read.pages, Vec::new())` **before** the rows are returned (RK53, RK60),
++    then the rows.
++- `IpcError` only `WorkerStopped`. This is a new command with new DTOs, so it needs plan row #212 (IPC9).
++
++### 3.4 Fake glab (question 5)
++
++- `scripts/fake-glab/glab` `graphql()` gains a `case` arm before the `iids` route, as the links lookup has
++  (`:177-182`). A `query` starting `query MergeRequestActivity` answers `graphql-activity-<iids>` (the `iids` field
++  without quotes, brackets or spaces, commas as `-`).
++  - `-notes-<notesAfter>` is appended for a field `notesAfter`, then `-labels-<labelsAfter>` for a field
++    `labelsAfter`.
++  - It is documented as one row in `tests/glab/README.md`'s table.
++- Scenario `tests/glab/mr-activity/`:
++  - `merge-requests/`'s project and login, user `sam`, one list page (!110–!104).
++  - The batch file covers the following, with bodies copied from the measured shapes (full and 7-digit ids, a "2
++    earlier commits" `li`, a "1 commit from branch" `li`, HTML-escaped titles):
++    - every kept kind, for sam, anna and ben;
++    - every dropped kind (`outdated`, `cross_reference`, `duo_agent_started`, "resolved all threads",
++      `systemNoteMetadata: null`, a `reviewed` note);
++    - a reply in anna's thread by sam;
++    - a thread started by ben and resolved by sam;
++    - a label group of two events at one second, plus a lone label event at another second;
++    - a deleted label (`label: null`);
++    - a commit note by ben on sam's merge request.
++  - !109 has a second notes page, and its label events finish on the first page.
++  - !107 is absent from the answer.
++  - `graphql-activity-104.err` / `.exit` fail before any answer.
++  - Times run from 2026-09-20 to 2026-12-30. With "Last 365 days" the real app shows every entry until 2027-09;
++    with "1 week" it shows none.
++
++## 4. When it reads (question 3)
++
++State lives in `ui/mergeRequestActivity.ts`, one owner, created in `ui/mergeRequests.ts` `createState`.
++
++```ts
++type Stored = { choice: ActivityChoice | null };   // the one writer of the localStorage key
++type Cache = {                                     // shallowRef, replaced whole on each change
++  generation: number;                              // + 1 on a person change, Off, and a list refresh
++  username: string | null;                         // the person the entries are for
++  entries: ReadonlyMap<MergeRequestIid, ActivityLoad>;
++};
++type ActivityLoad =
++  | { kind: "loading" }                                         // only the call in flight
++  | { kind: "read"; entries: readonly ActivityEntry[] }
++  | { kind: "refused"; answer: Exclude<ActivityAnswer, { kind: "read" }> }
++  | { kind: "failed"; cause: ProblemCause };
++```
++
++- **Rows to read.** These are the shown rows (`shownRows`: filters and search applied, rule 5) that have no entry in
++  the cache, in shown order, top first. One call is in flight at a time. Each call sends up to `ACTIVITY_BATCH` of
++  them. The Rust answer is a prefix: rows it did not answer lose `loading` and are asked in the next round.
++- **Filter or search change.** `shownRows` changes, so only rows without an entry are asked. Rows already read keep
++  their entries (rule 5).
++- **Range change.** No read. The read holds all of the person's entries on each row (the range does not change the
++  cost, §1.3), and the window filters them locally by the range. It keeps one read for the longest range, as
++  question 3 prefers.
++- **Person change and Off.** A person change bumps the generation and empties the cache. An answer that settles
++  under an older generation is dropped (RK85). Off also clears the stored choice.
++- **Refresh.** `ListState.rowsReplaced` (`mergeRequests.ts:205-211`) also calls `activity.rowsReplaced()`. That
++  bumps the generation, empties the cache, and the shown rows are read again (rule 6). The list load already ran
++  `askGitLabAgain` (RK75), so activity does not ask again.
++- **"Me" before the list answers.** `me` is null, so nothing is asked until it is known.
++- **Failure.** A row's failure stays until Refresh, a person change, or Off and on again. The button names the first
++  failed shown row and why. Rows already read keep their dots (rule 6).
++- **Logging.** `mergeRequests.activity_read { asked, answered, failed, ms }`. Counts only.
++
++The core logic (`mergeRequests/internal/activity.ts`, framework-free, PM3: imports no other `src/` module, generic
++over the entry type):
++
++```ts
++export type ActivityRange =
++  | { readonly kind: "weeks"; readonly count: 1 | 2 | 3 | 4 }
++  | { readonly kind: "months"; readonly count: 1 | 2 | 3 }
++  | { readonly kind: "days"; readonly count: number };     // 1–365 whole days: built only by daysRange
++export type ActivityChoice = { readonly person: ReviewFor; readonly name: string | null; readonly range: ActivityRange };
++export const ACTIVITY_RANGES: readonly ActivityRange[];    // 1–4 weeks, 1–3 months, in menu order
++export const FIRST_RANGE: ActivityRange;                   // 1 week (rule 2's first pick)
++export const MAX_DAYS = 365;
++export function daysRange(typed: number): ActivityRange | null;
++export function rangeMs(range: ActivityRange): number;      // n × 7 × 24 h | n × 30 × 24 h | n × 24 h
++export function sameRange(a: ActivityRange, b: ActivityRange): boolean;
++export function timeline<E extends { readonly at: number }>(entries: readonly E[], now: number,
++  range: ActivityRange): readonly E[];                     // at ≥ now − rangeMs, newest first, stable
++export function activityFrom(stored: unknown): ActivityChoice | null;
++export function storedActivity(choice: ActivityChoice): StoredActivity;
++```
++
++- **The range's ends.** An entry is inside when `now − rangeMs(range) ≤ at`. An entry newer than `now` (GitLab's
++  clock ahead) is inside.
++- **A month is 30 × 24 h.** This applies rule 2's "last 2 weeks = the last 14 × 24 hours" to months, and matches
++  `relativeTime.ts` `MONTH_30_DAYS_MS`. It is visible to the user: "1 month" on 31 March reaches back to 1 March.
++- **The stored form.**
++  `{ [repository]: { person: "me" | "user:<username>", name?: "<display name>", range: "1w"…"4w" | "1m"…"3m" | "<n>d" } }`.
++  - The person words are `stored.ts`'s (exported, not copied).
++  - `name` is kept so the tooltip can name the person before any row is listed.
++  - An unreadable entry reads as Off.
++  - The entry is removed on Off.
++  - Clear filters never touches the key (rule 2).
++  - An older yamt never reads the key, so RK55 and RK62 are untouched.
++
++## 5. The window (question 4)
++
++- **The picker** (`ui/MergeRequestActivityMenu.vue`):
++  - An icon button with Lucide `activity` and no text. It sits in the filter row right after review mode (which only
++    shows under "Load fully"), before Clear filters.
++  - It is the fourth opener of the bar's one `useHoverMenu` (`MenuFor` gains `"activity"`, plan #155: one menu open
++    by construction).
++  - While on: `border-primary` (as review mode, #209), with its tooltip and `aria-label`.
++  - While reading: `LoaderCircle animate-spin` and `aria-busy`.
++  - Failed: the icon in `text-problem-error`.
++  - The menu is `MergeRequestMenu.vue`. Its narrowing box filters the people, as the Discussions view's menu does.
++  - Menu contents, in order:
++    - a "Person" group of `menuitemradio` lines (picture and label, the chosen one checked; personLines: "Me" first,
++      then by name);
++    - a "Range" group of `menuitemradio` (1 week … 3 months);
++    - a "Last [N] days" item holding a number field (1–365, `aria-invalid` outside that; Enter or a click on the item
++      applies it; Arrow Up/Down stay in the field);
++    - "Off".
++  - The range items are disabled while Off: they need a person.
++  - A pick keeps the menu open, so person and range can both be set. Escape, a click outside, or leaving a
++    hover-opened menu closes it, as the other filter menus do.
++- **The dot's fixed place.**
++  - It is a `w-4` slot at the row's left edge, before the author's picture (`MergeRequestRow.vue`, the first child
++    of the row's `flex`). This is where mail lists put the unread dot. The slot exists on every row while activity
++    is on, so rows without a dot keep their columns aligned. It is absent while Off, so no space is spent then.
++  - The dot is a `button` (`data-row-control`, `@click.stop`, `aria-haspopup="dialog"`, `aria-label` "Anna Berg's
++    activity on this merge request"). It holds a `size-4` circle of `bg-activity/30` behind a `size-2` circle of
++    `bg-activity`. It is static, with no animation (rule 3, plan #51).
++- **The hover box** (`ui/MergeRequestActivityDot.vue`, `useHoverBox` as `MergeRequestLinks.vue` uses it):
++  - The header holds the picture (`MergeRequestPicture` of the menu line's person, or none), the name and the range
++    words.
++  - Then entries, newest on top (`ui/MergeRequestActivityEntry.vue`). Each shows the kind's icon, the words,
++    `agoText(at, now)` with `dateTimeText(at)` (`DD.MM.YYYY, HH:MM`) on hover, and:
++    - for a comment, its first lines (`noteExcerpt`, `discussions.ts:238`) as plain text (RK60);
++    - for commits, their titles, and "and N more" when `count > titles.length`.
++  - A comment or resolve with a page is a button: `openPage("discussion", page)`.
++- **The yellow.**
++  - A new token `--color-activity` goes into `style.css` `@theme` (yamt Dark) and into each of the nine theme
++    files, as every token is required in every block (`frontend/scripts/themes.ts` `missing-token`).
++  - Each value is the theme's own yellow (source comment as the file does): the ANSI yellow source value, before
++    its 4.5:1 lowering.
++    - Dark themes use it as is, for example yamt Dark and WebStorm Dark `#e5bf00`, VS Code Dark `#f5f543`.
++    - Light themes lower it only as far as **3:1** over `--color-panel`, the WCAG 1.4.11 non-text minimum. The
++      light-theme ANSI yellows at 4.5:1 are brown (`#7b6948` Zed Light).
++  - `frontend/scripts/contrast.ts` gains rule `activity-contrast` (≥ 3:1 over the block's panel), with a failing-path
++    test (RK86).
++- **Icons** (Lucide, static imports):
++
++  | entry | icon |
++  | --- | --- |
++  | opened | `git-pull-request` |
++  | commits | `git-commit-horizontal` |
++  | started a comment | `message-square` |
++  | replied | `message-square-reply` |
++  | resolved | `circle-check` |
++  | approved | `thumbs-up` |
++  | revoked | `thumbs-down` |
++  | requested changes | `circle-x` |
++  | ready | `badge-check` |
++  | draft | `file-pen-line` |
++  | title | `pencil` |
++  | description | `file-text` |
++  | reviewers | `users-round` |
++  | assignees | `user-round-plus` |
++  | labels | `tag` |
++
++- **Words** (`ui/mergeRequestActivityText.ts`). No separator characters (VU18).
++
++  | place | words |
++  | --- | --- |
++  | button, while off | "Show one person's activity" |
++  | button, while on | "Activity of Anna Berg, last 2 weeks" / "Your activity, last 2 weeks" |
++  | button, while reading | "…: 3 of 12 merge requests read" |
++  | button, failed | "… !640 was not read: <why>. Refresh to try again." |
++  | range words | "last week", "last 2 weeks", "last month", "last 3 months", "last 24 hours", "last 10 days" |
++  | menu | "1 week" … "3 months", "Last", "days", "Off", group names "Person", "Range" |
++
++  Entry words:
++
++  | entry | words |
++  | --- | --- |
++  | opened | "Opened the merge request" |
++  | commits | "Added 3 commits" / "Added 1 commit" |
++  | comment | "Commented on src/board/card.ts:12" / "Commented on Overview" / "Replied on …" |
++  | resolved | "Resolved a thread on …" |
++  | approvals | "Approved", "Revoked approval", "Requested changes" |
++  | draft state | "Marked as ready", "Marked as draft" |
++  | edits | "Edited the title", "Edited the description" |
++  | people, labels | GitLab's own sentence for reviewers and assignees; "Labels: added ui, frontend; removed bug" |
++
++## 6. Options
++
++### A. A separate per-row notes read, filtered to the person in Rust, with its own queue in the window (recommended)
++
++| | |
++| --- | --- |
++| Data structures | §3.1 (Rust), §4 (window cache, core range types) |
++| Rust files | new `activity.rs` and `activity/**`; `query.rs`; `discussions.rs` (`first_distinct` only); `lib.rs` |
++| Shell files | new `merge_requests/activity.rs`, `merge_requests.rs`, `commands.rs` |
++| Fake glab | `scripts/fake-glab/glab`, `tests/glab/mr-activity/` |
++| ipc | `activityDomain.ts`, `MergeRequestSource.ts`, `tauriMergeRequests.ts`, `fixtureMergeRequestActivity.ts`, `fixtureMergeRequests.ts` |
++| core | `activity.ts`, `stored.ts` export |
++| state | `ui/mergeRequestActivity.ts`, `mergeRequests.ts`, `mergeRequestPersonView.ts` (the writers' export), `problem.ts`, `problemText.ts` |
++| window | three components, `MergeRequestRow.vue`, `MergeRequestsView.vue`, the words, `style.css` and themes, `contrast.ts` |
++| Visions | 2: one owner per fact; opened from the row; its own storage key, so Clear filters cannot be a second writer. 4: `Activity` is a sum type with no optional bag. 3: the contrast rule, fake-glab tests. 1: the read is one module named for what it reads. |
++| Risks | the batch time for busy rows, unmeasured (§1.3; step 1 sets the batch); `resourceLabelEvents` absent on an older GitLab fails the read with GitLab's words (as `search_people`'s older-GitLab case); the commit-body parser follows GitLab's text, which GitLab itself depends on (`READY_NOTE`, "Other code finds these notes by their text") |
++| Tests | Rust: kind table, commit parser, label grouping, comment role, resolve, pages, follow-up cursors and the ignored finished connection, fake-glab end to end, shell command, page offered then opened. TS: core ranges, both ends, stored round trip, newest first; state: shown rows only, prefix re-ask, filter change asks nothing new, person change drops a late answer, Refresh re-reads, Clear filters keeps; window: dots, box order, words, screenshots |
++| Cost | ~25 Rust files and ~1,300 lines with tests; ~20 TS files and ~900 lines; ~22 window files and ~900 lines |
++
++### B. Carry everything in the discussions read and queue; derive the timeline in the window
++
++| | |
++| --- | --- |
++| Data structures | `RowDiscussions` grows `system: Vec<SystemNote>`, `resolved: Vec<ResolvedThread>`, `labels: Vec<LabelEvent>`, and every note's time and author for every person |
++| Files | `discussions.rs`, `turn.rs`, `answer.rs`, `query.rs`, the discussions queue (`mergeRequestDiscussionQueue.ts`, `mergeRequestDiscussions.ts`), the box, person view and review order consumers, plus the window as in A |
++| Visions | 5: one read |
++| Against | Vision 2: one answer with two meanings; the box, the person view and review order all re-type. Vision 1: the turn rule's data mixed with every system note (RK61's exact failure). The setting "Off"/"lazy" would have to be overridden for activity, a second rule on the queue. The query is already at 19.7–23.5 s for 10 busy rows, and label events would add to it. Every person's notes cross the IPC, not one person's. |
++| Cost | more files touched than A (every consumer of `OpenDiscussion`), and RK61, RK63, RK72 and RK77 re-proved |
++
++### C. The person's events plus a branch-to-merge-request map
++
++| | |
++| --- | --- |
++| Data structures | `PersonEvent { at, action, project_id, target_iid?, push_ref?, commit_count, commit_title? }`, mapped to rows by iid or by `sourceBranch` |
++| Files | new `person_events.rs` (REST `users/:username/events --paginate`), `query/rest.rs`, the window as in A |
++| Visions | 5: one call per person, few pages |
++| Against | It fails rule 4 (measured): no resolve, ready/draft, edits, reviewers, assignees or labels; replies missing (`DiscussionNote`); a fork's pushes carry the fork's project; one commit title per push; `after` drops a whole day (the range is 24-hour periods). |
++| Cost | the smallest Rust (~8 files), but the rule is not met |
++
++**Recommendation: A.** It is the only option that meets rule 4 with every kind GitLab records, and keeps rule 5's
++per-row reads. The discussions read keeps its single meaning. Its cost:
++
++- one new IPC command and one plan row;
++- one new storage key;
++- one new colour token in ten theme blocks;
++- one note-body parser tied to GitLab's English sentence texts (the same texts GitLab's own code finds notes by);
++- a glab run per 10 shown rows: up to ~80 for a full 500-row list of a project as busy as gitlab-org.
++
++## 7. Proposed decision record row and risks (for the orchestrator, DR5)
++
++**#212** | **One person's recent activity: a dot on each merge-request row, from each shown row's notes and label events**
++(owner 2026-12-31, request `docs/slices/request-mr-activity.md`; design `briefs/mr-activity-design.md` option A).
++
++- **The read.** `read_activity(username, iids)` reads each shown row's notes (system notes included) and label events
++  through GraphQL `MergeRequestActivity`, in batches of `ACTIVITY_BATCH`, one call at a time. Rust keeps the person's
++  entries, and pages are offered before the reply.
++- **Kinds.** Opened (the row's own author and time); commits (the pusher's "added N commits" note, count and up to
++  ten titles); comment or reply (started or replied, place, raw text, page); resolved (`resolvedBy`/`resolvedAt`);
++  approved, revoked, requested changes; marked ready or draft; edited title or description; reviewers and assignees
++  (GitLab's sentence); labels (events grouped by second). "Reopened a thread" is not shown: GitLab records no
++  unresolve.
++- **The window.** It filters the entries by the range locally: weeks are 7 × 24 h, months 30 × 24 h, days 24 h;
++  inside when `now − range ≤ at`.
++- **When it reads.** Only rows without an entry are asked: a filter change asks only new rows; a range change asks
++  nothing; a person change, Off and a list Refresh empty the cache under a new generation, and a late answer is
++  dropped.
++- **Storage.** `yamt.mergeRequests.activity` per repository, `{ person, name?, range }`, absent while Off; Clear
++  filters never touches it.
++- **Looks.** The picker is the filter bar's fourth hover-menu opener (Lucide `activity`). The dot sits in a fixed
++  `w-4` slot at the row's left edge, there only while on. The box uses `useHoverBox`. The colour is
++  `--color-activity` per theme, ≥ 3:1 over the panel (`contrast.ts`).
++
++Rejected alternatives and why:
++
++- the person's events (fail rule 4: no resolve, ready/draft, edits, people, labels or replies; a fork's pushes
++  elsewhere);
++- carrying it in the discussions read (two meanings in one answer; the setting's lazy/off rule; already 19.7–23.5 s
++  per 10 busy rows);
++- reading only the range (`notes` has no date argument, so it costs the same);
++- the yellow as `--color-problem-warning` (orange in three light themes, and a warning is not an update);
++- the dot on the author's picture (that already means the author);
++- a range pick while Off choosing "Me" (a guess).
++
++Visions: 2, 4, 3, 1.
++
++Proposed risk rows (the curator assigns the numbers; RK84–RK86 are the next free ones):
++
++| id | risk | owner | proving test |
++| --- | --- | --- | --- |
++| RK84 | an activity entry with the wrong doer or kind: someone else's note or event kept; a summary `li` ("earlier commits", "from branch", a range) counted as a commit; "resolved all threads" shown beside the thread's resolve; a label group merged across users or seconds; a finished connection's restart read twice; a reply shown as a started thread | `yamt-merge-requests` `activity.rs`, `activity/entries.rs`, `activity/commits.rs` | `only_the_persons_notes_and_events_are_kept`, `summary_lines_are_not_commits_and_titles_are_unescaped`, `resolved_all_threads_is_dropped`, `label_events_group_by_user_and_second`, `a_finished_connection_is_not_read_again`, `a_reply_in_anothers_thread_is_replied` |
++| RK85 | activity shown for the wrong person or range: a late answer for an old person, generation or list applied; a row outside the shown rows read; a row read again on a filter or range change; an end of the range off by one; a month other than 30 × 24 h; Clear filters ending activity | `mergeRequests/internal/activity.ts` (`timeline`, `rangeMs`, `daysRange`) + `ui/mergeRequestActivity.ts` (the generation, the cache) | `an_entry_at_the_start_of_the_range_is_inside_and_one_ms_older_is_not`, `a_month_is_thirty_days_of_24_hours`, `a_late_answer_for_the_previous_person_is_dropped`, `a_filter_change_asks_only_rows_never_read`, `a_range_change_asks_nothing`, `clear_filters_keeps_the_activity` |
++| RK86 | the activity dot unreadable in a theme | `src/style.css` + `src/themes/*.css` `--color-activity`; `frontend/scripts/contrast.ts` | `activity_below_three_to_one_over_the_panel_is_reported` |
++
++Rows this feature touches without changing their rule:
++
++- RK53: no picture is offered; pages are offered before the reply.
++- RK60: a comment opens only its `WebPage::note`; the excerpt is plain text through `noteExcerpt`.
++- RK75: Refresh's list load asks again, and activity never does.
++
++## 8. Slices
++
++| # | brief | owns | needs |
++| --- | --- | --- | --- |
++| 1 | `mr-activity-rust.md` | the Rust read, the shell command, the fake glab and its scenario | — |
++| 2 | `mr-activity-state.md` | ipc (domain, sources, fixture), the core, the state | 1 + the orchestrator's `just bindings` |
++| 3 | `mr-activity-window.md` | the components, the row and page wiring, the words, the colour token and its detector, screenshots | 2 |
++| V | `mr-activity-verify.md` | read-only final run | 3 + the docs keeper |
++
++Slices 2 and 3 cannot start before the generated `RowActivity` exists (PM4: `bindings.ts` is generated only from
++slice 1's Rust). Slice 3 imports slice 2's state API. So the build is sequential, with one implementer at a time.
++
++The docs keeper, once, after slice 3, updates:
++
++- architecture §3.5 (`read_activity`), §3.9 (the read), §4 (the command), §5.1 (the state table row);
++- `skill://ipc-contract` (the command line and `MergeRequestSource.readActivity`);
++- `skill://project-map` `tree.md` (every new file) and `state.md` (the cache, the stored choice);
++- risk register rows RK84–RK86, and plan #212.
+diff --git a/docs/slices/briefs/mr-activity-rust.md b/docs/slices/briefs/mr-activity-rust.md
+new file mode 100644
+index 0000000..d58333f
+--- /dev/null
++++ b/docs/slices/briefs/mr-activity-rust.md
+@@ -0,0 +1,214 @@
++# Slice mr-activity-rust — one person's activity on the listed merge requests, read through glab
++
++Feature "merge-request activity", build 1 of 3. After it, the orchestrator runs `just bindings`, then
++`mr-activity-state`. Request: `docs/slices/request-mr-activity.md` (read it whole); rules 4 and 6 are this slice's.
++Design: `docs/slices/briefs/mr-activity-design.md` §1, §3, §7 (read those sections). Proposed plan row #212. Vision:
++one source of truth: the person's entries ride one answer per shown row, never a second read of the discussions.
++
++Facts (given; measured logged out on gitlab.com, 2026-12-31, design §0–§1):
++
++- **The source** is `MergeRequest.notes` (`system`, `systemNoteMetadata { action }`, `author { username }`, `body`,
++  `createdAt`, `url`, `position`, `discussion { id resolvedAt resolvedBy { username } }`), oldest first, plus
++  `MergeRequest.resourceLabelEvents { action ADD|REMOVE, createdAt, user { username }, label { title } }`.
++- **The full query of design §3.1** scored 137 of 200 logged out on the 10 busiest open merge requests of
++  gitlab-org/gitlab: 6 of them had a second notes page, and none had more than 100 label events.
++- **Measured action values and bodies.** The commit bodies are copied verbatim:
++  - `commit`: `added 1 commit\n\n<ul><li>d8c9751ce12f91e6f594feae2cac720976f12049 - Apply 1 suggestion(s) to 1 file(s)</li></ul>\n\n[Compare with previous version](/gitlab-org/gitlab/-/merge_requests/287739/diffs?diff_id=2312932420&start_sha=1464fc2f4c701f4a2b01f24bd180819413ba7f2e)`
++  - `commit` with two: `added 2 commits\n\n<ul><li>63bdd1769427e58e683a943f9dedf7fef63a2c3a - fix: return only matching group-site deployments for scoped lookups</li><li>d4b50ab5ba765e262ba20513e1a9009529afb5d6 - fix: list only Pages-bearing children in child_names</li></ul>\n\n[Compare with previous version](…)`
++  - `approved`: `approved this merge request`
++  - `requested_changes`: `requested changes`
++  - `title`: `marked this merge request as **ready**`
++  - `title`: `<p>changed title from <code class="idiff"><span class="idiff left deletion">Draft: </span>Scope Pages namespace lookups to the request path<span class="idiff right deletion"> [ci skip]</span></code> to <code class="idiff">Scope Pages namespace lookups to the request path</code></p>`
++  - `description`: `changed the description`
++  - `reviewer`: `requested review from @GitLabDuo and @duo-security-review-gitlab-org`
++  - `assignee`: `assigned to @rfarber`
++  - `discussion`: `resolved all threads`, at the same second as that thread's `resolvedAt`
++  - also `outdated`, `cross_reference`, `duo_agent_started` and `duo_agent_completed`
++- **Texts from GitLab's source** (`app/services/system_notes/merge_requests_service.rb`, master):
++  - `unapproved this merge request` (action `unapproved`)
++  - `marked this merge request as **draft**` (action `title`; also `… **draft** from <commit ref>`)
++- **The commit body** (`app/services/system_notes/commit_service.rb`, master):
++  - The first line is `added N commit` or `added N commits`.
++  - Each new commit is a `<li><full sha> - <title></li>` with the title HTML-escaped; older GitLab wrote a short id
++    [INFERENCE].
++  - Past 10 commits, the oldest fold into `<li><sha>...<sha> - N earlier commits</li>` (or `..`).
++  - Existing commits show as `<li><sha>...<sha> - N commits from branch <code>main</code></li>`.
++- **No unresolve record.** `Discussions::UnresolveService` creates no note.
++- **A commit note's author is the pusher.** `kevenhughes`'s note on `rfarber`'s !287739 matches his push event.
++- **Glab and code to reuse:**
++  - The deadline: `crates/gitio/src/glab.rs:14` `GLAB_TIMEOUT` 20 s.
++  - The model read: `crates/merge-requests/src/discussions.rs` (`read_discussions`, `batch` at ~210, `unanswered`,
++    `through_glab`, `answered`, `log_read`, `repository.refusal(glab, message)` for RK75), and
++    `discussions/turn.rs` `place_of` and `note_page`.
++  - `WebPage::note(origin, web_path, iid, url)` (`web_page.rs`).
++  - The query args model: `query.rs:150-190` (`discussions_query`, `discussions_args`).
++- **The shell:** `src-tauri/src/merge_requests.rs:326-340` `read_discussions` (a `blocking_reply` worker) and
++  `merge_requests/discussions.rs` `discussions_reply` (no project → `unread_discussions(iids, NO_PROJECT)`; else read,
++  `offer(state, pages, pictures)`, return rows). The command is registered in `src-tauri/src/commands.rs:92`. Shell
++  tests are in `src-tauri/src/merge_requests/tests/discussions.rs` (the path-glab re-run pattern).
++- **The fake glab:** `scripts/fake-glab/glab` `graphql()` (`:170-221`); the links lookup's `case` arm (`:177-182`)
++  is the model for a route by query name ahead of the `iids` route. Scenario docs: `tests/glab/README.md` (table
++  rows for each `graphql-*` file, and one bullet per scenario).
++
++## Target
++
++**Owned:**
++
++- Rust crate: `crates/merge-requests/src/activity.rs` (new), `crates/merge-requests/src/activity/**` (new),
++  `crates/merge-requests/src/query.rs`, `crates/merge-requests/src/query/tests.rs`,
++  `crates/merge-requests/src/discussions.rs` (only `batch` → `pub(crate) fn first_distinct(iids, count)`, its
++  callers unchanged in behaviour), `crates/merge-requests/src/lib.rs`, `crates/merge-requests/tests/activity.rs`
++  (new), `crates/merge-requests/AGENTS.md`.
++- Fake glab: `scripts/fake-glab/glab`, `tests/glab/README.md`, `tests/glab/mr-activity/**` (new).
++- Shell: `src-tauri/src/merge_requests.rs`, `src-tauri/src/merge_requests/activity.rs` (new),
++  `src-tauri/src/merge_requests/tests.rs`, `src-tauri/src/merge_requests/tests/activity.rs` (new),
++  `src-tauri/src/commands.rs`.
++
++**Read-only:** everything else. `frontend/src/ipc/bindings.ts` is generated: the orchestrator runs `just bindings`
++after your patch; do not run it into the patch.
++
++**Non-goals:** the window, any TS; reopened threads (GitLab records none); merged or closed merge requests; any write.
++
++## Contract (fixed; you may add, never change)
++
++```rust
++// crates/merge-requests/src/activity.rs — pub use from lib.rs: ACTIVITY_BATCH, RowActivity, ActivityAnswer,
++// ActivityEntry, Activity, CommentRole, ReadActivity, read_activity, unread_activity
++pub const ACTIVITY_BATCH: usize;   // step 1 decides 10, 5 or 3; its doc comment holds the measurement
++pub(crate) const ACTIVITY_PAGES: u32 = 10;
++
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")]
++pub struct RowActivity { pub iid: MergeRequestIid, pub answer: ActivityAnswer }
++
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)] #[serde(tag = "kind", rename_all = "camelCase")]
++pub enum ActivityAnswer {
++    Read { entries: Vec<ActivityEntry> },
++    GlabMissing,
++    NotLoggedIn { detail: String },
++    Failed { message: String },
++}
++
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")]
++pub struct ActivityEntry { pub at: String, pub what: Activity }
++
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)] #[serde(tag = "kind", rename_all = "camelCase")]
++pub enum Activity {
++    Commits { count: u32, titles: Vec<String> },
++    Comment { role: CommentRole, place: DiscussionPlace, text: String, page: Option<WebPage> },
++    Resolved { place: DiscussionPlace, page: Option<WebPage> },
++    Approved,
++    Unapproved,
++    RequestedChanges,
++    MarkedReady,
++    MarkedDraft,
++    EditedTitle,
++    EditedDescription,
++    Reviewers { text: String },
++    Assignees { text: String },
++    Labels { added: Vec<String>, removed: Vec<String> },
++}
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)] #[serde(rename_all = "camelCase")]
++pub enum CommentRole { Started, Replied }
++
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct ReadActivity { pub rows: Vec<RowActivity>, pub pages: Vec<WebPage> }
++
++#[must_use] pub fn read_activity(repository: &GitLabRepository, glab: Option<&Glab>, username: &str,
++                                 iids: &[MergeRequestIid]) -> ReadActivity;
++#[must_use] pub fn unread_activity(iids: &[MergeRequestIid], message: &str) -> Vec<RowActivity>;
++```
++
++The shell command:
++
++```rust
++#[tauri::command] #[specta::specta]
++pub(crate) async fn read_activity<R: Runtime>(window: WebviewWindow<R>, username: String,
++    iids: Vec<MergeRequestIid>) -> Result<Vec<RowActivity>, IpcError>
++```
++
++- It runs on a `blocking_reply` worker and calls `activity::activity_reply(&window.state(), Glab::find().as_ref(),
++  &username, &iids)`.
++- `activity_reply`: no project → `unread_activity(iids, NO_PROJECT)`; else `read_activity`, then `offer(state,
++  read.pages, Vec::new())`, then `read.rows`. Pages are offered before the return.
++- Registered in `commands.rs` beside `read_discussions`.
++
++The fake-glab route is a `case` arm in `graphql()` before the `iids` route. A field `query` starting
++`query MergeRequestActivity` answers `graphql-activity-<iids>`, where `<iids>` is the `iids` field without quotes,
++brackets or spaces, commas as `-`. Then `-notes-<v>` is appended when a field `notesAfter=<v>` is given, then
++`-labels-<v>` when a field `labelsAfter=<v>` is given.
++
++## Change
++
++1. **Measure** (read-only GETs with the owner's logged-in glab; never a write).
++   - Run the design §3.1 query (`glab api graphql -f query=… -f fullPath=gitlab-org/gitlab -F iids='[…10 iids…]' -F
++     first=10`) with `time`, on the design's 10 iids (§1.3: 278431, 286320, 277182, 285888, 257253, 280336, 284933,
++     286724, 281602, 273279), or the 10 open merge requests with the most notes of the 100 last updated today.
++   - Record the score, the bytes and the seconds.
++   - `ACTIVITY_BATCH` = 10 if that run takes under 10 s (half of `GLAB_TIMEOUT`). Else time 5 of them, and so on down
++     to 3.
++   - Write the numbers and the date into `ACTIVITY_BATCH`'s doc comment, as `DISCUSSION_BATCH`'s holds its own.
++   - If glab cannot run logged in, say so in `acceptance_not_run`, keep 10, and keep the comment's words to the design's
++     logged-out score.
++2. **The query.** `query.rs`: `activity_query()` (one line, the design §3.1 query verbatim) and
++   `activity_args(full_path, iids, notes_after: Option<&str>, labels_after: Option<&str>)` (`-f query`, `-f
++   fullPath`, `-F iids=<JSON array of strings>`, `-F first=<count>`, then `-f notesAfter=` / `-f labelsAfter=` only
++   when given). Add a test in `query/tests.rs`.
++3. **The answer's types.** `activity/answer.rs`: serde structs for the answer, and `parsed(json) -> Result<Batch,
++   String>`, where `Err` is GitLab's first `errors` message (as `discussions/answer.rs` `parsed_batch`).
++4. **System notes.** `activity/kinds.rs`: `system_activity(action: Option<&str>, body: &str) -> Option<Activity>`,
++   the table of design §3.2 rule 4 (an exhaustive `match` on the action string, with `_ => None` for the dropped
++   ones). `activity/commits.rs`: `commits_of(body) -> Option<Activity>`, rule 5. Use `dom_query` for the `li` texts
++   (already a dependency); the id part is 7–40 hex digits, and anything else is a summary line.
++5. **The person's entries.** `activity/entries.rs`: `person_entries(username, iid, project, notes, label_events) ->
++   (Vec<ActivityEntry>, Vec<WebPage>)`, design §3.2 rule 4:
++   - comment role by first-seen `discussion.id`;
++   - place from the discussion's first non-system note (reuse `turn.rs` `place_of`: make it `pub(crate)` only if you
++     must, and say so in `deviations_from_brief`, since `turn.rs` is not owned; else build the same match on
++     `PositionNode`'s fields);
++   - one `Resolved` per discussion whose `resolvedBy.username` is the person;
++   - label events grouped by identical `createdAt`.
++6. **Later pages.** `activity/pages.rs`: the batch plus later pages per design §3.2 rules 1–3:
++   - `ACTIVITY_PAGES` per merge request;
++   - a finished connection's re-sent nodes ignored;
++   - failures per row as in `discussions.rs`;
++   - `first_distinct` shared (rename `discussions.rs` `batch`, both callers use it).
++7. **The read.** `activity.rs`: `read_activity`, `unread_activity`, the log line (counts only, rule 6), and
++   `From<ProjectRefusal> for ActivityAnswer`.
++8. **The shell.** `merge_requests/activity.rs` `activity_reply`, the command in `merge_requests.rs`, its
++   registration, and a shell test in `merge_requests/tests/activity.rs` (the `discussions.rs` test pattern).
++9. **The fake glab.** The route; scenario `tests/glab/mr-activity/` per design §3.4. Its list page !110–!104 is
++   `mr-review-mode/`'s shape: the list query's fields, no `diffHeadSha`, no pipeline. Add a README table row for
++   `graphql-activity-…` and a scenario bullet saying what each file holds, as the others do.
++
++## Acceptance
++
++- Rust unit tests (names may differ; each proves the risk named):
++  - `only_the_persons_notes_and_events_are_kept` (RK84)
++  - `summary_lines_are_not_commits_and_titles_are_unescaped` (the measured bodies + an "earlier commits" `li` + a
++    "from branch" `li` + a 7-digit id + `&amp;` in a title; RK84)
++  - `an_unreadable_commit_line_drops_the_note`
++  - `ready_draft_and_title_edits_are_told_apart_by_their_text`
++  - `resolved_all_threads_is_dropped` (RK84)
++  - `label_events_group_by_user_and_second` (null label skipped; RK84)
++  - `a_reply_in_anothers_thread_is_replied` (RK84)
++  - `a_thread_resolved_by_the_person_is_one_resolved_entry_with_its_first_notes_place`
++  - `a_finished_connection_is_not_read_again` (RK84)
++  - `more_than_ten_pages_fails_that_row_alone`
++  - `the_batch_is_the_first_distinct_iids`
++- `crates/merge-requests/tests/activity.rs` against the fake glab (`mr-activity/`):
++  - sam's activity on !110–!105 arrives with every `Activity` variant at least once;
++  - !109's second page is read, and its label events are read once;
++  - !107 is `Failed`; the !104 call failing answers `Failed` with glab's words;
++  - anna's and ben's reads keep only theirs;
++  - the log line holds no name, body or address.
++- The shell test: `read_activity` answers through the command, and a `Comment`'s page then answers `open_page` with
++  `opened` (offered), not `notOffered`.
++- `cargo test -p yamt-merge-requests`, `cargo test -p yamt-app` (the new test), `cargo clippy --all-targets`, `cargo
++  fmt --check` clean; `just mutants HEAD` for the patch.
++- `smoke_evidence` holds step 1's measurement: the command, its seconds, its score and the chosen `ACTIVITY_BATCH`.
++
++## Skills
++
++`skill://rust-conventions`, `skill://ipc-contract`, `skill://risk-register` (RK53, RK60, RK75 rows; the proposed
++RK84 in the design §7), `skill://verification`.
+diff --git a/docs/slices/briefs/mr-activity-state.md b/docs/slices/briefs/mr-activity-state.md
+new file mode 100644
+index 0000000..d77fd14
+--- /dev/null
++++ b/docs/slices/briefs/mr-activity-state.md
+@@ -0,0 +1,228 @@
++# Slice mr-activity-state — the activity read in the window: ipc, fixture, core and state
++
++Feature "merge-request activity", build 2 of 3, after `mr-activity-rust` and the orchestrator's `just bindings`.
++`bindings.ts` then has `readActivity(username, iids)` and the types `RowActivity`, `ActivityAnswer`,
++`ActivityEntry`, `Activity` and `CommentRole`. Request: `docs/slices/request-mr-activity.md` (read it whole); rules
++2 (the choice and its storage), 5 and 6 (the state) are this slice's. Design: `docs/slices/briefs/mr-activity-design.md`
++§2.2, §4, §7 (read those). Vision: one owner per fact: the cache and the stored choice each have one writer,
++`ui/mergeRequestActivity.ts`, and "opened" comes from the row, never from a second source.
++
++Facts (given):
++
++- **The model ipc.** `ipc/discussionDomain.ts` `toRowDiscussions(raw, index, …)` brands the iid (`branded(…,
++  isMergeRequestIid, field)`), turns times into ms with `mergeRequestDomain.ts` `toTime(raw, field)`, and pages with
++  `toWebPage(raw, field)`. A bad field throws naming it. `ipc/MergeRequestSource.ts:51-53` declares `readDiscussions`.
++  `ipc/tauriMergeRequests.ts:171-174` implements it through `converted(toResult(await commands…), …)`.
++- **The fixture.** `ipc/fixtureMergeRequests.ts:262-300` `createFixtureMergeRequests` spreads one `…Script(log)` per
++  feature (`linksScript` in `fixtureMergeRequestLinks.ts` is a small model). The fixture people are in
++  `fixtureMergeRequestData.ts:76-82` (`sam` = `FIXTURE_ME` "Sam Weller", `anna` "Anna Berg", `ben` "Ben Okafor",
++  `chiara` "Chiara Rossi", `dmitri` "Dmitri Volkov"). Rows run from `NEWEST_IID` 640 down; `row(index)` sets
++  `author: cycled(PEOPLE, index + 1)` and `createdAt` from 2026-10-30.
++- **The model queue.** One call at a time, with a generation: `ui/mergeRequestLinks.ts`. Batches with a prefix
++  answer: `ui/mergeRequestDiscussionQueue.ts` (`queuedLast`, `settle`, `send`). Errors go through `attempt()` and
++  `Outcome` (`ui/problem.ts`).
++- **The store.** `ui/mergeRequests.ts`: `createState` (`rowsReplaced` at ~205-211 calls each queue's reset),
++  `createMergeRequests` (spreads each part), the `MergeRequests` type (an intersection). `shownRows` comes from
++  `ui/mergeRequestsShown.ts` `shownOf`. The person view shows how to build state over `shownRows`:
++  `personViewOf(state, shown)` at ~249-260.
++- **The menu's people today.** `ui/mergeRequestPersonView.ts:147-160` `shownOf`: `personLines(deps.shownRows.value,
++  writers, deps.me.value, open.person)`, where `writers` comes from each read discussion's `earlier` and `last`
++  authors.
++- **Core words and helpers.** `mergeRequests/internal/stored.ts` `storedPerson` / `personFrom` (private today) write
++  and read `"me"` and `"user:<username>"`. `ReviewFor` (Me or a person) is in `filters.ts:13`. `Viewer` is in
++  `discussions.ts:43-45`.
++- **The storage helper.** `ui/windowStorage.ts` `storedRecord(key, warnEvent, storage?)` is the per-repository
++  record (`entryAt`, `set`, `remove`), used by `ui/mergeRequestFilters.ts:44`.
++- **Problem words.** `ui/problem.ts` `MergeRequestStep` union (`:43-66`); words in `ui/problemText.ts:97`
++  (`discussions: "Could not read the discussions"`).
++- **Fences.** PM3: `mergeRequests/**` imports no other `src/` module and no `vue`. PM10: `ui/mergeRequest*` never
++  imports a window root.
++
++## Target
++
++**Owned:**
++
++- ipc: `frontend/src/ipc/MergeRequestSource.ts`, `frontend/src/ipc/activityDomain.ts` (new),
++  `frontend/src/ipc/activityDomain.test.ts` (new), `frontend/src/ipc/tauriMergeRequests.ts`,
++  `frontend/src/ipc/tauriMergeRequests.test.ts`, `frontend/src/ipc/fixtureMergeRequestActivity.ts` (new),
++  `frontend/src/ipc/fixtureMergeRequestActivity.test.ts` (new), `frontend/src/ipc/fixtureMergeRequests.ts`,
++  `frontend/src/ipc/index.ts`, `frontend/src/ipc/AGENTS.md`.
++- core: `frontend/src/mergeRequests/internal/activity.ts` (new), `frontend/src/mergeRequests/internal/activity.test.ts`
++  (new), `frontend/src/mergeRequests/internal/stored.ts` (export `storedPerson` and `personFrom` only),
++  `frontend/src/mergeRequests/index.ts`.
++- state: `frontend/src/ui/mergeRequestActivity.ts` (new), `frontend/src/ui/mergeRequestActivity.test.ts` (new),
++  `frontend/src/ui/mergeRequests.ts`, `frontend/src/ui/mergeRequests.test.ts`, `frontend/src/ui/mergeRequestPersonView.ts`
++  (export the writers' derivation only), `frontend/src/ui/problem.ts`, `frontend/src/ui/problemText.ts`,
++  `frontend/src/ui/problemText.test.ts` (if it exists).
++
++**Read-only:** everything else. `bindings.ts` is generated (PM4). `mergeRequestsShown.ts`, `mergeRequestFilters.ts`
++and every `.vue` belong to the window slice or stay as they are.
++
++**Non-goals:** any component, word for the window, colour or screenshot (slice `mr-activity-window`); hiding rows
++(request non-goals); a retry button.
++
++## Contract (fixed; you may add, never change)
++
++```ts
++// ipc/activityDomain.ts — re-exported from ipc/index.ts
++export type Activity = /* Generated.Activity with each `page` as WebPage | null through toWebPage */;
++export type ActivityEntry = { readonly at: number /* ms, toTime */; readonly what: Activity };
++export type ActivityAnswer =
++  | { readonly kind: "read"; readonly entries: readonly ActivityEntry[] }
++  | Readonly<Exclude<Generated.ActivityAnswer, { kind: "read" }>>;
++export type RowActivity = { readonly iid: MergeRequestIid; readonly answer: ActivityAnswer };
++export function toRowActivity(raw: Generated.RowActivity, index: number): RowActivity;  // throws naming the field
++
++// ipc/MergeRequestSource.ts
++/** A non-empty prefix of at most Rust's ACTIVITY_BATCH distinct iids, in order, for a non-empty ask; the caller asks
++ *  again for the rest. Pages in the reply were offered before it. */
++readActivity(username: string, iids: readonly MergeRequestIid[]): Promise<SourceResult<readonly RowActivity[]>>;
++
++// mergeRequests/internal/activity.ts — re-exported from mergeRequests/index.ts
++export type ActivityRange =
++  | { readonly kind: "weeks"; readonly count: 1 | 2 | 3 | 4 }
++  | { readonly kind: "months"; readonly count: 1 | 2 | 3 }
++  | { readonly kind: "days"; readonly count: number };
++export type ActivityChoice = { readonly person: ReviewFor; readonly name: string | null; readonly range: ActivityRange };
++export type StoredActivity = { readonly person: string; readonly name?: string; readonly range: string };
++export const ACTIVITY_RANGES: readonly ActivityRange[];     // weeks 1–4, then months 1–3
++export const FIRST_RANGE: ActivityRange;                    // { kind: "weeks", count: 1 }
++export const MAX_DAYS = 365;
++export function daysRange(typed: number): ActivityRange | null;   // whole numbers 1–MAX_DAYS, else null
++export function rangeMs(range: ActivityRange): number;            // n×7×24 h | n×30×24 h | n×24 h
++export function sameRange(a: ActivityRange, b: ActivityRange): boolean;
++export function timeline<E extends { readonly at: number }>(
++  entries: readonly E[], now: number, range: ActivityRange): readonly E[];   // at ≥ now − rangeMs; newest first; stable
++export function activityFrom(stored: unknown): ActivityChoice | null;        // anything unreadable → null
++export function storedActivity(choice: ActivityChoice): StoredActivity;      // range words "1w".."4w" "1m".."3m" "<n>d"
++
++// ui/mergeRequestActivity.ts
++export type TimelineEntry = ActivityEntry | { readonly at: number; readonly what: { readonly kind: "opened" } };
++export type ActivityFailure =
++  | { readonly kind: "refused"; readonly answer: Exclude<ActivityAnswer, { readonly kind: "read" }> }
++  | { readonly kind: "failed"; readonly cause: ProblemCause };
++export type ActivityStatus =
++  | { readonly kind: "loading"; readonly answered: number; readonly asked: number }  // over the shown rows
++  | { readonly kind: "failed"; readonly row: MergeRequestRow; readonly failure: ActivityFailure } // first in shown order
++  | { readonly kind: "done" };
++export type ActivityShown = {
++  readonly person: Viewer;                       // "me" carries the list's `me`
++  readonly range: ActivityRange;
++  readonly line: PersonLine<Person> | null;      // the chosen person's menu line (picture), null if not among them
++  readonly status: ActivityStatus;
++};
++export type Activity = {                         // spread into MergeRequests
++  /** null while Off. */
++  readonly activity: ComputedRef<ActivityShown | null>;
++  /** personLines(shownRows, writers of the read discussions, me, chosen or Me) — the Discussions view's people. */
++  readonly activityPeople: ComputedRef<readonly PersonLine<Person>[]>;
++  /** Each read shown row's entries for the person, "opened" included when the row's author is the person; rows not
++   *  read (loading, failed, not asked) have no key. The window filters with `timeline(entries, now, range)`. */
++  readonly activityEntries: ComputedRef<ReadonlyMap<MergeRequestIid, readonly TimelineEntry[]>>;
++  /** Off → on with FIRST_RANGE; on → the person changes, the range stays. */
++  pickActivityPerson(person: Viewer): void;
++  /** Nothing while Off. */
++  pickActivityRange(range: ActivityRange): void;
++  turnActivityOff(): void;
++};
++export function createActivity(deps: {
++  readonly source: Pick<MergeRequestSource, "readActivity">;
++  readonly repository: Readonly<Ref<string | null>>;
++  readonly me: Readonly<Ref<string | null>>;
++  readonly shownRows: Readonly<Ref<readonly MergeRequestRow[]>>;
++  readonly writers: () => readonly (Person | null)[];
++  readonly storage?: StorageLike;
++}): Activity & { readonly rowsReplaced: () => void };
++```
++
++- The `Activity` name may clash with the ipc's `Activity` type. Rename the ipc one to `ActivityWhat` if `index.ts`
++  needs it, and record that in `deviations_from_brief`.
++- `MergeRequestStep` gains `"activity"`; `problemText` gets `activity: "Could not read the activity"`.
++
++## Change
++
++1. **The ipc.** `activityDomain.ts` `toRowActivity`; `readActivity` in `MergeRequestSource`, `tauriMergeRequests.ts`
++   (with its tests: it calls the command with the username and iids, converts each row, throws naming a bad time,
++   page or iid, and handles `WorkerStopped`); `index.ts` exports.
++2. **The fixture.** `fixtureMergeRequestActivity.ts` `activityScript(log)`, spread into `createFixtureMergeRequests`
++   for the `list` and `local` scripts (no other script answers it). It answers the first 10 distinct asked iids
++   after `ACTIVITY_PAUSE_MS` 400 and logs `mergeRequests.fixture_activity { username, asked }`. Entries are built at
++   answer time relative to `Date.now()`:
++   - **sam on 640:** every `Activity` variant within the last 6 days:
++     - commits 3 with 3 titles;
++     - commits 12 with 10 titles;
++     - a started comment on `src/board/card.ts` line 12 (two lines, a page);
++     - a reply on Overview;
++     - a resolve on `src/board/lane.ts` line 4;
++     - approved, unapproved, requested changes, ready, draft, title, description;
++     - reviewers `requested review from @anna`, assignees `assigned to @ben`;
++     - labels added `ui`, removed `bug`.
++   - **sam, the range edges:**
++     - 639: a comment at now − 7 d + 1 min; 638: an edited title at now − 7 d − 1 min;
++     - 637: approved at now − 3 d + 1 min; 635: approved at now − 3 d − 1 min;
++     - 630: commits at now − 89 d; 629: a comment at now − 91 d.
++   - **anna:** 640 labels 30 min ago; 636 a comment 2 d ago; 633 reviewers 10 d ago.
++   - **ben:** 634 commits 1 d ago (on another author's row); 620 a comment 400 d ago.
++   - **chiara:** nothing.
++   - **dmitri:** row 640 answers `failed { message: "glab: Timeout on MergeRequest.iid" }`, the others read with no
++     entries.
++   - Every comment page is `${ORIGIN}/-/merge_requests/<iid>#note_<n>`.
++   - Tests pin the edges and dmitri's failure.
++3. **The core.** `mergeRequests/internal/activity.ts` per the Contract. Export `storedPerson` / `personFrom` from
++   `stored.ts` and use them (never a copy). Tests:
++   - both ends of every range kind, at the start of the range exactly and 1 ms older;
++   - `daysRange(0)`, `(1)`, `(365)`, `(366)`, `(2.5)` and `(NaN)`;
++   - a month = 30 × 24 h across a daylight-saving change;
++   - newest first and stable for equal times;
++   - the stored round trip of each range and person;
++   - unknown or broken stored values read as null.
++4. **The writers.** In `mergeRequestPersonView.ts`, move its writers' derivation into one exported function (for
++   example `discussionWriters(rows, loads)`). The person view calls it, and `createActivity` gets it through `writers`.
++5. **The state.** `ui/mergeRequestActivity.ts` per design §4:
++   - **Storage:** `storedRecord("yamt.mergeRequests.activity", "mergeRequests.activity_storage_failed", storage)`,
++     keyed by `repository`; the entry is removed on Off.
++   - **The cache:** a `shallowRef` replaced whole, with a generation.
++   - **Asking:** one call at a time; up to 10 iids per ask (Rust cuts to its batch); shown rows without an entry, in
++     shown order; asked only when the username is known.
++   - **Settling:** an answered row → `read` or `refused`; a sent row the prefix left out → no entry; an `Outcome`
++     failure → each sent row `failed`; a settle under an older generation changes nothing.
++   - **Resets:** `rowsReplaced` bumps the generation and empties the cache; a person change and Off do the same;
++     a range change does not.
++   - **Derived:** `activityEntries` adds `{ kind: "opened", at: row.createdAt }` to a read row when
++     `row.author?.username` is the person's username. `status` and `line` are derived, never stored.
++   - **Logging:** `mergeRequests.activity_read { asked, answered, failed, ms }`.
++6. **The store.** `ui/mergeRequests.ts`: build it in `createMergeRequests` after `shownOf` (it needs `shownRows`).
++   Wire `rowsReplaced` from `createState`'s `rowsReplaced` through a hook as `viewReplaced` does, or construct it so
++   the one `rowsReplaced` calls it. Add `Activity` to `MergeRequests` and spread it. Update `mergeRequests.test.ts`'s
++   fake source (`readActivity`).
++
++## Acceptance
++
++- Tests (names may differ; each proves what it says):
++  - core: `an_entry_at_the_start_of_the_range_is_inside_and_one_ms_older_is_not` (each kind),
++    `a_month_is_thirty_days_of_24_hours`, `days_range_takes_whole_days_from_1_to_365`,
++    `the_timeline_is_newest_first`, `a_stored_choice_round_trips`, `a_broken_stored_choice_reads_as_off`;
++  - ipc: `toRowActivity_brands_the_iid_and_turns_times_into_ms`, the `readActivity` tauri test, the fixture's edges
++    and dmitri's failure;
++  - state:
++    - `only_shown_rows_are_asked_in_shown_order`;
++    - `rows_the_answer_left_out_are_asked_again`;
++    - `a_filter_change_asks_only_rows_never_read` (RK85);
++    - `a_range_change_asks_nothing` (RK85);
++    - `a_late_answer_for_the_previous_person_is_dropped` (RK85);
++    - `refresh_reads_the_shown_rows_again`;
++    - `off_forgets_the_choice_and_the_entries`;
++    - `the_choice_is_remembered_per_repository`;
++    - `clear_filters_keeps_the_activity` (RK85);
++    - `opened_comes_from_the_row`;
++    - `a_failed_row_is_named_in_the_status_and_read_rows_keep_their_entries`;
++    - `nothing_is_asked_before_me_is_known`;
++  - the person view's tests still pass unchanged.
++- `pnpm -C frontend typecheck`, `lint`, `fmt:check`, `test` clean; `just mutants HEAD` for the changed `.ts`.
++- `pnpm -C frontend exec tsx scripts/fences.ts` (or the `fences.test.ts` run) shows no new fence finding (PM3,
++  PM10).
++
++## Skills
++
++`skill://ts-conventions`, `skill://vue-conventions`, `skill://ipc-contract`, `skill://risk-register` (RK53, RK60,
++RK75; the proposed RK85 in design §7), `skill://verification`.
+diff --git a/docs/slices/briefs/mr-activity-verify.md b/docs/slices/briefs/mr-activity-verify.md
+new file mode 100644
+index 0000000..261fcdc
+--- /dev/null
++++ b/docs/slices/briefs/mr-activity-verify.md
+@@ -0,0 +1,62 @@
++# Final run — one person's activity on the merge-request rows
++
++Request `docs/slices/request-mr-activity.md`; design `docs/slices/briefs/mr-activity-design.md`. Commits of
++`mr-activity-rust`, the orchestrator's `just bindings`, `mr-activity-state`, `mr-activity-window` and the docs
++keeper's. Read-only; fix nothing.
++
++## Owned
++
++`.omp/run/shots/mr-activity/**` (screenshots only). Everything else is read-only.
++
++## Steps
++
++A. **`just check`** (map-check, bindings-check, fences and palette included).
++
++B. **WebKit fixture**, dark then light (yamt Light through the window's Settings), headless on the private display:
++`just app-session start-fixture --name actv --diff --mr list --open-mr --size 1280x800`.
++
++1. **Off.** The filter row shows the icon-only activity button after review mode (when shown) and before Clear
++   filters. Its tooltip is "Show one person's activity". The rows have no dot slot.
++2. **First pick.** Open the menu (click). It shows "Me" first, then the people by name, typing narrowing them; the
++   range items; "Last [N] days" with its field. Pick Anna Berg: the button shows pressed and spins while reading
++   (`aria-busy`). Then its tooltip reads "Activity of Anna Berg, last week" and the menu stays open. Dots appear on
++   !640 and !636 only, and the other rows keep their columns aligned. Save `menu-<theme>.png` with the menu open and
++   `list-<theme>.png` with it closed.
++3. **The box.** Pick "Me" (sam). Hover !640's dot. The box shows the picture, "Sam Weller" or "Me" and "last week",
++   then a newest-first timeline:
++   - commits with titles and "and 2 more";
++   - a comment on `src/board/card.ts:12` with its first lines;
++   - a reply on Overview;
++   - a resolve;
++   - approved, revoked, requested changes;
++   - ready, draft;
++   - title, description;
++   - reviewers, assignees;
++   - labels.
++
++   Each entry has its icon and an age, with `DD.MM.YYYY, HH:MM` on hover. A click on the comment logs
++   `mergeRequests.fixture_page` for its note page. Save `box-<theme>.png`.
++4. **Ranges.** Switch to 2 weeks: !638 gains a dot. Switch to "Last 3 days": !637 has a dot and !635 has none.
++   Switch to 3 months: !630 has a dot and !629 has none. Switch back to 1 week.
++5. **Failure.** Pick Dmitri Volkov: the icon turns to the error colour and the tooltip names !640 and why. Pick sam
++   again: the dots come back.
++6. **Clear filters.** Set a Reviewer filter, then Clear filters: the activity stays on and the dots stay on the shown
++   rows. A filter change logs `mergeRequests.fixture_activity` only for rows not asked before.
++7. **Reload.** Reload the page: the same person and range are back, and the dots come back.
++8. **Off.** "Off" removes the slot. Reload: still off.
++
++`just app-session stop --name actv`.
++
++C. **Real app on the fake GitLab**: `just app-session start-app --name actr --diff --dir <repo> --glab mr-activity
++--mr` (the repository as `mr-copy-branch-verify.md` used it).
++
++- Pick sam with "Last 365 days": dots on the rows the scenario gives sam entries on (`tests/glab/README.md`'s
++  `mr-activity/` bullet).
++- Hover one: the kinds the scenario names. !107's failure makes the button the error colour, naming it.
++- 1 week shows no dot (the scenario's times end on 2026-12-30).
++- A comment's click opens its page through the fake opener (`<session>/glab/opened.log`).
++- Refresh reads the activity again: the glab log shows a second `MergeRequestActivity` call for the shown rows.
++- Pick anna: the glab log shows her own calls, and her dots differ from sam's.
++
++D. Report each step with verbatim evidence (commands, observed lines, the six screenshot paths under
++`.omp/run/shots/mr-activity/`).
+diff --git a/docs/slices/briefs/mr-activity-window.md b/docs/slices/briefs/mr-activity-window.md
+new file mode 100644
+index 0000000..483faad
+--- /dev/null
++++ b/docs/slices/briefs/mr-activity-window.md
+@@ -0,0 +1,168 @@
++# Slice mr-activity-window — the activity button, the yellow dot and its timeline box
++
++Feature "merge-request activity", build 3 of 3, after `mr-activity-state`. `useMergeRequests()` then carries
++`activity`, `activityPeople`, `activityEntries`, `pickActivityPerson`, `pickActivityRange` and `turnActivityOff`
++(Contract of `docs/slices/briefs/mr-activity-state.md`). Request: `docs/slices/request-mr-activity.md` (read it
++whole); rules 1–4 and 6's looks are this slice's. Design: `docs/slices/briefs/mr-activity-design.md` §5, §7 (read
++those). This slice wires the window: its commit starts the smoke pass.
++
++Facts (given):
++
++- **The filter row.** `ui/MergeRequestsView.vue` ~205-250. `MergeRequestReviewMode` (shown only with
++  `discussionDetails === 'full'`) is followed by the Clear filters button. The bar's one hover menu is `useHoverMenu<MenuFor>`
++  (~81-86) with `MenuFor = ListFilter | "review"`; `partOf(which)` (~124) finds each opener; `menu:` finds the open
++  menu. `MergeRequestReviewMode.vue` is the model for a menu button that takes the bar's `open`/`above` and emits
++  `openerClick`, `pointerEnter`, `pointerLeave` and `menuKey`. It shows `border-primary` while on, and
++  `LoaderCircle animate-spin` with `aria-busy` while waiting (plan #209).
++- **The menu box.** `ui/MergeRequestMenu.vue` (`choices`, `name`, `open`, `above`; the slot gets the narrowed
++  `shown`; it narrows above `NARROW_FROM`). `ui/MergeRequestPersonPicker.vue` is the model for the person lines
++  (`menuitemradio`, `Check`, `MergeRequestPicture size="box"`, `viewerKey(line.value)`). `ui/menuKeys.ts`: Arrow
++  Up/Down step through `[role=menuitem…]`, and Escape or Tab close.
++- **The row.** `ui/MergeRequestRow.vue`: the row is `<li><div class="flex items-center gap-3">`, and its first child
++  is the author's `MergeRequestPicture`. Row controls carry `data-row-control` and `@click.stop`. The row gets `now`
++  (ms, the page's minute clock) as a prop.
++- **A hover box per row.** `ui/MergeRequestLinks.vue` with `ui/useHoverBox.ts` (`area`, `opener`, `box`; `open`,
++  `placement`, `on`, `keepFocus`). Pages open through `useMergeRequests().openPage(kind, page)`; the kind for a
++  note's page is `"discussion"` (`mergeRequestsText.ts:17` `PageKind`).
++- **Shared helpers** (from `../mergeRequests`): `agoText(time, now)` (`relativeTime.ts:17`), `dateTimeText(at)` →
++  `DD.MM.YYYY, HH:MM` (`dueDate.ts:74`), `noteExcerpt(text)` (`discussions.ts:238`: 3 lines, 280 characters),
++  `viewerKey`, `timeline`, `ACTIVITY_RANGES`, `daysRange`, `MAX_DAYS`, `sameRange`.
++- **Failure words.** `ui/mergeRequestsText.ts` `glabRefusalText(answer)` and `problemText({ action: "mergeRequests",
++  step: "activity", cause }, platform)`. `discussionsFailedText` (`:105`) shows how the two combine.
++- **The palette.** Every `--color-*` token lives in `src/style.css` `@theme` (yamt Dark) and in each of the nine
++  `src/themes/*.css` blocks (`frontend/scripts/themes.ts` `missing-token`, `no-source`). Each theme value carries
++  its source comment, as the ANSI lines do. `frontend/scripts/contrast.ts` holds the ANSI 4.5:1 rule
++  (`ansiContrastFindings`), and `themes.test.ts` tests it. The theme yellows (ANSI source values):
++  - yamt Dark and WebStorm Dark `#e5bf00`
++  - VS Code Dark `#f5f543`
++  - Zed Dark `#ffd885`
++  - Atom Dark `#e5c07b`
++  - yamt Light and WebStorm Light `#ecc32c` (bright) / `#b28c00`
++  - VS Code Light `#b5ba00` / `#949800`
++  - Zed Light `#d2b67c`
++  - Atom Light `#cb7701`
++  - Panels are in each file's `--color-panel`.
++- **Words** live in `ui/*Text.ts` files. Separators such as `·`, `|`, `•` and `-` are never used between parts
++  (VU18).
++
++## Target
++
++**Owned:**
++
++- Components: `frontend/src/ui/MergeRequestActivityMenu.vue` (new), `frontend/src/ui/MergeRequestActivityDot.vue`
++  (new), `frontend/src/ui/MergeRequestActivityEntry.vue` (new).
++- Words: `frontend/src/ui/mergeRequestActivityText.ts` (new), `frontend/src/ui/mergeRequestActivityText.test.ts`
++  (new).
++- Page tests: `frontend/src/ui/MergeRequestActivity.test.ts` (new), `frontend/src/ui/MergeRequestsPage.test.ts`.
++- Wiring: `frontend/src/ui/MergeRequestRow.vue`, `frontend/src/ui/MergeRequestsView.vue`.
++- Colour: `frontend/src/style.css`, `frontend/src/themes/*.css`, `frontend/scripts/contrast.ts`,
++  `frontend/scripts/themes.ts`, `frontend/scripts/themes.test.ts`.
++- Docs and evidence: `frontend/src/ui/AGENTS.md` (one paragraph), `.omp/run/shots/mr-activity/**`.
++
++**Read-only:** everything else: the state slice's files, `MergeRequestMenu.vue`, `useHoverBox.ts`,
++`MergeRequestPicture.vue`, `mergeRequestsText.ts` (import; a needed change goes in `deviations_from_brief`).
++
++**Non-goals:** a label or count on the dot, an animation, hiding rows, several people, a retry button (request
++non-goals; Refresh retries).
++
++## Contract (fixed; you may add, never change)
++
++- **`MergeRequestActivityMenu.vue`.**
++  - Props `{ lines: readonly PersonLine<Person>[]; shown: ActivityShown | null; open: boolean; above: boolean }`;
++    emits `{ pickPerson: [person: Viewer]; pickRange: [range: ActivityRange]; off: []; openerClick: [];
++    pointerEnter: []; pointerLeave: []; menuKey: [event: KeyboardEvent] }`; exposes `{ opener, menu, narrowBox }`.
++  - The opener is an icon-only button with Lucide `activity`, `aria-haspopup="menu"`, `aria-expanded`, and
++    `aria-label` equal to its tooltip:
++    - off: `ACTIVITY_OFF`;
++    - on: `activityTitle(person, range)` with `border-primary`;
++    - loading: `activityLoadingText(…)` with `LoaderCircle animate-spin` and `aria-busy`;
++    - failed: `activityFailedText(…)` with the icon `text-problem-error`.
++  - The menu, in order:
++    - "Person" (the narrowed `lines` as `menuitemradio`);
++    - "Range" (`ACTIVITY_RANGES` as `menuitemradio`, `aria-disabled` while off);
++    - a `menuitemradio` "Last [N] days" holding `<input type="number" min="1" max="365">`. `daysRange(value)` null
++      → `aria-invalid` and nothing emitted. Enter in the field or a click on the item emits `pickRange`. Arrow
++      Up/Down and Home/End in the field stop propagation, so they stay in the field. Disabled while off.
++    - "Off" (`menuitem`), only while on.
++  - A pick does not close the menu.
++- **`MergeRequestsView.vue`.**
++  - `MenuFor = ListFilter | "review" | "activity"`; the activity menu is a third kind of opener of the same
++    `useHoverMenu`.
++  - `<MergeRequestActivityMenu>` sits right after `MergeRequestReviewMode` and before Clear filters, shown whenever
++    the page has a GitLab project.
++  - Its emits go to `pickActivityPerson`, `pickActivityRange` and `turnActivityOff`.
++- **`MergeRequestRow.vue`.**
++  - While `activity !== null`, the first child of the row's flex is `<span class="flex w-4 shrink-0
++    justify-center">`, holding `<MergeRequestActivityDot>` only when `timeline(entries, now, range)` is non-empty.
++  - The slot is absent while off.
++- **`MergeRequestActivityDot.vue`.**
++  - Props `{ entries: readonly TimelineEntry[]; shown: ActivityShown; now: number }` (entries already in range,
++    newest first).
++  - A `button` with `data-row-control`, `@click.stop`, `aria-haspopup="dialog"`, `aria-expanded`, and `aria-label`
++    `activityDotLabel(person)`. It holds `<span class="relative flex size-4 items-center justify-center"><span
++    class="absolute inset-0 rounded-full bg-activity/30"/><span class="size-2 rounded-full bg-activity"/></span>`.
++    It is static.
++  - The box (`useHoverBox`): a header with `MergeRequestPicture :person="shown.line?.person ?? null"`, the name and
++    `rangeText(range)`; then a list of `MergeRequestActivityEntry`, newest on top, scrolling past `max-h-[60vh]`.
++- **`MergeRequestActivityEntry.vue`.**
++  - One `li`: the kind's icon (design §5 table), `activityWords(what)`, and the age `agoText(at, now)` with the
++    tooltip `dateTimeText(at)`.
++  - A comment adds `noteExcerpt(text)` as text (never markup). Commits add their titles, then `moreCommitsText(n)`
++    when `count > titles.length`.
++  - A comment or resolve whose `page` is not null is a button opening it (`openPage("discussion", page)`).
++- **Token.** `--color-activity` in `@theme` and in all nine theme blocks. Dark themes take the yellow above as is.
++  Light themes take their yellow lowered in lightness until it is at least 3:1 over the block's `--color-panel`,
++  with the comment saying so (as the ANSI lines say "lowered to 4.5:1"). `contrast.ts` gains rule `activity-contrast`
++  (`--color-activity` under 3:1 over the same block's panel is reported), called where `ansiContrastFindings` is.
++- **Words** (`mergeRequestActivityText.ts`; exact strings in design §5):
++  - `ACTIVITY_OFF`, `activityTitle(person: Viewer, range)`, `activityLoadingText(person, range, answered, asked)`,
++    `activityFailedText(person, range, row, why)`;
++  - `rangeText(range)`, `rangeLabel(range)` (menu), `ACTIVITY_PERSON`, `ACTIVITY_RANGE`, `LAST_WORD`, `DAYS_WORD`,
++    `OFF_WORD`;
++  - `activityDotLabel(person)`, `activityWords(what: TimelineEntry["what"])` (an exhaustive `switch`),
++    `moreCommitsText(n)`;
++  - `activityFailureText(failure: ActivityFailure, platform)`: refused → `glabRefusalText`, failed → `problemText`
++    step `"activity"`.
++
++## Change
++
++1. **Words and their tests.** Every kind, both person forms, every range form; `rangeText` for days 1 ("last 24
++   hours") and n.
++2. **The colour.** The token in ten blocks with sources and the 3:1 lowering for light themes; the `activity-contrast`
++   rule and a failing-path test in `themes.test.ts` (`activity_below_three_to_one_over_the_panel_is_reported`,
++   RK86).
++3. **The components.** Per the Contract; `MergeRequestActivityEntry` takes one entry and `now`.
++4. **The wiring.** In `MergeRequestsView.vue` and `MergeRequestRow.vue`. The row reads `activity` and
++   `activityEntries` through `useMergeRequests()`, as it reads `description` today.
++5. **The page test** (`MergeRequestActivity.test.ts`, fixture source `?mr=list` with fake timers at
++   2026-12-31T12:00:00Z, so the rows' own "opened" times, 2026-10-30 and older, fall outside 1–4 weeks):
++   - **Menu:** picking anna (first pick: 1 week) shows dots on 640 and 636 only.
++   - **Box:** hovering 640's dot shows the header and entries newest first with their words and ages; a comment's
++     click opens its page.
++   - **Range:** switching to 2 weeks adds 633.
++   - **Persons:** sam's 639 is in 1 week and 638 is not; "Last 3 days" shows 637 and not 635; with 3 months 630 is
++     in and 629 is not; chiara (1 week) shows no dot.
++   - **Failure:** dmitri turns the button to the error colour with words naming !640.
++   - **Off:** removes the slot.
++   - **Storage:** Clear filters keeps the dots; a new store over the same storage (reload) restores the choice.
++6. **Screenshots.** WebKit fixture, dark and light, into `.omp/run/shots/mr-activity/`: `menu-dark.png`,
++   `menu-light.png` (the menu open with a person chosen), `list-dark.png`, `list-light.png` (dots on some rows,
++   others aligned without), `box-dark.png`, `box-light.png` (sam on 640, 1 week, a timeline of several kinds).
++
++## Acceptance
++
++- `mergeRequestActivityText.test.ts` (every kind's words, range words, both person forms, failure words),
++  `MergeRequestActivity.test.ts` (step 5's cases), the RK86 detector test.
++- `pnpm -C frontend typecheck`, `lint`, `fmt:check`, `test`, the palette and themes tests clean; `just mutants HEAD`
++  for the changed `.ts`.
++- WebKit fixture: `just app-session start-fixture --name act --diff --mr list --open-mr --size 1280x800`.
++  - Open the activity menu (click), pick Anna Berg, then sam ("Me"), then the ranges. Hover 640's dot. Switch to
++    yamt Light through the window's Settings and repeat the shots.
++  - observed: the button's tooltip words; dots on the expected rows; the box's newest-first timeline with icons,
++    ages and the exact time on hover; the six screenshot paths in `smoke_evidence`; the console has no errors.
++  - `just app-session stop --name act`.
++
++## Skills
++
++`skill://vue-conventions`, `skill://ts-conventions`, `skill://verification`, `skill://risk-register` (RK58's
++pattern, the proposed RK86).
