@@ -1,5 +1,6 @@
 import { Channel, convertFileSrc } from "@tauri-apps/api/core";
 
+import { toRowActivity } from "./activityDomain";
 import { commands, type ListMessage } from "./bindings";
 import { toDescriptionReply } from "./descriptionDomain";
 import {
@@ -69,6 +70,21 @@ function listed(
       }
     }, fail);
   });
+}
+
+function rowReadCalls(): Pick<MergeRequestSource, "readDiscussions" | "readActivity"> {
+  return {
+    async readDiscussions(iids) {
+      return converted(toResult(await commands.readDiscussions([...iids])), (rows) =>
+        rows.map((row, at) => toRowDiscussions(row, at, uploadedPicture)),
+      );
+    },
+    async readActivity(username, iids) {
+      return converted(toResult(await commands.readActivity(username, [...iids])), (rows) =>
+        rows.map((row, at) => toRowActivity(row, at)),
+      );
+    },
+  };
 }
 
 function peopleCalls(): Pick<MergeRequestSource, "searchPeople" | "changePeople"> {
@@ -168,11 +184,7 @@ export function createTauriMergeRequests(): MergeRequestSource {
     async readJobLog(page) {
       return toResult(await commands.readJobLog(page));
     },
-    async readDiscussions(iids) {
-      return converted(toResult(await commands.readDiscussions([...iids])), (rows) =>
-        rows.map((row, at) => toRowDiscussions(row, at, uploadedPicture)),
-      );
-    },
+    ...rowReadCalls(),
     ...peopleCalls(),
     ...descriptionCalls(),
     ...threadCalls(),

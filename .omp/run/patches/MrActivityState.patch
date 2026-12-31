@@ -1,0 +1,2390 @@
+diff --git a/frontend/src/ipc/AGENTS.md b/frontend/src/ipc/AGENTS.md
+index 118ebdc..734a3d3 100644
+--- a/frontend/src/ipc/AGENTS.md
++++ b/frontend/src/ipc/AGENTS.md
+@@ -36,6 +36,8 @@ A merge request's description (request `docs/slices/request-mr-description.md`,
+ 
+ A merge request's links (request `docs/slices/request-mr-links.md`, plan §2 rows 176–178): `readLinks(iid)` → `LinksReply` (`read { links }`, a `DescriptionLinks` of `epics`, `issues` and `commits`, each group in the order of first mention, each thing once; a `LinkedEpic`/`LinkedIssue` has `shown` null and a `LinkedCommit` `title` null when GitLab did not show it; an issue's `shown.parent` is its direct parent; or `glabMissing`, `notLoggedIn { detail }`, `failed { message }`), converted by `linksDomain.ts` `toLinksReply`, which brands every line's and parent's `page` as `WebPage` through `mergeRequestDomain.ts` `toWebPage` (https only, the only pages Rust's links lookup sends; anything else throws with its field path); the links types live in `linksDomain.ts` and `index.ts` re-exports them from there. Fixture mode (`fixtureMergeRequestLinks.ts` `linksScript(log)`) logs `mergeRequests.fixture_links { iid }`, then answers after 400 ms: !640 every kind of line (epics `&3`, `&4` closed, `design&2` not shown; issues `#12` with parent `&3`, `#13` with parent `#12`, `other/lib#5` closed, `secret/vault#9` not shown; commits `fa3335f3`, the range `a1b2c3d4…e5f6a7b8`, `secret/vault@0badc0de` not shown), !636 `failed` "glab timed out" at its first ask and !640's links after, !634 `notLoggedIn` every time, every other row three empty groups.
+ 
++One person's activity on each shown row (request `docs/slices/request-mr-activity.md`, design `docs/slices/briefs/mr-activity-design.md`, plan §2 proposed #212): `readActivity(username, iids)` → `RowActivity[]` (a non-empty prefix of at most Rust's `ACTIVITY_BATCH` distinct iids, in order, for a non-empty ask; the caller asks again for the rest; pages were offered before the reply), converted by `activityDomain.ts` `toRowActivity(raw, index)`: the iid branded, each entry's `at` in ms through `toTime`, a comment's or resolve's `page` through `toWebPage`; a bad field throws naming it. The generated `Activity` is re-exported as `ActivityWhat` (the window's state owns the name `Activity`). Fixture mode (`fixtureMergeRequestActivity.ts` `activityScript(log, withEntries)`) answers the first 10 distinct iids after 400 ms, logging `mergeRequests.fixture_activity { username, asked }`, with entries timed from `Date.now()` only for `?mr=list` and `?mr=local` (other scripts read every row with none): sam has every kind on !640 within 6 days and the range edges (!639/!638 one minute inside/outside a week, !637/!635 around 3 days, !630/!629 at 89/91 days); anna !640 labels, !636 a comment, !633 reviewers; ben !634 commits, !620 a comment 400 days back; chiara nothing; dmitri's !640 `failed` "glab: Timeout on MergeRequest.iid".
++
+ `localMergeDomain.ts` holds the merge window's aliases (MergeView, ReturnTo, Leftover, AbortReply, PushReply) over bindings; domain.ts's Listing and ChunkSource import from it.
+ 
+ `tauri.ts` `readClipboard(selection)` reads the clipboard through the shell, never through WebKit (plan §2 #99): GTK's text request, `null` for unreadable or no text; `main.ts` hands it to `ui/linuxPaste.ts` `takeLinuxPastes` on Linux. The fence (PM8, `scripts/clipboardFence.ts`) is on WebKit's clipboard reads: `clipboardData` and `navigator.clipboard.read`/`readText` outside `ui/linuxPaste.ts`. `keys.ts` holds both platform tests: `isMac` (CodeMirror's `Mod`) and `isLinux` (the one Linux rule, also behind `showsAntialiasing`).
+diff --git a/frontend/src/ipc/MergeRequestSource.ts b/frontend/src/ipc/MergeRequestSource.ts
+index 8160c90..f3e81fb 100644
+--- a/frontend/src/ipc/MergeRequestSource.ts
++++ b/frontend/src/ipc/MergeRequestSource.ts
+@@ -1,3 +1,4 @@
++import type { RowActivity } from "./activityDomain";
+ import type { DescriptionReply, UploadKey } from "./descriptionDomain";
+ import type {
+   DiscussionThreadReply,
+@@ -51,6 +52,12 @@ export interface MergeRequestSource {
+   readDiscussions(
+     iids: readonly MergeRequestIid[],
+   ): Promise<SourceResult<readonly RowDiscussions[]>>;
++  /** A non-empty prefix of at most Rust's ACTIVITY_BATCH distinct iids, in order, for a non-empty ask; the caller asks
++   *  again for the rest. Pages in the reply were offered before it. */
++  readActivity(
++    username: string,
++    iids: readonly MergeRequestIid[],
++  ): Promise<SourceResult<readonly RowActivity[]>>;
+   /** The project's people whose name, username or public email matches `text` (GitLab's autocomplete, ≤ 20, plan §2 row 169). */
+   searchPeople(text: string): Promise<SourceResult<PeopleSearchReply>>;
+   /** One person added to or removed from one list of merge request `iid`, against GitLab's list at that moment. */
+diff --git a/frontend/src/ipc/activityDomain.test.ts b/frontend/src/ipc/activityDomain.test.ts
+new file mode 100644
+index 0000000..5f05481
+--- /dev/null
++++ b/frontend/src/ipc/activityDomain.test.ts
+@@ -0,0 +1,57 @@
++import { expect, test } from "vitest";
++
++import { toRowActivity } from "./activityDomain";
++import type * as Generated from "./bindings";
++
++const AT = "2026-12-30T08:00:00Z";
++const NOTE = "https://gitlab.example/x/-/merge_requests/640#note_8001";
++
++test("toRowActivity_brands_the_iid_and_turns_times_into_ms", () => {
++  const kept: Generated.Activity[] = [
++    { kind: "commits", count: 12, titles: ["a", "b"] },
++    { kind: "approved" },
++    { kind: "unapproved" },
++    { kind: "requestedChanges" },
++    { kind: "markedReady" },
++    { kind: "markedDraft" },
++    { kind: "editedTitle" },
++    { kind: "editedDescription" },
++    { kind: "reviewers", text: "requested review from @anna" },
++    { kind: "assignees", text: "assigned to @ben" },
++    { kind: "labels", added: ["ui"], removed: ["bug"] },
++    { kind: "comment", role: "started", place: { kind: "overview" }, text: "x", page: null },
++    { kind: "resolved", place: { kind: "file", path: "a.ts", line: 4 }, page: NOTE },
++  ];
++  const raw: Generated.RowActivity = {
++    iid: 640,
++    answer: { kind: "read", entries: kept.map((what) => ({ at: AT, what })) },
++  };
++
++  expect(toRowActivity(raw, 0)).toEqual({
++    iid: 640,
++    answer: { kind: "read", entries: kept.map((what) => ({ at: Date.parse(AT), what })) },
++  });
++});
++
++test.each<Generated.ActivityAnswer>([
++  { kind: "glabMissing" },
++  { kind: "notLoggedIn", detail: "gitlab.example" },
++  { kind: "failed", message: "glab: Timeout on MergeRequest.iid" },
++])("an answer that is not read comes back as sent: %o", (answer) => {
++  expect(toRowActivity({ iid: 7, answer }, 3)).toEqual({ iid: 7, answer });
++});
++
++test("a bad entry throws naming its row and entry", () => {
++  const raw: Generated.RowActivity = {
++    iid: 640,
++    answer: {
++      kind: "read",
++      entries: [
++        { at: AT, what: { kind: "approved" } },
++        { at: "soon", what: { kind: "approved" } },
++      ],
++    },
++  };
++
++  expect(() => toRowActivity(raw, 2)).toThrow(/rows\[2\]\.answer\.entries\[1\]\.at/u);
++});
+diff --git a/frontend/src/ipc/activityDomain.ts b/frontend/src/ipc/activityDomain.ts
+new file mode 100644
+index 0000000..e938967
+--- /dev/null
++++ b/frontend/src/ipc/activityDomain.ts
+@@ -0,0 +1,50 @@
++import type * as Generated from "./bindings";
++import { isMergeRequestIid, type MergeRequestIid, type WebPage } from "./domain";
++import { toTime, toWebPage } from "./mergeRequestDomain";
++import { branded } from "./validate";
++
++type Paged<A> = A extends { readonly page: Generated.WebPage | null }
++  ? Readonly<Omit<A, "page">> & { readonly page: WebPage | null }
++  : Readonly<A>;
++
++/** The generated `Activity`, each comment's and resolve's page a `WebPage`. */
++export type ActivityWhat = Paged<Generated.Activity>;
++export type ActivityEntry = {
++  /** Milliseconds since 1970, from GitLab's ISO 8601 time. */
++  readonly at: number;
++  readonly what: ActivityWhat;
++};
++export type ActivityAnswer =
++  | { readonly kind: "read"; readonly entries: readonly ActivityEntry[] }
++  | Readonly<Exclude<Generated.ActivityAnswer, { kind: "read" }>>;
++export type RowActivity = { readonly iid: MergeRequestIid; readonly answer: ActivityAnswer };
++
++function toWhat(raw: Generated.Activity, field: string): ActivityWhat {
++  if (raw.kind !== "comment" && raw.kind !== "resolved") {
++    return raw;
++  }
++  return { ...raw, page: raw.page === null ? null : toWebPage(raw.page, `${field}.page`) };
++}
++
++function toEntry(raw: Generated.ActivityEntry, field: string): ActivityEntry {
++  return { at: toTime(raw.at, `${field}.at`), what: toWhat(raw.what, `${field}.what`) };
++}
++
++function toAnswer(raw: Generated.ActivityAnswer, field: string): ActivityAnswer {
++  if (raw.kind !== "read") {
++    return raw;
++  }
++  return {
++    kind: "read",
++    entries: raw.entries.map((entry, at) => toEntry(entry, `${field}.entries[${at}]`)),
++  };
++}
++
++/** The iid branded, each entry's time in ms and each page through toWebPage; a bad field throws, naming it. */
++export function toRowActivity(raw: Generated.RowActivity, index: number): RowActivity {
++  const field = `rows[${index}]`;
++  return {
++    iid: branded(raw.iid, isMergeRequestIid, `${field}.iid`),
++    answer: toAnswer(raw.answer, `${field}.answer`),
++  };
++}
+diff --git a/frontend/src/ipc/fixtureMergeRequestActivity.test.ts b/frontend/src/ipc/fixtureMergeRequestActivity.test.ts
+new file mode 100644
+index 0000000..ce84385
+--- /dev/null
++++ b/frontend/src/ipc/fixtureMergeRequestActivity.test.ts
+@@ -0,0 +1,245 @@
++import { afterEach, expect, test, vi } from "vitest";
++
++import type { ActivityAnswer, ActivityWhat, RowActivity } from "./activityDomain";
++import { isMergeRequestIid } from "./domain";
++import { activityScript } from "./fixtureMergeRequestActivity";
++import { createFixtureMergeRequests } from "./fixtureMergeRequests";
++import type { Log } from "./log";
++import { branded } from "./validate";
++
++const PAUSE_MS = 400;
++const NOW = Date.parse("2027-01-01T12:00:00Z");
++const MINUTE_MS = 60_000;
++const DAY_MS = 86_400_000;
++
++afterEach(() => {
++  vi.useRealTimers();
++});
++
++function quietLog(lines: string[]): Log {
++  function keep(event: string, fields: Record<string, string | number | boolean> = {}): void {
++    lines.push(`${event} ${JSON.stringify(fields)}`);
++  }
++  return { debug: keep, info: keep, warn: keep, error: keep };
++}
++
++async function read(
++  username: string,
++  iids: readonly number[],
++  { withEntries = true, lines = [] }: { withEntries?: boolean; lines?: string[] } = {},
++): Promise<readonly RowActivity[]> {
++  vi.useFakeTimers();
++  vi.setSystemTime(NOW - PAUSE_MS);
++  const asked = iids.map((iid) => branded(iid, isMergeRequestIid, "iid"));
++  const answer = activityScript(quietLog(lines), withEntries).readActivity(username, asked);
++  await vi.advanceTimersByTimeAsync(PAUSE_MS);
++  const result = await answer;
++  if (!result.ok) {
++    throw new Error("the fixture failed");
++  }
++  return result.value;
++}
++
++function times(answer: ActivityAnswer | undefined): readonly number[] {
++  if (answer?.kind !== "read") {
++    throw new Error("not read");
++  }
++  return answer.entries.map((entry) => NOW - entry.at);
++}
++
++test("sams_edges_sit_one_minute_either_side_of_a_week_three_days_and_three_months", async () => {
++  const rows = await read("sam", [639, 638, 637, 635, 630, 629]);
++
++  expect(rows.map((row) => [row.iid, times(row.answer)])).toEqual([
++    [639, [7 * DAY_MS - MINUTE_MS]],
++    [638, [7 * DAY_MS + MINUTE_MS]],
++    [637, [3 * DAY_MS - MINUTE_MS]],
++    [635, [3 * DAY_MS + MINUTE_MS]],
++    [630, [89 * DAY_MS]],
++    [629, [91 * DAY_MS]],
++  ]);
++});
++
++test("sam_on_640_has_every_kind_within_six_days_and_comment_pages_on_the_origin", async () => {
++  const [row] = await read("sam", [640]);
++  if (row?.answer.kind !== "read") {
++    throw new Error("640 did not read");
++  }
++  const { entries } = row.answer;
++
++  expect(new Set(entries.map((entry) => entry.what.kind))).toEqual(
++    new Set([
++      "commits",
++      "comment",
++      "resolved",
++      "approved",
++      "unapproved",
++      "requestedChanges",
++      "markedReady",
++      "markedDraft",
++      "editedTitle",
++      "editedDescription",
++      "reviewers",
++      "assignees",
++      "labels",
++    ]),
++  );
++  expect(entries.every((entry) => NOW - entry.at < 6 * DAY_MS)).toBe(true);
++  expect(
++    entries.flatMap((entry) =>
++      entry.what.kind === "comment" || entry.what.kind === "resolved" ? [entry.what.page] : [],
++    ),
++  ).toEqual([
++    "https://gitlab.example/taskboard/taskboard/-/merge_requests/640#note_8001",
++    "https://gitlab.example/taskboard/taskboard/-/merge_requests/640#note_8002",
++    "https://gitlab.example/taskboard/taskboard/-/merge_requests/640#note_8003",
++  ]);
++});
++
++test("dmitris_640_fails_and_his_other_rows_read_empty", async () => {
++  const rows = await read("dmitri", [640, 639]);
++
++  expect(rows).toEqual([
++    { iid: 640, answer: { kind: "failed", message: "glab: Timeout on MergeRequest.iid" } },
++    { iid: 639, answer: { kind: "read", entries: [] } },
++  ]);
++});
++
++test("only_the_first_ten_distinct_iids_are_answered_and_the_ask_is_logged", async () => {
++  const lines: string[] = [];
++  const asked = [640, 640, 639, 638, 637, 636, 635, 634, 633, 632, 631, 630];
++  const rows = await read("chiara", asked, { lines });
++
++  expect(rows.map((row) => row.iid)).toEqual([640, 639, 638, 637, 636, 635, 634, 633, 632, 631]);
++  expect(rows.every((row) => row.answer.kind === "read" && row.answer.entries.length === 0)).toBe(
++    true,
++  );
++  expect(lines).toEqual([
++    `mergeRequests.fixture_activity {"username":"chiara","asked":"${asked.join(",")}"}`,
++  ]);
++});
++
++test("without_entries_sams_rows_read_empty", async () => {
++  const rows = await read("sam", [640], { withEntries: false });
++
++  expect(rows).toEqual([{ iid: 640, answer: { kind: "read", entries: [] } }]);
++});
++
++function whats(answer: ActivityAnswer | undefined): readonly ActivityWhat[] {
++  if (answer?.kind !== "read") {
++    throw new Error("not read");
++  }
++  return answer.entries.map((entry) => entry.what);
++}
++
++test("sams_edges_hold_their_kinds", async () => {
++  const rows = await read("sam", [639, 638, 637, 635, 630, 629]);
++
++  expect(rows.map((row) => whats(row.answer).map((what) => what.kind))).toEqual([
++    ["comment"],
++    ["editedTitle"],
++    ["approved"],
++    ["approved"],
++    ["commits"],
++    ["comment"],
++  ]);
++});
++
++test("sams_640_entries_are_newest_first_six_hours_apart_with_their_places", async () => {
++  const [row] = await read("sam", [640]);
++  if (row?.answer.kind !== "read") {
++    throw new Error("640 did not read");
++  }
++  const { entries } = row.answer;
++
++  expect(entries.map((entry) => (NOW - entry.at) / 3_600_000)).toEqual(
++    entries.map((_, index) => (index + 1) * 6),
++  );
++  expect(
++    entries.flatMap(({ what }): unknown[][] => {
++      switch (what.kind) {
++        case "commits":
++          return [[what.kind, what.count, what.titles.length]];
++        case "comment":
++          return [[what.kind, what.role, what.place]];
++        case "resolved":
++          return [[what.kind, what.place]];
++        case "reviewers":
++        case "assignees":
++          return [[what.kind, what.text]];
++        case "labels":
++          return [[what.kind, what.added, what.removed]];
++        case "approved":
++        case "unapproved":
++        case "requestedChanges":
++        case "markedReady":
++        case "markedDraft":
++        case "editedTitle":
++        case "editedDescription":
++          return [];
++      }
++    }),
++  ).toEqual([
++    ["commits", 3, 3],
++    ["commits", 12, 10],
++    ["comment", "started", { kind: "file", path: "src/board/card.ts", line: 12 }],
++    ["comment", "replied", { kind: "overview" }],
++    ["resolved", { kind: "file", path: "src/board/lane.ts", line: 4 }],
++    ["reviewers", "requested review from @anna"],
++    ["assignees", "assigned to @ben"],
++    ["labels", ["ui"], ["bug"]],
++  ]);
++});
++
++test("anna_and_ben_have_their_own_entries", async () => {
++  const anna = await read("anna", [640, 636, 633, 634]);
++  const ben = await read("ben", [640, 634, 620]);
++
++  expect(anna.map((row) => [row.iid, times(row.answer), whats(row.answer)])).toEqual([
++    [640, [30 * MINUTE_MS], [{ kind: "labels", added: ["frontend"], removed: [] }]],
++    [
++      636,
++      [2 * DAY_MS],
++      [
++        {
++          kind: "comment",
++          role: "started",
++          place: { kind: "overview" },
++          text: "Looks good to me.",
++          page: "https://gitlab.example/taskboard/taskboard/-/merge_requests/636#note_8001",
++        },
++      ],
++    ],
++    [633, [10 * DAY_MS], [{ kind: "reviewers", text: "requested review from @sam" }]],
++    [634, [], []],
++  ]);
++  expect(ben.map((row) => [row.iid, times(row.answer)])).toEqual([
++    [640, []],
++    [634, [DAY_MS]],
++    [620, [400 * DAY_MS]],
++  ]);
++  expect(whats(ben[1]?.answer)).toEqual([
++    {
++      kind: "commits",
++      count: 2,
++      titles: ["Move the menu into the header", "Sort lanes by due date"],
++    },
++  ]);
++});
++
++test.each([
++  ["?mr=list", 15],
++  ["?mr=local", 15],
++  ["?mr=many", 0],
++])("the_page_script_%s_answers_sams_640_with_%d_entries", async (search, count) => {
++  vi.useFakeTimers();
++  const source = createFixtureMergeRequests(quietLog([]), search);
++  const answer = source.readActivity("sam", [branded(640, isMergeRequestIid, "iid")]);
++  await vi.advanceTimersByTimeAsync(PAUSE_MS);
++  const result = await answer;
++  if (!result.ok) {
++    throw new Error("the fixture failed");
++  }
++
++  expect(whats(result.value[0]?.answer)).toHaveLength(count);
++});
+diff --git a/frontend/src/ipc/fixtureMergeRequestActivity.ts b/frontend/src/ipc/fixtureMergeRequestActivity.ts
+new file mode 100644
+index 0000000..d3fe4c2
+--- /dev/null
++++ b/frontend/src/ipc/fixtureMergeRequestActivity.ts
+@@ -0,0 +1,193 @@
++import { toRowActivity } from "./activityDomain";
++import type * as Generated from "./bindings";
++import { pause } from "./fixture";
++import { FIXTURE_ME, ORIGIN } from "./fixtureMergeRequestData";
++import type { Log } from "./log";
++import type { MergeRequestSource } from "./MergeRequestSource";
++
++/** The entries of one person, per iid, at `now`; an iid not in it reads with none. */
++type Planned = Readonly<Record<number, readonly Generated.ActivityEntry[]>>;
++
++const ACTIVITY_PAUSE_MS = 400;
++const FIXTURE_ANSWERED = 10;
++const MINUTE_MS = 60_000;
++const DAY_MS = 86_400_000;
++const WEEK_MS = 604_800_000;
++const EVERY_KIND_SPACING_MS = 21_600_000;
++const FEW_COMMITS = 3;
++const EVERY_KIND_NOTES = { card: 1, reply: 2, lane: 3 };
++const EVERY_KIND_IID = 640;
++const DMITRI_FAILS_IID = 640;
++const DMITRI_FAILED = "glab: Timeout on MergeRequest.iid";
++const FIRST_NOTE = 8000;
++const NONE: Generated.ActivityAnswer = { kind: "read", entries: [] };
++
++const EDGES = {
++  weekInside: 639,
++  weekOutside: 638,
++  daysInside: 637,
++  daysOutside: 635,
++  monthsInside: 630,
++  monthsOutside: 629,
++};
++const EDGE_DAYS = { short: 3, months: 90 };
++
++const ANNA = { labels: 640, comment: 636, reviewers: 633 };
++const ANNA_AGO_MS = { labels: 1_800_000, comment: 172_800_000, reviewers: 864_000_000 };
++const BEN = { commits: 634, comment: 620 };
++const BEN_AGO_MS = { commits: DAY_MS, comment: 34_560_000_000 };
++const BEN_TITLES = ["Move the menu into the header", "Sort lanes by due date"];
++
++const COMMIT_TITLES = [
++  "Snooze from the card menu",
++  "Keep the snooze time on reload",
++  "Show the snoozed badge",
++  "Move the menu into the header",
++  "Sort lanes by due date",
++  "Fix the week view on Sundays",
++  "Speed up the board query",
++  "Drop the old export",
++  "Let a card belong to two lists",
++  "Document the import format",
++];
++
++function notePage(iid: number, note: number): string {
++  return `${ORIGIN}/-/merge_requests/${iid}#note_${FIRST_NOTE + note}`;
++}
++
++function comment(iid: number, note: number): Generated.Activity {
++  return {
++    kind: "comment",
++    role: "started",
++    place: { kind: "overview" },
++    text: "Looks good to me.",
++    page: notePage(iid, note),
++  };
++}
++
++function everyKind(): readonly Generated.Activity[] {
++  const iid = EVERY_KIND_IID;
++  const card: Generated.DiscussionPlace = { kind: "file", path: "src/board/card.ts", line: 12 };
++  const lane: Generated.DiscussionPlace = { kind: "file", path: "src/board/lane.ts", line: 4 };
++  return [
++    { kind: "commits", count: FEW_COMMITS, titles: COMMIT_TITLES.slice(0, FEW_COMMITS) },
++    { kind: "commits", count: 12, titles: COMMIT_TITLES },
++    {
++      kind: "comment",
++      role: "started",
++      place: card,
++      text: "Could the snooze keep its time?\nIt resets on reload.",
++      page: notePage(iid, EVERY_KIND_NOTES.card),
++    },
++    {
++      kind: "comment",
++      role: "replied",
++      place: { kind: "overview" },
++      text: "Done, see the new commit.",
++      page: notePage(iid, EVERY_KIND_NOTES.reply),
++    },
++    { kind: "resolved", place: lane, page: notePage(iid, EVERY_KIND_NOTES.lane) },
++    { kind: "approved" },
++    { kind: "unapproved" },
++    { kind: "requestedChanges" },
++    { kind: "markedReady" },
++    { kind: "markedDraft" },
++    { kind: "editedTitle" },
++    { kind: "editedDescription" },
++    { kind: "reviewers", text: "requested review from @anna" },
++    { kind: "assignees", text: "assigned to @ben" },
++    { kind: "labels", added: ["ui"], removed: ["bug"] },
++  ];
++}
++
++function at(now: number, agoMs: number, what: Generated.Activity): Generated.ActivityEntry {
++  return { at: new Date(now - agoMs).toISOString(), what };
++}
++
++function samActivity(now: number): Planned {
++  return {
++    [EVERY_KIND_IID]: everyKind().map((what, index) =>
++      at(now, (index + 1) * EVERY_KIND_SPACING_MS, what),
++    ),
++    [EDGES.weekInside]: [at(now, WEEK_MS - MINUTE_MS, comment(EDGES.weekInside, 1))],
++    [EDGES.weekOutside]: [at(now, WEEK_MS + MINUTE_MS, { kind: "editedTitle" })],
++    [EDGES.daysInside]: [at(now, EDGE_DAYS.short * DAY_MS - MINUTE_MS, { kind: "approved" })],
++    [EDGES.daysOutside]: [at(now, EDGE_DAYS.short * DAY_MS + MINUTE_MS, { kind: "approved" })],
++    [EDGES.monthsInside]: [
++      at(now, (EDGE_DAYS.months - 1) * DAY_MS, {
++        kind: "commits",
++        count: 1,
++        titles: ["Fix the week view on Sundays"],
++      }),
++    ],
++    [EDGES.monthsOutside]: [
++      at(now, (EDGE_DAYS.months + 1) * DAY_MS, comment(EDGES.monthsOutside, 1)),
++    ],
++  };
++}
++
++function annaActivity(now: number): Planned {
++  return {
++    [ANNA.labels]: [
++      at(now, ANNA_AGO_MS.labels, { kind: "labels", added: ["frontend"], removed: [] }),
++    ],
++    [ANNA.comment]: [at(now, ANNA_AGO_MS.comment, comment(ANNA.comment, 1))],
++    [ANNA.reviewers]: [
++      at(now, ANNA_AGO_MS.reviewers, { kind: "reviewers", text: "requested review from @sam" }),
++    ],
++  };
++}
++
++function benActivity(now: number): Planned {
++  return {
++    [BEN.commits]: [
++      at(now, BEN_AGO_MS.commits, {
++        kind: "commits",
++        count: BEN_TITLES.length,
++        titles: BEN_TITLES,
++      }),
++    ],
++    [BEN.comment]: [at(now, BEN_AGO_MS.comment, comment(BEN.comment, 1))],
++  };
++}
++
++function planned(username: string, now: number): Planned {
++  switch (username) {
++    case FIXTURE_ME:
++      return samActivity(now);
++    case "anna":
++      return annaActivity(now);
++    case "ben":
++      return benActivity(now);
++    default:
++      return {};
++  }
++}
++
++function answerOf(username: string, iid: number, now: number): Generated.ActivityAnswer {
++  if (username === "dmitri" && iid === DMITRI_FAILS_IID) {
++    return { kind: "failed", message: DMITRI_FAILED };
++  }
++  return { kind: "read", entries: [...(planned(username, now)[iid] ?? [])] };
++}
++
++/** Answers the first FIXTURE_ANSWERED distinct iids, as Rust answers a prefix of ACTIVITY_BATCH; entries are timed
++ *  from the answer's `Date.now()`. Without `withEntries` every row reads with none. */
++export function activityScript(
++  log: Log,
++  withEntries: boolean,
++): Pick<MergeRequestSource, "readActivity"> {
++  return {
++    async readActivity(username, iids) {
++      log.info("mergeRequests.fixture_activity", { username, asked: iids.join(",") });
++      await pause(ACTIVITY_PAUSE_MS);
++      const now = Date.now();
++      const answered = [...new Set(iids)].slice(0, FIXTURE_ANSWERED);
++      const rows = answered.map((iid) => ({
++        iid,
++        answer: withEntries ? answerOf(username, iid, now) : NONE,
++      }));
++      return { ok: true, value: rows.map((row, index) => toRowActivity(row, index)) };
++    },
++  };
++}
+diff --git a/frontend/src/ipc/fixtureMergeRequests.ts b/frontend/src/ipc/fixtureMergeRequests.ts
+index 2d36d1b..c488587 100644
+--- a/frontend/src/ipc/fixtureMergeRequests.ts
++++ b/frontend/src/ipc/fixtureMergeRequests.ts
+@@ -1,6 +1,7 @@
+ import type * as Generated from "./bindings";
+ import { pause } from "./fixture";
+ import { TIMED_OUT } from "./fixtureGitLab";
++import { activityScript } from "./fixtureMergeRequestActivity";
+ import {
+   DROPPED_LABEL,
+   FIXTURE_ME,
+@@ -294,5 +295,6 @@ export function createFixtureMergeRequests(log: Log, search: string): MergeReque
+     ...peopleScript(log, LISTED_ROWS),
+     ...descriptionScript(log, LISTED_ROWS),
+     ...linksScript(log),
++    ...activityScript(log, script === "list" || script === "local"),
+   };
+ }
+diff --git a/frontend/src/ipc/index.ts b/frontend/src/ipc/index.ts
+index 59b57b8..f973117 100644
+--- a/frontend/src/ipc/index.ts
++++ b/frontend/src/ipc/index.ts
+@@ -72,6 +72,7 @@ export {
+   isMergeRequestIid,
+   nextColumnVersion,
+ } from "./domain";
++export type { ActivityAnswer, ActivityEntry, ActivityWhat, RowActivity } from "./activityDomain";
+ export type { AbortReply, Leftover, MergeView, PushReply, ReturnTo } from "./localMergeDomain";
+ export type {
+   AgentSessionId,
+diff --git a/frontend/src/ipc/tauriMergeRequests.test.ts b/frontend/src/ipc/tauriMergeRequests.test.ts
+index 7c5161c..c0e4f52 100644
+--- a/frontend/src/ipc/tauriMergeRequests.test.ts
++++ b/frontend/src/ipc/tauriMergeRequests.test.ts
+@@ -21,6 +21,7 @@ const commands = vi.hoisted(() => ({
+   rerequestReview: vi.fn(),
+   readJobLog: vi.fn(),
+   readDiscussions: vi.fn(),
++  readActivity: vi.fn(),
+   searchPeople: vi.fn(),
+   changePeople: vi.fn(),
+   readDescription: vi.fn(),
+@@ -664,6 +665,133 @@ test("readDiscussions throws on a negative iid, naming the row", async () => {
+   ).rejects.toThrow(/rows\[1\]\.iid/u);
+ });
+ 
++test("readActivity_calls_the_command_with_the_username_and_iids_and_converts_each_row", async () => {
++  const note = "https://gitlab.example/x/-/merge_requests/12#note_7001";
++  const rows: Generated.RowActivity[] = [
++    {
++      iid: 12,
++      answer: {
++        kind: "read",
++        entries: [
++          { at: "2026-12-30T08:00:00Z", what: { kind: "commits", count: 3, titles: ["a"] } },
++          {
++            at: "2026-12-30T09:00:00Z",
++            what: {
++              kind: "comment",
++              role: "replied",
++              place: { kind: "file", path: "src/a.ts", line: 4 },
++              text: "x",
++              page: note,
++            },
++          },
++          {
++            at: "2026-12-30T10:00:00Z",
++            what: { kind: "resolved", place: { kind: "overview" }, page: null },
++          },
++        ],
++      },
++    },
++    { iid: 13, answer: { kind: "failed", message: "glab timed out" } },
++  ];
++  commands.readActivity.mockResolvedValue({ status: "ok", data: rows });
++  const iids = [branded(12, isMergeRequestIid, "iid"), branded(13, isMergeRequestIid, "iid")];
++
++  expect(await createTauriMergeRequests().readActivity("anna", iids)).toEqual({
++    ok: true,
++    value: [
++      {
++        iid: 12,
++        answer: {
++          kind: "read",
++          entries: [
++            {
++              at: Date.parse("2026-12-30T08:00:00Z"),
++              what: { kind: "commits", count: 3, titles: ["a"] },
++            },
++            {
++              at: Date.parse("2026-12-30T09:00:00Z"),
++              what: {
++                kind: "comment",
++                role: "replied",
++                place: { kind: "file", path: "src/a.ts", line: 4 },
++                text: "x",
++                page: note,
++              },
++            },
++            {
++              at: Date.parse("2026-12-30T10:00:00Z"),
++              what: { kind: "resolved", place: { kind: "overview" }, page: null },
++            },
++          ],
++        },
++      },
++      { iid: 13, answer: { kind: "failed", message: "glab timed out" } },
++    ],
++  });
++  expect(commands.readActivity).toHaveBeenCalledWith("anna", [12, 13]);
++});
++
++test.each([
++  [
++    "a time that is not ISO 8601",
++    [{ at: "yesterday", what: { kind: "approved" } }],
++    /rows\[1\]\.answer\.entries\[0\]\.at/u,
++  ],
++  [
++    "a comment page that is not https",
++    [
++      { at: "2026-12-30T08:00:00Z", what: { kind: "approved" } },
++      {
++        at: "2026-12-30T08:00:00Z",
++        what: {
++          kind: "comment",
++          role: "started",
++          place: { kind: "overview" },
++          text: "x",
++          page: "http://gitlab.example/x",
++        },
++      },
++    ],
++    /rows\[1\]\.answer\.entries\[1\]\.what\.page/u,
++  ],
++  [
++    "a resolve page that is not https",
++    [
++      {
++        at: "2026-12-30T08:00:00Z",
++        what: { kind: "resolved", place: { kind: "overview" }, page: "ftp://gitlab.example/x" },
++      },
++    ],
++    /rows\[1\]\.answer\.entries\[0\]\.what\.page/u,
++  ],
++] as const)("readActivity throws on %s, naming the field", async (_, entries, field) => {
++  commands.readActivity.mockResolvedValue({
++    status: "ok",
++    data: [
++      { iid: 12, answer: { kind: "glabMissing" } },
++      { iid: 13, answer: { kind: "read", entries } },
++    ],
++  });
++
++  await expect(
++    createTauriMergeRequests().readActivity("anna", [branded(12, isMergeRequestIid, "iid")]),
++  ).rejects.toThrow(field);
++});
++
++test("readActivity throws on a negative iid, naming the row", async () => {
++  commands.readActivity.mockResolvedValue({
++    status: "ok",
++    data: [
++      { iid: 12, answer: { kind: "read", entries: [] } },
++      { iid: -1, answer: { kind: "read", entries: [] } },
++    ],
++  });
++
++  await expect(
++    createTauriMergeRequests().readActivity("anna", [branded(12, isMergeRequestIid, "iid")]),
++  ).rejects.toThrow(/rows\[1\]\.iid/u);
++});
++
+ test.each([
+   ["askGitlabAgain", { kind: "WorkerStopped" }],
+   ["listMergeRequests", { kind: "WorkerStopped" }],
+@@ -671,6 +799,7 @@ test.each([
+   ["rerequestReview", { kind: "WorkerStopped" }],
+   ["readJobLog", { kind: "WorkerStopped" }],
+   ["readDiscussions", { kind: "WorkerStopped" }],
++  ["readActivity", { kind: "WorkerStopped" }],
+   ["searchPeople", { kind: "WorkerStopped" }],
+   ["changePeople", { kind: "WorkerStopped" }],
+   ["readDescription", { kind: "WorkerStopped" }],
+@@ -691,6 +820,7 @@ test.each([
+     rerequestReview: () => source.rerequestReview(one, "anna"),
+     readJobLog: () => source.readJobLog(jobPage()),
+     readDiscussions: () => source.readDiscussions([one]),
++    readActivity: () => source.readActivity("anna", [one]),
+     searchPeople: () => source.searchPeople("an"),
+     changePeople: () =>
+       source.changePeople(one, {
+diff --git a/frontend/src/ipc/tauriMergeRequests.ts b/frontend/src/ipc/tauriMergeRequests.ts
+index 0fe6b0d..42b94df 100644
+--- a/frontend/src/ipc/tauriMergeRequests.ts
++++ b/frontend/src/ipc/tauriMergeRequests.ts
+@@ -1,5 +1,6 @@
+ import { Channel, convertFileSrc } from "@tauri-apps/api/core";
+ 
++import { toRowActivity } from "./activityDomain";
+ import { commands, type ListMessage } from "./bindings";
+ import { toDescriptionReply } from "./descriptionDomain";
+ import {
+@@ -71,6 +72,21 @@ function listed(
+   });
+ }
+ 
++function rowReadCalls(): Pick<MergeRequestSource, "readDiscussions" | "readActivity"> {
++  return {
++    async readDiscussions(iids) {
++      return converted(toResult(await commands.readDiscussions([...iids])), (rows) =>
++        rows.map((row, at) => toRowDiscussions(row, at, uploadedPicture)),
++      );
++    },
++    async readActivity(username, iids) {
++      return converted(toResult(await commands.readActivity(username, [...iids])), (rows) =>
++        rows.map((row, at) => toRowActivity(row, at)),
++      );
++    },
++  };
++}
++
+ function peopleCalls(): Pick<MergeRequestSource, "searchPeople" | "changePeople"> {
+   return {
+     async searchPeople(text) {
+@@ -168,11 +184,7 @@ export function createTauriMergeRequests(): MergeRequestSource {
+     async readJobLog(page) {
+       return toResult(await commands.readJobLog(page));
+     },
+-    async readDiscussions(iids) {
+-      return converted(toResult(await commands.readDiscussions([...iids])), (rows) =>
+-        rows.map((row, at) => toRowDiscussions(row, at, uploadedPicture)),
+-      );
+-    },
++    ...rowReadCalls(),
+     ...peopleCalls(),
+     ...descriptionCalls(),
+     ...threadCalls(),
+diff --git a/frontend/src/mergeRequests/index.ts b/frontend/src/mergeRequests/index.ts
+index cb99390..d58dda5 100644
+--- a/frontend/src/mergeRequests/index.ts
++++ b/frontend/src/mergeRequests/index.ts
+@@ -138,6 +138,20 @@ export {
+ export { keptInPlace } from "./internal/keptInPlace";
+ export { ciBox, ciStatusText, type CiBoxView, type CiStatusName } from "./internal/ciBox";
+ export { filtersFrom, storedFilters, type StoredFilters } from "./internal/stored";
++export {
++  ACTIVITY_RANGES,
++  FIRST_RANGE,
++  MAX_DAYS,
++  activityFrom,
++  daysRange,
++  rangeMs,
++  sameRange,
++  storedActivity,
++  timeline,
++  type ActivityChoice,
++  type ActivityRange,
++  type StoredActivity,
++} from "./internal/activity";
+ export { sizeParts, sizeTitle } from "./internal/size";
+ export {
+   readinessIcon,
+diff --git a/frontend/src/mergeRequests/internal/activity.test.ts b/frontend/src/mergeRequests/internal/activity.test.ts
+new file mode 100644
+index 0000000..6aa8894
+--- /dev/null
++++ b/frontend/src/mergeRequests/internal/activity.test.ts
+@@ -0,0 +1,166 @@
++import { expect, test } from "vitest";
++
++import {
++  ACTIVITY_RANGES,
++  activityFrom,
++  daysRange,
++  FIRST_RANGE,
++  rangeMs,
++  sameRange,
++  storedActivity,
++  timeline,
++  type ActivityChoice,
++  type ActivityRange,
++} from "./activity";
++
++const NOW = Date.parse("2027-01-01T12:00:00Z");
++const DAY_MS = 86_400_000;
++
++function days(count: number): ActivityRange {
++  const range = daysRange(count);
++  if (range === null) {
++    throw new Error(`${count} is not a days range`);
++  }
++  return range;
++}
++
++test.each<[ActivityRange, number]>([
++  [{ kind: "weeks", count: 1 }, 7],
++  [{ kind: "weeks", count: 4 }, 28],
++  [{ kind: "months", count: 1 }, 30],
++  [{ kind: "months", count: 3 }, 90],
++  [days(1), 1],
++  [days(365), 365],
++])(
++  "an_entry_at_the_start_of_the_range_is_inside_and_one_ms_older_is_not: %o",
++  (range, dayCount) => {
++    const start = { at: NOW - dayCount * DAY_MS, name: "start" };
++    const older = { at: start.at - 1, name: "older" };
++    const newer = { at: NOW + 1, name: "ahead of now" };
++
++    expect(timeline([older, start, newer], NOW, range)).toEqual([newer, start]);
++  },
++);
++
++test("a_month_is_thirty_days_of_24_hours", () => {
++  const beforeDst = Date.parse("2027-03-31T12:00:00+02:00");
++
++  expect(rangeMs({ kind: "months", count: 1 })).toBe(30 * 24 * 3_600_000);
++  expect(new Date(beforeDst - rangeMs({ kind: "months", count: 1 })).toISOString()).toBe(
++    "2027-03-01T10:00:00.000Z",
++  );
++  expect(rangeMs({ kind: "weeks", count: 2 })).toBe(14 * 24 * 3_600_000);
++  expect(rangeMs(days(10))).toBe(10 * 24 * 3_600_000);
++});
++
++test.each<[number, ActivityRange | null]>([
++  [0, null],
++  [1, { kind: "days", count: 1 }],
++  [365, { kind: "days", count: 365 }],
++  [366, null],
++  [2.5, null],
++  [Number.NaN, null],
++  [-3, null],
++])("days_range_takes_whole_days_from_1_to_365: %d", (typed, range) => {
++  expect(daysRange(typed)).toEqual(range);
++});
++
++test("the_timeline_is_newest_first", () => {
++  const first = { at: NOW - 10, name: "first at -10" };
++  const second = { at: NOW - 10, name: "second at -10" };
++  const newest = { at: NOW - 1, name: "newest" };
++  const oldest = { at: NOW - 100, name: "oldest" };
++
++  expect(timeline([oldest, first, newest, second], NOW, FIRST_RANGE)).toEqual([
++    newest,
++    first,
++    second,
++    oldest,
++  ]);
++});
++
++test("the_ranges_are_the_menus_in_order_and_the_first_is_a_week", () => {
++  expect(ACTIVITY_RANGES.map(rangeMs)).toEqual(
++    [7, 14, 21, 28, 30, 60, 90].map((count) => count * DAY_MS),
++  );
++  expect(sameRange(FIRST_RANGE, { kind: "weeks", count: 1 })).toBe(true);
++});
++
++test.each<ActivityRange>([
++  { kind: "weeks", count: 2 },
++  { kind: "months", count: 1 },
++  { kind: "days", count: 7 },
++])("same_range_needs_the_kind_and_the_count: %o", (other) => {
++  expect(sameRange({ kind: "weeks", count: 1 }, other)).toBe(false);
++  expect(sameRange(other, other)).toBe(true);
++});
++
++test.each<[ActivityChoice, object]>([
++  [
++    { person: { kind: "me" }, name: null, range: { kind: "weeks", count: 1 } },
++    { person: "me", range: "1w" },
++  ],
++  [
++    {
++      person: { kind: "person", username: "anna" },
++      name: "Anna Berg",
++      range: { kind: "weeks", count: 4 },
++    },
++    { person: "user:anna", name: "Anna Berg", range: "4w" },
++  ],
++  [
++    {
++      person: { kind: "person", username: "ben" },
++      name: null,
++      range: { kind: "months", count: 3 },
++    },
++    { person: "user:ben", range: "3m" },
++  ],
++  [
++    { person: { kind: "me" }, name: null, range: { kind: "days", count: 365 } },
++    { person: "me", range: "365d" },
++  ],
++])("a_stored_choice_round_trips: %o", (choice, stored) => {
++  expect(storedActivity(choice)).toEqual(stored);
++  expect(activityFrom(JSON.parse(JSON.stringify(storedActivity(choice))))).toEqual(choice);
++});
++
++test("every_listed_range_round_trips", () => {
++  for (const range of ACTIVITY_RANGES) {
++    const choice: ActivityChoice = { person: { kind: "me" }, name: null, range };
++    expect(activityFrom(storedActivity(choice))).toEqual(choice);
++  }
++});
++
++test.each<unknown>([
++  null,
++  "me",
++  [],
++  {},
++  { person: "me" },
++  { range: "1w" },
++  { person: "none", range: "1w" },
++  { person: "user:", range: "1w" },
++  { person: "anna", range: "1w" },
++  { person: 3, range: "1w" },
++  { person: "me", range: "5w" },
++  { person: "me", range: "4m" },
++  { person: "me", range: "0d" },
++  { person: "me", range: "366d" },
++  { person: "me", range: "07d" },
++  { person: "me", range: "2.5d" },
++  { person: "me", range: "1wx" },
++  { person: "me", range: "x1w" },
++  { person: "me", range: 7 },
++  { person: "me", range: ["7d"] },
++])("a_broken_stored_choice_reads_as_off: %o", (stored) => {
++  expect(activityFrom(stored)).toBeNull();
++});
++
++test("a_name_that_is_not_text_reads_as_none", () => {
++  expect(activityFrom({ person: "user:anna", name: 5, range: "2w" })).toEqual({
++    person: { kind: "person", username: "anna" },
++    name: null,
++    range: { kind: "weeks", count: 2 },
++  });
++});
+diff --git a/frontend/src/mergeRequests/internal/activity.ts b/frontend/src/mergeRequests/internal/activity.ts
+new file mode 100644
+index 0000000..42f35dd
+--- /dev/null
++++ b/frontend/src/mergeRequests/internal/activity.ts
+@@ -0,0 +1,116 @@
++import type { ReviewFor } from "./filters";
++import { reviewFrom, storedPerson } from "./stored";
++
++const TWO = 2;
++const THREE = 3;
++const FOUR = 4;
++type UpToThree = 1 | typeof TWO | typeof THREE;
++
++export type ActivityRange =
++  | { readonly kind: "weeks"; readonly count: UpToThree | typeof FOUR }
++  | { readonly kind: "months"; readonly count: UpToThree }
++  /** 1–MAX_DAYS whole days: built only by daysRange. */
++  | { readonly kind: "days"; readonly count: number };
++export type ActivityChoice = {
++  readonly person: ReviewFor;
++  /** The person's display name, kept so the choice can be named before any row is listed. */
++  readonly name: string | null;
++  readonly range: ActivityRange;
++};
++export type StoredActivity = {
++  readonly person: string;
++  readonly name?: string;
++  readonly range: string;
++};
++
++const DAY_MS = 86_400_000;
++const WEEK_DAYS = 7;
++const MONTH_DAYS = 30;
++export const MAX_DAYS = 365;
++
++export const ACTIVITY_RANGES: readonly ActivityRange[] = [
++  { kind: "weeks", count: 1 },
++  { kind: "weeks", count: TWO },
++  { kind: "weeks", count: THREE },
++  { kind: "weeks", count: FOUR },
++  { kind: "months", count: 1 },
++  { kind: "months", count: TWO },
++  { kind: "months", count: THREE },
++];
++export const FIRST_RANGE: ActivityRange = { kind: "weeks", count: 1 };
++
++const UNIT_WORDS: Readonly<Record<ActivityRange["kind"], string>> = {
++  weeks: "w",
++  months: "m",
++  days: "d",
++};
++const DAYS_WORD = /^(?<count>[1-9]\d*)d$/u;
++
++export function daysRange(typed: number): ActivityRange | null {
++  return Number.isInteger(typed) && typed >= 1 && typed <= MAX_DAYS
++    ? { kind: "days", count: typed }
++    : null;
++}
++
++function rangeDays(range: ActivityRange): number {
++  switch (range.kind) {
++    case "weeks":
++      return range.count * WEEK_DAYS;
++    case "months":
++      return range.count * MONTH_DAYS;
++    case "days":
++      return range.count;
++  }
++}
++
++export function rangeMs(range: ActivityRange): number {
++  return rangeDays(range) * DAY_MS;
++}
++
++export function sameRange(a: ActivityRange, b: ActivityRange): boolean {
++  return a.kind === b.kind && a.count === b.count;
++}
++
++/** The entries at or after `now − rangeMs(range)`, newest first; equal times keep their order. */
++export function timeline<E extends { readonly at: number }>(
++  entries: readonly E[],
++  now: number,
++  range: ActivityRange,
++): readonly E[] {
++  const from = now - rangeMs(range);
++  return entries.filter((entry) => entry.at >= from).toSorted((a, b) => b.at - a.at);
++}
++
++function rangeWord(range: ActivityRange): string {
++  return `${range.count}${UNIT_WORDS[range.kind]}`;
++}
++
++function rangeFrom(word: unknown): ActivityRange | null {
++  if (typeof word !== "string") {
++    return null;
++  }
++  const listed = ACTIVITY_RANGES.find((range) => rangeWord(range) === word);
++  if (listed !== undefined) {
++    return listed;
++  }
++  const count = DAYS_WORD.exec(word)?.groups?.["count"];
++  return count === undefined ? null : daysRange(Number(count));
++}
++
++export function activityFrom(stored: unknown): ActivityChoice | null {
++  if (typeof stored !== "object" || stored === null) {
++    return null;
++  }
++  const person = reviewFrom(Reflect.get(stored, "person"));
++  const range = rangeFrom(Reflect.get(stored, "range"));
++  if (person === null || range === null) {
++    return null;
++  }
++  const name: unknown = Reflect.get(stored, "name");
++  return { person, name: typeof name === "string" ? name : null, range };
++}
++
++export function storedActivity(choice: ActivityChoice): StoredActivity {
++  const stored = { person: storedPerson(choice.person), range: rangeWord(choice.range) };
++  return choice.name === null ? stored : { ...stored, name: choice.name };
++}
+diff --git a/frontend/src/mergeRequests/internal/stored.ts b/frontend/src/mergeRequests/internal/stored.ts
+index a9b05ae..ae87513 100644
+--- a/frontend/src/mergeRequests/internal/stored.ts
++++ b/frontend/src/mergeRequests/internal/stored.ts
+@@ -22,7 +22,7 @@ const USER_PREFIX = "user:";
+ const LABEL_PREFIX = "label:";
+ const EXCLUDED_PREFIX = "not:";
+ 
+-function storedPerson(value: PersonValue): string {
++export function storedPerson(value: PersonValue): string {
+   return value.kind === "person" ? `${USER_PREFIX}${value.username}` : value.kind;
+ }
+ 
+@@ -46,7 +46,7 @@ function labelFrom(word: string): readonly LabelValue[] {
+   return title === "" ? [] : [{ kind: "label", title }];
+ }
+ 
+-function reviewFrom(word: unknown): ReviewFor | null {
++export function reviewFrom(word: unknown): ReviewFor | null {
+   if (typeof word !== "string") {
+     return null;
+   }
+diff --git a/frontend/src/ui/mergeRequestActivity.test.ts b/frontend/src/ui/mergeRequestActivity.test.ts
+new file mode 100644
+index 0000000..3fef165
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestActivity.test.ts
+@@ -0,0 +1,543 @@
++import type { StorageLike } from "@vueuse/core";
++import { afterEach, beforeAll, expect, test, vi } from "vitest";
++import { shallowRef, type ShallowRef } from "vue";
++
++import {
++  createFixtureCompareSource,
++  log,
++  type ActivityAnswer,
++  type ActivityEntry,
++  type MergeRequestIid,
++  type MergeRequestRow,
++  type Person,
++  type RowActivity,
++  type SourceResult,
++} from "../ipc";
++import type { Viewer } from "../mergeRequests";
++import { createActivity, type Activity } from "./mergeRequestActivity";
++
++type Call = {
++  readonly username: string;
++  readonly iids: readonly MergeRequestIid[];
++  readonly answer: (result: SourceResult<readonly RowActivity[]>) => void;
++};
++type MemoryStorage = StorageLike & { readonly items: Map<string, string> };
++type Rig = {
++  readonly activity: Activity & { readonly rowsReplaced: () => void };
++  readonly calls: Call[];
++  readonly repository: ShallowRef<string | null>;
++  readonly me: ShallowRef<string | null>;
++  readonly shownRows: ShallowRef<readonly MergeRequestRow[]>;
++  readonly storage: MemoryStorage;
++};
++
++const MICROTASKS = 10;
++const REPOSITORY = "/home/sam/taskboard/.git";
++const OTHER_REPOSITORY = "/home/sam/notes/.git";
++const KEY = "yamt.mergeRequests.activity";
++const ANNA: Viewer = { kind: "person", username: "anna", name: "Anna Berg" };
++const BEN: Viewer = { kind: "person", username: "ben", name: "Ben Okafor" };
++const ME: Viewer = { kind: "me", username: "sam" };
++const APPROVED: ActivityEntry = { at: 1000, what: { kind: "approved" } };
++
++let ROWS: readonly MergeRequestRow[] = [];
++
++beforeAll(async () => {
++  const rows: MergeRequestRow[] = [];
++  await createFixtureCompareSource(log, "?mr=list", {}).listMergeRequests(
++    (page) => {
++      rows.push(...page.rows);
++    },
++    () => undefined,
++  );
++  ROWS = rows;
++});
++
++afterEach(() => {
++  vi.restoreAllMocks();
++});
++
++function memoryStorage(): MemoryStorage {
++  const items = new Map<string, string>();
++  return {
++    items,
++    getItem: (key) => items.get(key) ?? null,
++    setItem: (key, value) => {
++      items.set(key, value);
++    },
++    removeItem: (key) => {
++      items.delete(key);
++    },
++  };
++}
++
++async function settled(): Promise<void> {
++  for (let turn = 0; turn < MICROTASKS; turn += 1) {
++    await Promise.resolve();
++  }
++}
++
++function rowsAt(...iids: number[]): readonly MergeRequestRow[] {
++  return iids.map((iid) => {
++    const row = ROWS.find((each) => each.iid === iid);
++    if (row === undefined) {
++      throw new Error(`no row ${iid}`);
++    }
++    return row;
++  });
++}
++
++function rig({
++  rows = rowsAt(640, 639, 638),
++  me = "sam",
++  storage = memoryStorage(),
++  writers = [],
++}: {
++  rows?: readonly MergeRequestRow[];
++  me?: string | null;
++  storage?: MemoryStorage;
++  writers?: readonly (Person | null)[];
++} = {}): Rig {
++  const calls: Call[] = [];
++  const repository = shallowRef<string | null>(REPOSITORY);
++  const meRef = shallowRef<string | null>(me);
++  const shownRows = shallowRef<readonly MergeRequestRow[]>(rows);
++  const activity = createActivity({
++    source: {
++      readActivity: (username, iids) =>
++        new Promise((resolve) => {
++          calls.push({ username, iids: [...iids], answer: resolve });
++        }),
++    },
++    repository,
++    me: meRef,
++    shownRows,
++    writers: () => writers,
++    storage,
++  });
++  return { activity, calls, repository, me: meRef, shownRows, storage };
++}
++
++function callAt(calls: readonly Call[], index: number): Call {
++  const call = calls[index];
++  if (call === undefined) {
++    throw new Error(`no call ${index}; ${calls.length} sent`);
++  }
++  return call;
++}
++
++function asked(calls: readonly Call[]): (readonly [string, readonly number[]])[] {
++  return calls.map((call) => [call.username, call.iids]);
++}
++
++async function answered(
++  call: Call,
++  answerOf: (iid: MergeRequestIid) => ActivityAnswer | null = () => ({
++    kind: "read",
++    entries: [APPROVED],
++  }),
++): Promise<void> {
++  const rows = call.iids.flatMap((iid) => {
++    const answer = answerOf(iid);
++    return answer === null ? [] : [{ iid, answer }];
++  });
++  call.answer({ ok: true, value: rows });
++  await settled();
++}
++
++function entryKeys(live: Rig): number[] {
++  return [...live.activity.activityEntries.value.keys()];
++}
++
++test("nothing_is_asked_while_off", async () => {
++  const live = rig();
++  await settled();
++
++  expect(live.calls).toEqual([]);
++  expect(live.activity.activity.value).toBeNull();
++});
++
++test("only_shown_rows_are_asked_in_shown_order", async () => {
++  const live = rig({ rows: ROWS.slice(0, 12) });
++
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  expect(asked(live.calls)).toEqual([["anna", ROWS.slice(0, 10).map((row) => row.iid)]]);
++  await answered(callAt(live.calls, 0));
++
++  expect(asked(live.calls)).toEqual([
++    ["anna", ROWS.slice(0, 10).map((row) => row.iid)],
++    ["anna", [ROWS[10]?.iid, ROWS[11]?.iid]],
++  ]);
++});
++
++test("rows_the_answer_left_out_are_asked_again", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  await answered(callAt(live.calls, 0), (iid) =>
++    iid === 640 ? { kind: "read", entries: [] } : null,
++  );
++
++  expect(asked(live.calls)).toEqual([
++    ["anna", [640, 639, 638]],
++    ["anna", [639, 638]],
++  ]);
++  expect(live.activity.activity.value?.status).toEqual({ kind: "loading", answered: 1, asked: 3 });
++});
++
++test("a_filter_change_asks_only_rows_never_read", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  await answered(callAt(live.calls, 0));
++
++  live.shownRows.value = rowsAt(637, 639, 636);
++  await settled();
++
++  expect(asked(live.calls)).toEqual([
++    ["anna", [640, 639, 638]],
++    ["anna", [637, 636]],
++  ]);
++  live.shownRows.value = rowsAt(640, 638);
++  await settled();
++  expect(live.calls).toHaveLength(2);
++  expect(entryKeys(live)).toEqual([640, 638]);
++});
++
++test("a_range_change_asks_nothing", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  await answered(callAt(live.calls, 0));
++
++  live.activity.pickActivityRange({ kind: "months", count: 3 });
++  await settled();
++
++  expect(live.calls).toHaveLength(1);
++  expect(live.activity.activity.value?.range).toEqual({ kind: "months", count: 3 });
++  expect(entryKeys(live)).toEqual([640, 639, 638]);
++});
++
++test("a_range_pick_while_off_does_nothing", async () => {
++  const live = rig();
++
++  live.activity.pickActivityRange({ kind: "months", count: 3 });
++  await settled();
++
++  expect(live.activity.activity.value).toBeNull();
++  expect(live.storage.items.size).toBe(0);
++});
++
++test("a_late_answer_for_the_previous_person_is_dropped", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  live.activity.pickActivityPerson(BEN);
++  await settled();
++  expect(live.calls).toHaveLength(1);
++  await answered(callAt(live.calls, 0));
++
++  expect(entryKeys(live)).toEqual([]);
++  expect(asked(live.calls)).toEqual([
++    ["anna", [640, 639, 638]],
++    ["ben", [640, 639, 638]],
++  ]);
++  await answered(callAt(live.calls, 1));
++  expect(entryKeys(live)).toEqual([640, 639, 638]);
++});
++
++test("picking_the_same_person_again_keeps_the_entries", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ME);
++  await settled();
++  await answered(callAt(live.calls, 0));
++
++  live.activity.pickActivityPerson({ kind: "person", username: "sam", name: "Sam Weller" });
++  await settled();
++
++  expect(live.calls).toHaveLength(1);
++  expect(entryKeys(live)).toEqual([640, 639, 638]);
++  expect(live.activity.activity.value?.person).toEqual(ME);
++});
++
++test("refresh_reads_the_shown_rows_again", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  await answered(callAt(live.calls, 0));
++
++  live.activity.rowsReplaced();
++  await settled();
++
++  expect(entryKeys(live)).toEqual([]);
++  expect(asked(live.calls)).toEqual([
++    ["anna", [640, 639, 638]],
++    ["anna", [640, 639, 638]],
++  ]);
++});
++
++test("an_answer_from_before_a_refresh_is_dropped", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  live.activity.rowsReplaced();
++  await answered(callAt(live.calls, 0));
++
++  expect(entryKeys(live)).toEqual([]);
++  expect(live.calls).toHaveLength(2);
++});
++
++test("off_forgets_the_choice_and_the_entries", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  live.activity.pickActivityRange({ kind: "weeks", count: 3 });
++  await settled();
++  await answered(callAt(live.calls, 0));
++
++  live.activity.turnActivityOff();
++  await settled();
++  expect(live.activity.activity.value).toBeNull();
++  expect(live.storage.items.get(KEY)).toBe("{}");
++  expect(entryKeys(live)).toEqual([]);
++
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  expect(live.activity.activity.value?.range).toEqual({ kind: "weeks", count: 1 });
++  expect(live.calls).toHaveLength(2);
++  expect(entryKeys(live)).toEqual([]);
++});
++
++test("the_choice_is_remembered_per_repository", async () => {
++  const storage = memoryStorage();
++  const first = rig({ storage });
++  first.activity.pickActivityPerson(ANNA);
++  first.activity.pickActivityRange({ kind: "days", count: 10 });
++
++  expect(JSON.parse(storage.items.get(KEY) ?? "null")).toEqual({
++    [REPOSITORY]: { person: "user:anna", name: "Anna Berg", range: "10d" },
++  });
++  const again = rig({ storage });
++  expect(again.activity.activity.value).toMatchObject({
++    person: ANNA,
++    range: { kind: "days", count: 10 },
++  });
++  again.repository.value = OTHER_REPOSITORY;
++  expect(again.activity.activity.value).toBeNull();
++});
++
++test("a_person_is_named_by_the_stored_name_before_any_row_lists_them", () => {
++  const storage = memoryStorage();
++  storage.setItem(
++    KEY,
++    JSON.stringify({ [REPOSITORY]: { person: "user:erik", name: "Erik Lund", range: "2w" } }),
++  );
++  const live = rig({ storage, rows: [] });
++
++  expect(live.activity.activity.value).toEqual({
++    person: { kind: "person", username: "erik", name: "Erik Lund" },
++    range: { kind: "weeks", count: 2 },
++    line: null,
++    status: { kind: "done" },
++  });
++});
++
++test("opened_comes_from_the_row", async () => {
++  const [annas, nobodys] = rowsAt(640, 637);
++  if (nobodys === undefined) {
++    throw new Error("no row 637");
++  }
++  const live = rig({ rows: [...rowsAt(640, 639), { ...nobodys, author: null }] });
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  await answered(callAt(live.calls, 0), (iid) =>
++    iid === 640 ? { kind: "read", entries: [APPROVED] } : { kind: "read", entries: [] },
++  );
++
++  expect(annas?.author?.username).toBe("anna");
++  expect(live.activity.activityEntries.value).toEqual(
++    new Map([
++      [640, [{ at: annas?.createdAt, what: { kind: "opened" } }, APPROVED]],
++      [639, []],
++      [637, []],
++    ]),
++  );
++});
++
++test("a_failed_row_is_named_in_the_status_and_read_rows_keep_their_entries", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  await answered(callAt(live.calls, 0), (iid) =>
++    iid === 639
++      ? { kind: "failed", message: "glab timed out" }
++      : { kind: "read", entries: [APPROVED] },
++  );
++
++  expect(live.activity.activity.value?.status).toEqual({
++    kind: "failed",
++    row: rowsAt(639)[0],
++    failure: { kind: "refused", answer: { kind: "failed", message: "glab timed out" } },
++  });
++  expect(entryKeys(live)).toEqual([640, 638]);
++  expect(live.calls).toHaveLength(1);
++});
++
++test("a_failed_call_fails_each_sent_row_until_a_refresh", async () => {
++  const live = rig({ rows: rowsAt(640, 639) });
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  callAt(live.calls, 0).answer({ ok: false, failure: { kind: "WorkerStopped" } });
++  await settled();
++
++  expect(live.activity.activity.value?.status).toEqual({
++    kind: "failed",
++    row: rowsAt(640)[0],
++    failure: { kind: "failed", cause: { kind: "WorkerStopped" } },
++  });
++  expect(live.calls).toHaveLength(1);
++  live.activity.rowsReplaced();
++  await settled();
++  expect(live.calls).toHaveLength(2);
++});
++
++test("the_status_counts_answered_rows_then_is_done", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  expect(live.activity.activity.value?.status).toEqual({ kind: "loading", answered: 0, asked: 3 });
++
++  await answered(callAt(live.calls, 0));
++
++  expect(live.activity.activity.value?.status).toEqual({ kind: "done" });
++});
++
++test("nothing_is_asked_before_me_is_known", async () => {
++  const live = rig({ me: null });
++  live.activity.pickActivityPerson({ kind: "me", username: null });
++  await settled();
++  expect(live.calls).toEqual([]);
++  expect(live.activity.activity.value?.status).toEqual({ kind: "loading", answered: 0, asked: 3 });
++
++  live.me.value = "sam";
++  await settled();
++
++  expect(asked(live.calls)).toEqual([["sam", [640, 639, 638]]]);
++  expect(live.activity.activity.value?.person).toEqual(ME);
++});
++
++test("the_people_are_the_discussions_views_and_the_line_is_the_chosen_one", async () => {
++  const erik: Person = { username: "erik", name: "Erik Lund", picture: null };
++  const live = rig({ rows: rowsAt(640), writers: [erik, null] });
++
++  expect(live.activity.activityPeople.value.find((line) => line.chosen)?.value).toEqual(ME);
++  live.activity.pickActivityPerson({ kind: "person", username: "erik", name: "Erik Lund" });
++  await settled();
++
++  expect(live.activity.activityPeople.value.map((line) => line.label)).toContain("Erik Lund");
++  expect(live.activity.activity.value?.line?.person).toEqual(erik);
++});
++
++test("each_read_is_logged_with_counts_only", async () => {
++  const info = vi.spyOn(log, "info");
++  const [notSent] = rowsAt(630);
++  const live = rig();
++  vi.spyOn(performance, "now").mockReturnValueOnce(100).mockReturnValueOnce(350.4);
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  const [first, second, third] = callAt(live.calls, 0).iids;
++  if (first === undefined || second === undefined || third === undefined || notSent === undefined) {
++    throw new Error("three rows were not asked");
++  }
++
++  callAt(live.calls, 0).answer({
++    ok: true,
++    value: [
++      { iid: first, answer: { kind: "notLoggedIn", detail: "x" } },
++      { iid: second, answer: { kind: "glabMissing" } },
++      { iid: third, answer: { kind: "read", entries: [] } },
++      { iid: notSent.iid, answer: { kind: "read", entries: [] } },
++    ],
++  });
++  await settled();
++
++  expect(info).toHaveBeenLastCalledWith("mergeRequests.activity_read", {
++    asked: 3,
++    answered: 3,
++    failed: 2,
++    ms: 250,
++  });
++});
++
++test("a_person_change_hides_the_previous_persons_entries_at_once", async () => {
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++  await answered(callAt(live.calls, 0));
++
++  live.activity.pickActivityPerson(BEN);
++
++  expect(entryKeys(live)).toEqual([]);
++  expect(live.activity.activity.value?.status).toEqual({ kind: "loading", answered: 0, asked: 3 });
++});
++
++test("a_stored_choice_is_read_at_once_when_me_is_known", async () => {
++  const storage = memoryStorage();
++  storage.setItem(KEY, JSON.stringify({ [REPOSITORY]: { person: "me", range: "1w" } }));
++  const live = rig({ storage });
++  await settled();
++
++  expect(asked(live.calls)).toEqual([["sam", [640, 639, 638]]]);
++});
++
++test("without_a_repository_nothing_is_stored", async () => {
++  const live = rig();
++  live.repository.value = null;
++
++  live.activity.pickActivityPerson(ANNA);
++  live.activity.turnActivityOff();
++  await settled();
++
++  expect(live.storage.items.size).toBe(0);
++  expect(live.activity.activity.value).toBeNull();
++});
++
++test("a_storage_failure_is_logged", () => {
++  const warn = vi.spyOn(log, "warn");
++  const storage = memoryStorage();
++  const live = rig({
++    storage: {
++      ...storage,
++      setItem: () => {
++        throw new Error("quota");
++      },
++    },
++  });
++
++  live.activity.pickActivityPerson(ANNA);
++
++  expect(warn).toHaveBeenCalledWith("mergeRequests.activity_storage_failed", expect.anything());
++});
++
++test("a_failed_call_is_logged_as_every_row_failed", async () => {
++  const info = vi.spyOn(log, "info");
++  const live = rig();
++  live.activity.pickActivityPerson(ANNA);
++  await settled();
++
++  callAt(live.calls, 0).answer({ ok: false, failure: { kind: "WorkerStopped" } });
++  await settled();
++
++  expect(info).toHaveBeenCalledWith("mergeRequests.activity_read", {
++    asked: 3,
++    answered: 0,
++    failed: 3,
++    ms: expect.any(Number),
++  });
++});
+diff --git a/frontend/src/ui/mergeRequestActivity.ts b/frontend/src/ui/mergeRequestActivity.ts
+new file mode 100644
+index 0000000..83a43f6
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestActivity.ts
+@@ -0,0 +1,233 @@
++import type { StorageLike } from "@vueuse/core";
++import { computed, type ComputedRef, type Ref } from "vue";
++
++import type {
++  ActivityEntry,
++  MergeRequestIid,
++  MergeRequestRow,
++  MergeRequestSource,
++  Person,
++} from "../ipc";
++import {
++  activityFrom,
++  FIRST_RANGE,
++  personLines,
++  storedActivity,
++  type ActivityChoice,
++  type ActivityRange,
++  type PersonLine,
++  type Viewer,
++} from "../mergeRequests";
++import {
++  createActivityQueue,
++  emptied,
++  loadsOf,
++  type ActivityFailure,
++  type ActivityQueue,
++} from "./mergeRequestActivityQueue";
++import { discussionWriters, type Discussions } from "./mergeRequestDiscussionRows";
++import { storedRecord, type StoredRecord } from "./windowStorage";
++
++export type { ActivityFailure } from "./mergeRequestActivityQueue";
++export type TimelineEntry =
++  | ActivityEntry
++  | { readonly at: number; readonly what: { readonly kind: "opened" } };
++export type ActivityStatus =
++  /** Over the shown rows. */
++  | { readonly kind: "loading"; readonly answered: number; readonly asked: number }
++  /** The first failed row in shown order. */
++  | { readonly kind: "failed"; readonly row: MergeRequestRow; readonly failure: ActivityFailure }
++  | { readonly kind: "done" };
++export type ActivityShown = {
++  /** "me" carries the list's `me`. */
++  readonly person: Viewer;
++  readonly range: ActivityRange;
++  /** The chosen person's menu line (its picture); null when the person is not among them. */
++  readonly line: PersonLine<Person> | null;
++  readonly status: ActivityStatus;
++};
++export type Activity = {
++  /** null while Off. */
++  readonly activity: ComputedRef<ActivityShown | null>;
++  /** personLines(shownRows, writers of the read discussions, me, chosen or Me): the Discussions view's people. */
++  readonly activityPeople: ComputedRef<readonly PersonLine<Person>[]>;
++  /** Each read shown row's entries for the person, "opened" included when the row's author is the person; rows not
++   *  read (loading, failed, not asked) have no key. The window filters with `timeline(entries, now, range)`. */
++  readonly activityEntries: ComputedRef<ReadonlyMap<MergeRequestIid, readonly TimelineEntry[]>>;
++  /** Off → on with FIRST_RANGE; on → the person changes, the range stays. */
++  pickActivityPerson(person: Viewer): void;
++  /** Nothing while Off. */
++  pickActivityRange(range: ActivityRange): void;
++  turnActivityOff(): void;
++};
++
++type Deps = {
++  readonly source: Pick<MergeRequestSource, "readActivity">;
++  readonly repository: Readonly<Ref<string | null>>;
++  readonly me: Readonly<Ref<string | null>>;
++  readonly shownRows: Readonly<Ref<readonly MergeRequestRow[]>>;
++  readonly writers: () => readonly (Person | null)[];
++  readonly storage?: StorageLike;
++};
++type State = Deps & {
++  readonly record: StoredRecord;
++  readonly choice: ComputedRef<ActivityChoice | null>;
++  readonly asks: ActivityQueue;
++};
++
++const STORAGE_KEY = "yamt.mergeRequests.activity";
++const DONE: ActivityStatus = { kind: "done" };
++const OPENED: { readonly kind: "opened" } = { kind: "opened" };
++
++function chosenUsername(choice: ActivityChoice | null, me: string | null): string | null {
++  if (choice === null) {
++    return null;
++  }
++  return choice.person.kind === "me" ? me : choice.person.username;
++}
++
++/** Off reads as Me; a person whose username is `me` is Me. */
++function viewerOfChoice(choice: ActivityChoice | null, me: string | null): Viewer {
++  const person = choice?.person ?? { kind: "me" };
++  if (person.kind === "me" || person.username === me) {
++    return { kind: "me", username: me };
++  }
++  return { kind: "person", username: person.username, name: choice?.name ?? person.username };
++}
++
++function statusOf(state: State): ActivityStatus {
++  const loads = loadsOf(state.asks);
++  const rows = state.shownRows.value;
++  for (const row of rows) {
++    const load = loads.get(row.iid);
++    if (load?.kind === "refused" || load?.kind === "failed") {
++      return { kind: "failed", row, failure: load };
++    }
++  }
++  const answered = rows.filter((row) => loads.has(row.iid)).length;
++  return answered === rows.length ? DONE : { kind: "loading", answered, asked: rows.length };
++}
++
++function entriesOf(state: State): ReadonlyMap<MergeRequestIid, readonly TimelineEntry[]> {
++  const loads = loadsOf(state.asks);
++  const username = state.asks.username.value;
++  const entries = new Map<MergeRequestIid, readonly TimelineEntry[]>();
++  for (const row of state.shownRows.value) {
++    const load = loads.get(row.iid);
++    if (load?.kind !== "read") {
++      continue;
++    }
++    const opened = row.author?.username === username;
++    entries.set(
++      row.iid,
++      opened ? [{ at: row.createdAt, what: OPENED }, ...load.entries] : load.entries,
++    );
++  }
++  return entries;
++}
++
++function shownOf(state: State): Pick<Activity, "activity" | "activityPeople" | "activityEntries"> {
++  const activityPeople = computed(() =>
++    personLines(
++      state.shownRows.value,
++      state.writers(),
++      state.me.value,
++      viewerOfChoice(state.choice.value, state.me.value),
++    ),
++  );
++  return {
++    activity: computed(() => {
++      const choice = state.choice.value;
++      return choice === null
++        ? null
++        : {
++            person: viewerOfChoice(choice, state.me.value),
++            range: choice.range,
++            line: activityPeople.value.find((line) => line.chosen) ?? null,
++            status: statusOf(state),
++          };
++    }),
++    activityPeople,
++    activityEntries: computed(() => entriesOf(state)),
++  };
++}
++
++function chosen(state: State, next: ActivityChoice): void {
++  const at = state.repository.value;
++  if (at !== null) {
++    state.record.set(at, storedActivity(next));
++  }
++}
++
++function actionsOf(
++  state: State,
++): Pick<Activity, "pickActivityPerson" | "pickActivityRange" | "turnActivityOff"> {
++  return {
++    pickActivityPerson: (person) => {
++      const before = state.choice.value;
++      const next: ActivityChoice = {
++        person:
++          person.kind === "me" ? { kind: "me" } : { kind: "person", username: person.username },
++        name: person.kind === "person" ? person.name : null,
++        range: before?.range ?? FIRST_RANGE,
++      };
++      chosen(state, next);
++    },
++    pickActivityRange: (range) => {
++      const before = state.choice.value;
++      if (before !== null) {
++        chosen(state, { ...before, range });
++      }
++    },
++    turnActivityOff: () => {
++      const at = state.repository.value;
++      if (at !== null) {
++        state.record.remove(at);
++      }
++      emptied(state.asks, null);
++    },
++  };
++}
++
++export function createActivity(deps: Deps): Activity & { readonly rowsReplaced: () => void } {
++  const record = storedRecord(STORAGE_KEY, "mergeRequests.activity_storage_failed", deps.storage);
++  const choice = computed(() => {
++    const at = deps.repository.value;
++    return at === null ? null : activityFrom(record.entryAt(at));
++  });
++  const asks = createActivityQueue({
++    source: deps.source,
++    shownRows: deps.shownRows,
++    username: computed(() => chosenUsername(choice.value, deps.me.value)),
++  });
++  const state: State = { ...deps, record, choice, asks };
++  return {
++    ...shownOf(state),
++    ...actionsOf(state),
++    rowsReplaced: () => {
++      emptied(asks, asks.cache.value.username);
++    },
++  };
++}
++
++/** The store's activity over its shown rows; a list refresh reaches it through `viewReplaced`, after the hook it
++ *  held. */
++export function activityOf(
++  state: Omit<Deps, "shownRows" | "writers"> & {
++    readonly discussionQueue: Pick<Discussions, "discussions">;
++    viewReplaced: (() => void) | null;
++  },
++  shownRows: Deps["shownRows"],
++): Activity {
++  const { rowsReplaced, ...activity } = createActivity({
++    ...state,
++    shownRows,
++    writers: () => discussionWriters(shownRows.value, state.discussionQueue.discussions.value),
++  });
++  const before = state.viewReplaced;
++  state.viewReplaced = () => {
++    before?.();
++    rowsReplaced();
++  };
++  return activity;
++}
+diff --git a/frontend/src/ui/mergeRequestActivityQueue.ts b/frontend/src/ui/mergeRequestActivityQueue.ts
+new file mode 100644
+index 0000000..7423ab8
+--- /dev/null
++++ b/frontend/src/ui/mergeRequestActivityQueue.ts
+@@ -0,0 +1,136 @@
++import { shallowRef, watch, type Ref, type ShallowRef } from "vue";
++
++import {
++  log,
++  type ActivityAnswer,
++  type ActivityEntry,
++  type MergeRequestIid,
++  type MergeRequestRow,
++  type MergeRequestSource,
++  type RowActivity,
++} from "../ipc";
++import { attempt, type Outcome, type ProblemCause } from "./problem";
++
++export type ActivityFailure =
++  | {
++      readonly kind: "refused";
++      readonly answer: Exclude<ActivityAnswer, { readonly kind: "read" }>;
++    }
++  | { readonly kind: "failed"; readonly cause: ProblemCause };
++/** An answered row; a row asked but not answered yet has none. */
++export type ActivityLoad =
++  | { readonly kind: "read"; readonly entries: readonly ActivityEntry[] }
++  | ActivityFailure;
++export type ActivityQueue = {
++  readonly source: Pick<MergeRequestSource, "readActivity">;
++  readonly shownRows: Readonly<Ref<readonly MergeRequestRow[]>>;
++  /** The chosen person's username; null while Off or while Me is not known. */
++  readonly username: Readonly<Ref<string | null>>;
++  readonly cache: ShallowRef<Cache>;
++  running: boolean;
++};
++
++/** Replaced whole; `generation` grows on every emptying, so an answer from before it is dropped. A person change
++ *  empties it at the next ask, Off and a list refresh at once. */
++type Cache = {
++  readonly generation: number;
++  /** The person the loads are for. */
++  readonly username: string | null;
++  readonly loads: ReadonlyMap<MergeRequestIid, ActivityLoad>;
++};
++
++const ASKED_PER_CALL = 10;
++const NO_LOADS: ReadonlyMap<MergeRequestIid, ActivityLoad> = new Map();
++
++export function emptied(queue: ActivityQueue, username: string | null): void {
++  queue.cache.value = { generation: queue.cache.value.generation + 1, username, loads: NO_LOADS };
++}
++
++/** The loads for the chosen person; none while the cache holds another's. */
++export function loadsOf(queue: ActivityQueue): ReadonlyMap<MergeRequestIid, ActivityLoad> {
++  const cache = queue.cache.value;
++  return cache.username === queue.username.value ? cache.loads : NO_LOADS;
++}
++
++function settled(
++  loads: ReadonlyMap<MergeRequestIid, ActivityLoad>,
++  sent: readonly MergeRequestIid[],
++  outcome: Outcome<readonly RowActivity[]>,
++): ReadonlyMap<MergeRequestIid, ActivityLoad> {
++  const next = new Map(loads);
++  if (!outcome.ok) {
++    for (const iid of sent) {
++      next.set(iid, { kind: "failed", cause: outcome.cause });
++    }
++    return next;
++  }
++  const answers = new Map(outcome.value.map((row) => [row.iid, row.answer]));
++  for (const iid of sent) {
++    const answer = answers.get(iid);
++    if (answer !== undefined) {
++      next.set(iid, answer.kind === "read" ? answer : { kind: "refused", answer });
++    }
++  }
++  return next;
++}
++
++function loggedFields(
++  sent: readonly MergeRequestIid[],
++  outcome: Outcome<readonly RowActivity[]>,
++  ms: number,
++): Record<string, number> {
++  if (!outcome.ok) {
++    return { asked: sent.length, answered: 0, failed: sent.length, ms };
++  }
++  const rows = outcome.value.filter((row) => sent.includes(row.iid));
++  const failed = rows.filter((row) => row.answer.kind !== "read").length;
++  return { asked: sent.length, answered: rows.length, failed, ms };
++}
++
++/** One call at a time: up to ASKED_PER_CALL shown rows without a load, in shown order, until none is left. */
++async function send(queue: ActivityQueue): Promise<void> {
++  const username = queue.username.value;
++  if (queue.running || username === null) {
++    return;
++  }
++  if (queue.cache.value.username !== username) {
++    emptied(queue, username);
++  }
++  const cache = queue.cache.value;
++  const sent = queue.shownRows.value
++    .filter((row) => !cache.loads.has(row.iid))
++    .slice(0, ASKED_PER_CALL)
++    .map((row) => row.iid);
++  if (sent.length === 0) {
++    return;
++  }
++  queue.running = true;
++  const started = performance.now();
++  const outcome = await attempt(() => queue.source.readActivity(username, sent));
++  queue.running = false;
++  const ms = Math.round(performance.now() - started);
++  log.info("mergeRequests.activity_read", loggedFields(sent, outcome, ms));
++  const current = queue.cache.value;
++  if (current.generation === cache.generation) {
++    queue.cache.value = { ...current, loads: settled(current.loads, sent, outcome) };
++  }
++  await send(queue);
++}
++
++export function createActivityQueue(
++  deps: Pick<ActivityQueue, "source" | "shownRows" | "username">,
++): ActivityQueue {
++  const queue: ActivityQueue = {
++    ...deps,
++    cache: shallowRef<Cache>({ generation: 0, username: null, loads: NO_LOADS }),
++    running: false,
++  };
++  watch(
++    [queue.username, queue.shownRows, queue.cache],
++    () => {
++      void send(queue);
++    },
++    { immediate: true },
++  );
++  return queue;
++}
+diff --git a/frontend/src/ui/mergeRequestDiscussionRows.ts b/frontend/src/ui/mergeRequestDiscussionRows.ts
+index 7290322..a9d0a83 100644
+--- a/frontend/src/ui/mergeRequestDiscussionRows.ts
++++ b/frontend/src/ui/mergeRequestDiscussionRows.ts
+@@ -5,7 +5,9 @@ import type {
+   DiscussionId,
+   DiscussionsAnswer,
+   MergeRequestIid,
++  MergeRequestRow,
+   OpenDiscussion,
++  Person,
+   RowDiscussions,
+ } from "../ipc";
+ import { setRow, useAskedRow } from "./mergeRequestActions";
+@@ -107,6 +109,21 @@ export function unmarkedOf(entry: Read): readonly OpenDiscussion[] {
+   return entry.discussions.filter((each) => !entry.resolved.has(each.id));
+ }
+ 
++/** The author of every comment of the read discussions of `rows`; null for a deleted user. */
++export function discussionWriters(
++  rows: readonly MergeRequestRow[],
++  loads: ReadonlyMap<MergeRequestIid, DiscussionLoad>,
++): readonly (Person | null)[] {
++  return rows.flatMap((row) => {
++    const entry = loads.get(row.iid);
++    return entry?.kind === "read"
++      ? entry.discussions.flatMap((discussion) =>
++          [...discussion.earlier, discussion.last].map((comment) => comment.author),
++        )
++      : [];
++  });
++}
++
+ export function boxClosed(
+   entries: Entries,
+   iid: MergeRequestIid,
+diff --git a/frontend/src/ui/mergeRequestPersonView.ts b/frontend/src/ui/mergeRequestPersonView.ts
+index 7133c30..7781984 100644
+--- a/frontend/src/ui/mergeRequestPersonView.ts
++++ b/frontend/src/ui/mergeRequestPersonView.ts
+@@ -18,7 +18,7 @@ import {
+   type TurnCounts,
+   type Viewer,
+ } from "../mergeRequests";
+-import { unmarkedOf } from "./mergeRequestDiscussionRows";
++import { discussionWriters, unmarkedOf } from "./mergeRequestDiscussionRows";
+ import type {
+   DiscussionFailure,
+   DiscussionLoad,
+@@ -151,11 +151,7 @@ function countsOf(read: readonly Read[], person: Viewer): TurnCounts {
+ 
+ function shownOf(deps: Deps, { open, entries }: Ordered): PersonViewShown {
+   const read = readRows(deps);
+-  const writers = read.flatMap(({ entry }) =>
+-    entry.discussions.flatMap((discussion) =>
+-      [...discussion.earlier, discussion.last].map((comment) => comment.author),
+-    ),
+-  );
++  const writers = discussionWriters(deps.shownRows.value, deps.queue.discussions.value);
+   const reloads = deps.queue.reloads.value;
+   return {
+     person: open.person,
+diff --git a/frontend/src/ui/mergeRequests.test.ts b/frontend/src/ui/mergeRequests.test.ts
+index 1ee4ed2..99fad8a 100644
+--- a/frontend/src/ui/mergeRequests.test.ts
++++ b/frontend/src/ui/mergeRequests.test.ts
+@@ -27,6 +27,7 @@ import {
+   type ResolveReply,
+   type Person,
+   type Reviewer,
++  type RowActivity,
+   type RowDiscussions,
+   type DiscussionsAnswer,
+   type OpenDiscussion,
+@@ -74,6 +75,12 @@ type DiscussionCall = {
+   readonly answer: (result: SourceResult<readonly RowDiscussions[]>) => void;
+ };
+ 
++type ActivityCall = {
++  readonly username: string;
++  readonly iids: readonly MergeRequestIid[];
++  readonly answer: (result: SourceResult<readonly RowActivity[]>) => void;
++};
++
+ type Rig = {
+   readonly slice: MergeRequests;
+   readonly screen: ShallowRef<Screen>;
+@@ -88,6 +95,7 @@ type Rig = {
+   readonly storage: MemoryStorage;
+   readonly mode: ShallowRef<DiscussionDetails>;
+   readonly discussionCalls: DiscussionCall[];
++  readonly activityCalls: ActivityCall[];
+   readonly calls: string[];
+ };
+ 
+@@ -172,6 +180,7 @@ function rig(edit: Edit = {}, storage = memoryStorage()): Rig {
+   const peopleChanges: Asked<PeopleChangeReply>[] = [];
+   const problems: Problem[] = [];
+   const discussionCalls: DiscussionCall[] = [];
++  const activityCalls: ActivityCall[] = [];
+   const calls: string[] = [];
+   const mode = shallowRef<DiscussionDetails>("full");
+   const source: MergeRequestSource = {
+@@ -212,6 +221,11 @@ function rig(edit: Edit = {}, storage = memoryStorage()): Rig {
+         calls.push("readDiscussions");
+         discussionCalls.push({ iids: [...asked], answer: resolve });
+       }),
++    readActivity: (username, asked) =>
++      new Promise((resolve) => {
++        calls.push("readActivity");
++        activityCalls.push({ username, iids: [...asked], answer: resolve });
++      }),
+     searchPeople: async () => ({ ok: true, value: { kind: "found", people: [] } }),
+     changePeople: (asked) =>
+       new Promise((resolve) => {
+@@ -255,6 +269,7 @@ function rig(edit: Edit = {}, storage = memoryStorage()): Rig {
+     storage,
+     mode,
+     discussionCalls,
++    activityCalls,
+     calls,
+   };
+ }
+@@ -2057,3 +2072,64 @@ test("a_row_without_an_author_counts_in_the_view", async () => {
+     total: asked,
+   });
+ });
++
++function activityRead(call: ActivityCall | undefined): void {
++  if (call === undefined) {
++    throw new Error("no activity call");
++  }
++  call.answer({
++    ok: true,
++    value: call.iids.map((asked) => ({ iid: asked, answer: { kind: "read", entries: [] } })),
++  });
++}
++
++test("clear_filters_keeps_the_activity", async () => {
++  const storage = memoryStorage();
++  const live = rig({}, storage);
++  await live.slice.findProject();
++  await loaded(live);
++  live.slice.click("label", { kind: "label", title: "frontend" }, false);
++  const filtered = iids(live.slice.shownRows.value);
++  live.slice.pickActivityPerson({ kind: "person", username: "anna", name: "Anna Berg" });
++  await settled();
++  activityRead(live.activityCalls[0]);
++  await settled();
++  const stored = storage.items.get("yamt.mergeRequests.activity");
++
++  live.slice.clearAll();
++  await settled();
++
++  expect(live.slice.activity.value?.person).toEqual({
++    kind: "person",
++    username: "anna",
++    name: "Anna Berg",
++  });
++  expect(storage.items.get("yamt.mergeRequests.activity")).toBe(stored);
++  expect(live.activityCalls[0]?.iids).toEqual(filtered);
++  const unread = iids(live.slice.shownRows.value).filter((each) => !filtered.includes(each));
++  expect(live.activityCalls[1]?.iids).toEqual(unread.slice(0, 10));
++});
++
++test("a_list_refresh_reads_the_activity_of_the_shown_rows_again", async () => {
++  const live = rig();
++  await live.slice.findProject();
++  await loaded(live, ROWS.slice(0, 3));
++  live.slice.pickActivityPerson({ kind: "me", username: "sam" });
++  await settled();
++  activityRead(live.activityCalls[0]);
++  await settled();
++  expect(live.slice.activityEntries.value.size).toBe(3);
++
++  const refreshing = live.slice.refresh();
++  await settled();
++  loadAt(live, 1).send({ me: "sam", rows: ROWS.slice(0, 3) });
++  loadAt(live, 1).end(LOADED);
++  await refreshing;
++  await settled();
++
++  expect(live.slice.activityEntries.value.size).toBe(0);
++  expect(live.activityCalls.map((call) => [call.username, call.iids])).toEqual([
++    ["sam", iids(ROWS.slice(0, 3))],
++    ["sam", iids(ROWS.slice(0, 3))],
++  ]);
++});
+diff --git a/frontend/src/ui/mergeRequests.ts b/frontend/src/ui/mergeRequests.ts
+index b2afddc..af4a3a9 100644
+--- a/frontend/src/ui/mergeRequests.ts
++++ b/frontend/src/ui/mergeRequests.ts
+@@ -11,6 +11,7 @@ import type {
+ import type { CalendarDay } from "../mergeRequests";
+ import { RECHECK_PAUSE_MS } from "./glab";
+ import { createRowActions, type RowActions } from "./mergeRequestActions";
++import { activityOf, type Activity } from "./mergeRequestActivity";
+ import { createDescriptions, type Descriptions } from "./mergeRequestDescriptions";
+ import {
+   createDiscussions,
+@@ -65,6 +66,7 @@ export type MergeRequests = RowActions &
+   ListSearch &
+   Refreshes &
+   PersonView &
++  Activity &
+   Pages &
+   PeopleChanges & {
+     /** The mention list's own search (request rule 6): a second instance, never the people box's. */
+@@ -107,7 +109,7 @@ type State = Deps &
+     readonly linkQueue: LinkQueue;
+     readonly threads: Threads;
+     readonly threadsRefreshed: (iid: MergeRequestIid | null, asked?: Promise<void>) => void;
+-    /** The person view's `rowsReplaced`, set once by `createMergeRequests` after it builds the view. */
++    /** The person view's and the activity's `rowsReplaced`, set once by `createMergeRequests` as it builds them. */
+     viewReplaced: (() => void) | null;
+   };
+ 
+@@ -228,12 +230,7 @@ function createState(deps: Deps): State {
+ }
+ 
+ function dueDatesOf({ dueDates }: State): Pick<MergeRequests, "dueDates" | "setDueDate"> {
+-  return {
+-    dueDates: dueDates.dates,
+-    setDueDate: (iid, day) => {
+-      dueDates.set(iid, day);
+-    },
+-  };
++  return { dueDates: dueDates.dates, setDueDate: (iid, day) => dueDates.set(iid, day) };
+ }
+ 
+ function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" | "close"> {
+@@ -267,7 +264,7 @@ export function createMergeRequests(deps: Deps): MergeRequests {
+     { ...state, openPeopleBoxes: people.openPeopleBoxes },
+     state.storage,
+   );
+-  const view = personViewOf(state, shown);
++  const view = { ...personViewOf(state, shown), ...activityOf(state, shown.shownRows) };
+   return {
+     project: state.project,
+     me,
+diff --git a/frontend/src/ui/problem.ts b/frontend/src/ui/problem.ts
+index c4f777a..9d74cbf 100644
+--- a/frontend/src/ui/problem.ts
++++ b/frontend/src/ui/problem.ts
+@@ -51,6 +51,7 @@ export type MergeRequestStep =
+   | "localMerge"
+   | "rerequestReview"
+   | "discussions"
++  | "activity"
+   | "discussion"
+   | "searchPeople"
+   | "changePeople"
+diff --git a/frontend/src/ui/problemText.test.ts b/frontend/src/ui/problemText.test.ts
+index e6ddb47..4a54c9d 100644
+--- a/frontend/src/ui/problemText.test.ts
++++ b/frontend/src/ui/problemText.test.ts
+@@ -360,6 +360,7 @@ test.each([
+   ["jobLog", "Could not read the job's log: yamt's worker stopped; try again."],
+   ["rerequestReview", "Could not re-request the review: yamt's worker stopped; try again."],
+   ["discussions", "Could not read the discussions: yamt's worker stopped; try again."],
++  ["activity", "Could not read the activity: yamt's worker stopped; try again."],
+   ["discussion", "Could not open the comment's page: yamt's worker stopped; try again."],
+   ["searchPeople", "Could not search people: yamt's worker stopped; try again."],
+   [
+diff --git a/frontend/src/ui/problemText.ts b/frontend/src/ui/problemText.ts
+index aa9dfbb..90f26de 100644
+--- a/frontend/src/ui/problemText.ts
++++ b/frontend/src/ui/problemText.ts
+@@ -95,6 +95,7 @@ const MERGE_REQUEST_STEP_WORDS: Readonly<Record<MergeRequestStep, string>> = {
+   localMerge: "Could not check for an unfinished merge",
+   rerequestReview: "Could not re-request the review",
+   discussions: "Could not read the discussions",
++  activity: "Could not read the activity",
+   discussion: "Could not open the comment's page",
+   searchPeople: "Could not search people",
+   changePeople: "Could not change the merge request's people",

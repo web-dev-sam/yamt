@@ -21,6 +21,7 @@ const commands = vi.hoisted(() => ({
   rerequestReview: vi.fn(),
   readJobLog: vi.fn(),
   readDiscussions: vi.fn(),
+  readActivity: vi.fn(),
   searchPeople: vi.fn(),
   changePeople: vi.fn(),
   readDescription: vi.fn(),
@@ -664,6 +665,133 @@ test("readDiscussions throws on a negative iid, naming the row", async () => {
   ).rejects.toThrow(/rows\[1\]\.iid/u);
 });
 
+test("readActivity_calls_the_command_with_the_username_and_iids_and_converts_each_row", async () => {
+  const note = "https://gitlab.example/x/-/merge_requests/12#note_7001";
+  const rows: Generated.RowActivity[] = [
+    {
+      iid: 12,
+      answer: {
+        kind: "read",
+        entries: [
+          { at: "2026-12-30T08:00:00Z", what: { kind: "commits", count: 3, titles: ["a"] } },
+          {
+            at: "2026-12-30T09:00:00Z",
+            what: {
+              kind: "comment",
+              role: "replied",
+              place: { kind: "file", path: "src/a.ts", line: 4 },
+              text: "x",
+              page: note,
+            },
+          },
+          {
+            at: "2026-12-30T10:00:00Z",
+            what: { kind: "resolved", place: { kind: "overview" }, page: null },
+          },
+        ],
+      },
+    },
+    { iid: 13, answer: { kind: "failed", message: "glab timed out" } },
+  ];
+  commands.readActivity.mockResolvedValue({ status: "ok", data: rows });
+  const iids = [branded(12, isMergeRequestIid, "iid"), branded(13, isMergeRequestIid, "iid")];
+
+  expect(await createTauriMergeRequests().readActivity("anna", iids)).toEqual({
+    ok: true,
+    value: [
+      {
+        iid: 12,
+        answer: {
+          kind: "read",
+          entries: [
+            {
+              at: Date.parse("2026-12-30T08:00:00Z"),
+              what: { kind: "commits", count: 3, titles: ["a"] },
+            },
+            {
+              at: Date.parse("2026-12-30T09:00:00Z"),
+              what: {
+                kind: "comment",
+                role: "replied",
+                place: { kind: "file", path: "src/a.ts", line: 4 },
+                text: "x",
+                page: note,
+              },
+            },
+            {
+              at: Date.parse("2026-12-30T10:00:00Z"),
+              what: { kind: "resolved", place: { kind: "overview" }, page: null },
+            },
+          ],
+        },
+      },
+      { iid: 13, answer: { kind: "failed", message: "glab timed out" } },
+    ],
+  });
+  expect(commands.readActivity).toHaveBeenCalledWith("anna", [12, 13]);
+});
+
+test.each([
+  [
+    "a time that is not ISO 8601",
+    [{ at: "yesterday", what: { kind: "approved" } }],
+    /rows\[1\]\.answer\.entries\[0\]\.at/u,
+  ],
+  [
+    "a comment page that is not https",
+    [
+      { at: "2026-12-30T08:00:00Z", what: { kind: "approved" } },
+      {
+        at: "2026-12-30T08:00:00Z",
+        what: {
+          kind: "comment",
+          role: "started",
+          place: { kind: "overview" },
+          text: "x",
+          page: "http://gitlab.example/x",
+        },
+      },
+    ],
+    /rows\[1\]\.answer\.entries\[1\]\.what\.page/u,
+  ],
+  [
+    "a resolve page that is not https",
+    [
+      {
+        at: "2026-12-30T08:00:00Z",
+        what: { kind: "resolved", place: { kind: "overview" }, page: "ftp://gitlab.example/x" },
+      },
+    ],
+    /rows\[1\]\.answer\.entries\[0\]\.what\.page/u,
+  ],
+] as const)("readActivity throws on %s, naming the field", async (_, entries, field) => {
+  commands.readActivity.mockResolvedValue({
+    status: "ok",
+    data: [
+      { iid: 12, answer: { kind: "glabMissing" } },
+      { iid: 13, answer: { kind: "read", entries } },
+    ],
+  });
+
+  await expect(
+    createTauriMergeRequests().readActivity("anna", [branded(12, isMergeRequestIid, "iid")]),
+  ).rejects.toThrow(field);
+});
+
+test("readActivity throws on a negative iid, naming the row", async () => {
+  commands.readActivity.mockResolvedValue({
+    status: "ok",
+    data: [
+      { iid: 12, answer: { kind: "read", entries: [] } },
+      { iid: -1, answer: { kind: "read", entries: [] } },
+    ],
+  });
+
+  await expect(
+    createTauriMergeRequests().readActivity("anna", [branded(12, isMergeRequestIid, "iid")]),
+  ).rejects.toThrow(/rows\[1\]\.iid/u);
+});
+
 test.each([
   ["askGitlabAgain", { kind: "WorkerStopped" }],
   ["listMergeRequests", { kind: "WorkerStopped" }],
@@ -671,6 +799,7 @@ test.each([
   ["rerequestReview", { kind: "WorkerStopped" }],
   ["readJobLog", { kind: "WorkerStopped" }],
   ["readDiscussions", { kind: "WorkerStopped" }],
+  ["readActivity", { kind: "WorkerStopped" }],
   ["searchPeople", { kind: "WorkerStopped" }],
   ["changePeople", { kind: "WorkerStopped" }],
   ["readDescription", { kind: "WorkerStopped" }],
@@ -691,6 +820,7 @@ test.each([
     rerequestReview: () => source.rerequestReview(one, "anna"),
     readJobLog: () => source.readJobLog(jobPage()),
     readDiscussions: () => source.readDiscussions([one]),
+    readActivity: () => source.readActivity("anna", [one]),
     searchPeople: () => source.searchPeople("an"),
     changePeople: () =>
       source.changePeople(one, {

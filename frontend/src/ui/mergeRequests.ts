@@ -11,6 +11,7 @@ import type {
 import type { CalendarDay } from "../mergeRequests";
 import { RECHECK_PAUSE_MS } from "./glab";
 import { createRowActions, type RowActions } from "./mergeRequestActions";
+import { activityOf, type Activity } from "./mergeRequestActivity";
 import { createDescriptions, type Descriptions } from "./mergeRequestDescriptions";
 import {
   createDiscussions,
@@ -65,6 +66,7 @@ export type MergeRequests = RowActions &
   ListSearch &
   Refreshes &
   PersonView &
+  Activity &
   Pages &
   PeopleChanges & {
     /** The mention list's own search (request rule 6): a second instance, never the people box's. */
@@ -107,7 +109,7 @@ type State = Deps &
     readonly linkQueue: LinkQueue;
     readonly threads: Threads;
     readonly threadsRefreshed: (iid: MergeRequestIid | null, asked?: Promise<void>) => void;
-    /** The person view's `rowsReplaced`, set once by `createMergeRequests` after it builds the view. */
+    /** The person view's and the activity's `rowsReplaced`, set once by `createMergeRequests` as it builds them. */
     viewReplaced: (() => void) | null;
   };
 
@@ -228,12 +230,7 @@ function createState(deps: Deps): State {
 }
 
 function dueDatesOf({ dueDates }: State): Pick<MergeRequests, "dueDates" | "setDueDate"> {
-  return {
-    dueDates: dueDates.dates,
-    setDueDate: (iid, day) => {
-      dueDates.set(iid, day);
-    },
-  };
+  return { dueDates: dueDates.dates, setDueDate: (iid, day) => dueDates.set(iid, day) };
 }
 
 function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" | "close"> {
@@ -267,7 +264,7 @@ export function createMergeRequests(deps: Deps): MergeRequests {
     { ...state, openPeopleBoxes: people.openPeopleBoxes },
     state.storage,
   );
-  const view = personViewOf(state, shown);
+  const view = { ...personViewOf(state, shown), ...activityOf(state, shown.shownRows) };
   return {
     project: state.project,
     me,

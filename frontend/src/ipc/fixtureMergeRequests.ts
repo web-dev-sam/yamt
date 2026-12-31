@@ -1,6 +1,7 @@
 import type * as Generated from "./bindings";
 import { pause } from "./fixture";
 import { TIMED_OUT } from "./fixtureGitLab";
+import { activityScript } from "./fixtureMergeRequestActivity";
 import {
   DROPPED_LABEL,
   FIXTURE_ME,
@@ -294,5 +295,6 @@ export function createFixtureMergeRequests(log: Log, search: string): MergeReque
     ...peopleScript(log, LISTED_ROWS),
     ...descriptionScript(log, LISTED_ROWS),
     ...linksScript(log),
+    ...activityScript(log, script === "list" || script === "local"),
   };
 }

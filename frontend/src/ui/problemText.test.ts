@@ -360,6 +360,7 @@ test.each([
   ["jobLog", "Could not read the job's log: yamt's worker stopped; try again."],
   ["rerequestReview", "Could not re-request the review: yamt's worker stopped; try again."],
   ["discussions", "Could not read the discussions: yamt's worker stopped; try again."],
+  ["activity", "Could not read the activity: yamt's worker stopped; try again."],
   ["discussion", "Could not open the comment's page: yamt's worker stopped; try again."],
   ["searchPeople", "Could not search people: yamt's worker stopped; try again."],
   [

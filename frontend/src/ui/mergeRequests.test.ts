@@ -27,6 +27,7 @@ import {
   type ResolveReply,
   type Person,
   type Reviewer,
+  type RowActivity,
   type RowDiscussions,
   type DiscussionsAnswer,
   type OpenDiscussion,
@@ -74,6 +75,12 @@ type DiscussionCall = {
   readonly answer: (result: SourceResult<readonly RowDiscussions[]>) => void;
 };
 
+type ActivityCall = {
+  readonly username: string;
+  readonly iids: readonly MergeRequestIid[];
+  readonly answer: (result: SourceResult<readonly RowActivity[]>) => void;
+};
+
 type Rig = {
   readonly slice: MergeRequests;
   readonly screen: ShallowRef<Screen>;
@@ -88,6 +95,7 @@ type Rig = {
   readonly storage: MemoryStorage;
   readonly mode: ShallowRef<DiscussionDetails>;
   readonly discussionCalls: DiscussionCall[];
+  readonly activityCalls: ActivityCall[];
   readonly calls: string[];
 };
 
@@ -172,6 +180,7 @@ function rig(edit: Edit = {}, storage = memoryStorage()): Rig {
   const peopleChanges: Asked<PeopleChangeReply>[] = [];
   const problems: Problem[] = [];
   const discussionCalls: DiscussionCall[] = [];
+  const activityCalls: ActivityCall[] = [];
   const calls: string[] = [];
   const mode = shallowRef<DiscussionDetails>("full");
   const source: MergeRequestSource = {
@@ -211,6 +220,11 @@ function rig(edit: Edit = {}, storage = memoryStorage()): Rig {
       new Promise((resolve) => {
         calls.push("readDiscussions");
         discussionCalls.push({ iids: [...asked], answer: resolve });
+      }),
+    readActivity: (username, asked) =>
+      new Promise((resolve) => {
+        calls.push("readActivity");
+        activityCalls.push({ username, iids: [...asked], answer: resolve });
       }),
     searchPeople: async () => ({ ok: true, value: { kind: "found", people: [] } }),
     changePeople: (asked) =>
@@ -255,6 +269,7 @@ function rig(edit: Edit = {}, storage = memoryStorage()): Rig {
     storage,
     mode,
     discussionCalls,
+    activityCalls,
     calls,
   };
 }
@@ -2056,4 +2071,65 @@ test("a_row_without_an_author_counts_in_the_view", async () => {
     viewerWrote: 0,
     total: asked,
   });
+});
+
+function activityRead(call: ActivityCall | undefined): void {
+  if (call === undefined) {
+    throw new Error("no activity call");
+  }
+  call.answer({
+    ok: true,
+    value: call.iids.map((asked) => ({ iid: asked, answer: { kind: "read", entries: [] } })),
+  });
+}
+
+test("clear_filters_keeps_the_activity", async () => {
+  const storage = memoryStorage();
+  const live = rig({}, storage);
+  await live.slice.findProject();
+  await loaded(live);
+  live.slice.click("label", { kind: "label", title: "frontend" }, false);
+  const filtered = iids(live.slice.shownRows.value);
+  live.slice.pickActivityPerson({ kind: "person", username: "anna", name: "Anna Berg" });
+  await settled();
+  activityRead(live.activityCalls[0]);
+  await settled();
+  const stored = storage.items.get("yamt.mergeRequests.activity");
+
+  live.slice.clearAll();
+  await settled();
+
+  expect(live.slice.activity.value?.person).toEqual({
+    kind: "person",
+    username: "anna",
+    name: "Anna Berg",
+  });
+  expect(storage.items.get("yamt.mergeRequests.activity")).toBe(stored);
+  expect(live.activityCalls[0]?.iids).toEqual(filtered);
+  const unread = iids(live.slice.shownRows.value).filter((each) => !filtered.includes(each));
+  expect(live.activityCalls[1]?.iids).toEqual(unread.slice(0, 10));
+});
+
+test("a_list_refresh_reads_the_activity_of_the_shown_rows_again", async () => {
+  const live = rig();
+  await live.slice.findProject();
+  await loaded(live, ROWS.slice(0, 3));
+  live.slice.pickActivityPerson({ kind: "me", username: "sam" });
+  await settled();
+  activityRead(live.activityCalls[0]);
+  await settled();
+  expect(live.slice.activityEntries.value.size).toBe(3);
+
+  const refreshing = live.slice.refresh();
+  await settled();
+  loadAt(live, 1).send({ me: "sam", rows: ROWS.slice(0, 3) });
+  loadAt(live, 1).end(LOADED);
+  await refreshing;
+  await settled();
+
+  expect(live.slice.activityEntries.value.size).toBe(0);
+  expect(live.activityCalls.map((call) => [call.username, call.iids])).toEqual([
+    ["sam", iids(ROWS.slice(0, 3))],
+    ["sam", iids(ROWS.slice(0, 3))],
+  ]);
 });

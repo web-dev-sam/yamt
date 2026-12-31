@@ -72,6 +72,7 @@ export {
   isMergeRequestIid,
   nextColumnVersion,
 } from "./domain";
+export type { ActivityAnswer, ActivityEntry, ActivityWhat, RowActivity } from "./activityDomain";
 export type { AbortReply, Leftover, MergeView, PushReply, ReturnTo } from "./localMergeDomain";
 export type {
   AgentSessionId,

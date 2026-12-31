@@ -18,7 +18,7 @@ import {
   type TurnCounts,
   type Viewer,
 } from "../mergeRequests";
-import { unmarkedOf } from "./mergeRequestDiscussionRows";
+import { discussionWriters, unmarkedOf } from "./mergeRequestDiscussionRows";
 import type {
   DiscussionFailure,
   DiscussionLoad,
@@ -151,11 +151,7 @@ function countsOf(read: readonly Read[], person: Viewer): TurnCounts {
 
 function shownOf(deps: Deps, { open, entries }: Ordered): PersonViewShown {
   const read = readRows(deps);
-  const writers = read.flatMap(({ entry }) =>
-    entry.discussions.flatMap((discussion) =>
-      [...discussion.earlier, discussion.last].map((comment) => comment.author),
-    ),
-  );
+  const writers = discussionWriters(deps.shownRows.value, deps.queue.discussions.value);
   const reloads = deps.queue.reloads.value;
   return {
     person: open.person,

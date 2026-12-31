@@ -51,6 +51,7 @@ export type MergeRequestStep =
   | "localMerge"
   | "rerequestReview"
   | "discussions"
+  | "activity"
   | "discussion"
   | "searchPeople"
   | "changePeople"

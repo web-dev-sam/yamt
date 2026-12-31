@@ -5,7 +5,9 @@ import type {
   DiscussionId,
   DiscussionsAnswer,
   MergeRequestIid,
+  MergeRequestRow,
   OpenDiscussion,
+  Person,
   RowDiscussions,
 } from "../ipc";
 import { setRow, useAskedRow } from "./mergeRequestActions";
@@ -105,6 +107,21 @@ export function threadRead(
  *  count. */
 export function unmarkedOf(entry: Read): readonly OpenDiscussion[] {
   return entry.discussions.filter((each) => !entry.resolved.has(each.id));
+}
+
+/** The author of every comment of the read discussions of `rows`; null for a deleted user. */
+export function discussionWriters(
+  rows: readonly MergeRequestRow[],
+  loads: ReadonlyMap<MergeRequestIid, DiscussionLoad>,
+): readonly (Person | null)[] {
+  return rows.flatMap((row) => {
+    const entry = loads.get(row.iid);
+    return entry?.kind === "read"
+      ? entry.discussions.flatMap((discussion) =>
+          [...discussion.earlier, discussion.last].map((comment) => comment.author),
+        )
+      : [];
+  });
 }
 
 export function boxClosed(

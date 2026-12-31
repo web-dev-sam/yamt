@@ -22,7 +22,7 @@ const USER_PREFIX = "user:";
 const LABEL_PREFIX = "label:";
 const EXCLUDED_PREFIX = "not:";
 
-function storedPerson(value: PersonValue): string {
+export function storedPerson(value: PersonValue): string {
   return value.kind === "person" ? `${USER_PREFIX}${value.username}` : value.kind;
 }
 
@@ -46,7 +46,7 @@ function labelFrom(word: string): readonly LabelValue[] {
   return title === "" ? [] : [{ kind: "label", title }];
 }
 
-function reviewFrom(word: unknown): ReviewFor | null {
+export function reviewFrom(word: unknown): ReviewFor | null {
   if (typeof word !== "string") {
     return null;
   }

@@ -138,6 +138,20 @@ export {
 export { keptInPlace } from "./internal/keptInPlace";
 export { ciBox, ciStatusText, type CiBoxView, type CiStatusName } from "./internal/ciBox";
 export { filtersFrom, storedFilters, type StoredFilters } from "./internal/stored";
+export {
+  ACTIVITY_RANGES,
+  FIRST_RANGE,
+  MAX_DAYS,
+  activityFrom,
+  daysRange,
+  rangeMs,
+  sameRange,
+  storedActivity,
+  timeline,
+  type ActivityChoice,
+  type ActivityRange,
+  type StoredActivity,
+} from "./internal/activity";
 export { sizeParts, sizeTitle } from "./internal/size";
 export {
   readinessIcon,

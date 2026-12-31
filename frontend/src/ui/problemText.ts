@@ -95,6 +95,7 @@ const MERGE_REQUEST_STEP_WORDS: Readonly<Record<MergeRequestStep, string>> = {
   localMerge: "Could not check for an unfinished merge",
   rerequestReview: "Could not re-request the review",
   discussions: "Could not read the discussions",
+  activity: "Could not read the activity",
   discussion: "Could not open the comment's page",
   searchPeople: "Could not search people",
   changePeople: "Could not change the merge request's people",

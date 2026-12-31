@@ -1,3 +1,4 @@
+import type { RowActivity } from "./activityDomain";
 import type { DescriptionReply, UploadKey } from "./descriptionDomain";
 import type {
   DiscussionThreadReply,
@@ -51,6 +52,12 @@ export interface MergeRequestSource {
   readDiscussions(
     iids: readonly MergeRequestIid[],
   ): Promise<SourceResult<readonly RowDiscussions[]>>;
+  /** A non-empty prefix of at most Rust's ACTIVITY_BATCH distinct iids, in order, for a non-empty ask; the caller asks
+   *  again for the rest. Pages in the reply were offered before it. */
+  readActivity(
+    username: string,
+    iids: readonly MergeRequestIid[],
+  ): Promise<SourceResult<readonly RowActivity[]>>;
   /** The project's people whose name, username or public email matches `text` (GitLab's autocomplete, ≤ 20, plan §2 row 169). */
   searchPeople(text: string): Promise<SourceResult<PeopleSearchReply>>;
   /** One person added to or removed from one list of merge request `iid`, against GitLab's list at that moment. */

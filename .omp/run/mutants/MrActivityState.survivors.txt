@@ -1,0 +1,11 @@
+just mutants HEAD (final run): 1654 killed, 93 survived, 9 no-cov, 94.19%. activityDomain 100%, ActivityQueue 98.78%, Activity 96.99%, core activity.ts 77.24%, fixture 83.52%
+mergeRequests/internal/activity.ts:31-45,47 (ACTIVITY_RANGES, FIRST_RANGE, UNIT_WORDS, DAYS_WORD regex) — gate-covered: module-level, the runner does not re-evaluate it (#732); ranges/round-trip/broken-word tests pin them
+ipc/fixtureMergeRequestActivity.ts:18-51 (constants, EDGES, ANNA/BEN, COMMIT_TITLES) — gate-covered: module-level (#732); the fixture tests pin iids, times and title counts
+ipc/fixtureMergeRequestActivity.ts:79,86,120 comment text and a commit title — equivalent: fixture display copy that no contract reads
+mergeRequests/internal/activity.ts:96 `groups?.[…]`→`groups[…]` — equivalent: groups always exist on a match
+mergeRequests/internal/activity.ts:97 count===undefined→false — equivalent: daysRange(NaN) is null
+ui/mergeRequestActivity.ts:95 `choice?.name`→`choice.name` — equivalent: choice is null only on the Me path, which returns earlier
+ui/mergeRequestActivity.ts:171 name cond→true — equivalent: Me's undefined name is dropped by JSON and read back as null
+ui/mergeRequestActivity.ts:196 at===null→false — equivalent: entryAt(null) is undefined, and activityFrom(undefined) is null
+ui/mergeRequestActivity.ts:229 `before?.()`→`before()` — wiring: the store always sets the person view's hook first
+ui/mergeRequestActivityQueue.ts:46 generation +1→−1 — equivalent: any change of generation drops stale answers
