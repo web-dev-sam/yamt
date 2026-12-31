@@ -72,6 +72,16 @@ the design keeps. WebKit fixture (`?mr=list`), dark and light, headless, with sc
 switching person or range changes the dots; Clear filters keeps it; reload keeps it. Real app on the fake glab: the
 same. `just check` passes.
 
+## Decided after the design (orchestrator, OR13; the owner may veto)
+
+Design `briefs/mr-activity-design.md` option A (each shown row's notes with system notes plus label events, a
+separate read; the discussions read unchanged).
+
+- No "reopened a thread" entries: GitLab records no unresolve (measured, design §1).
+- "Requested changes" is kept beside approved and revoked; "1 month" is the last 30 × 24 hours.
+- Rows are read in list order, top first, dots filling in as answers arrive; a filtered list is fast, a full
+  500-row list on a very busy project takes minutes. No reading by what is on screen.
+
 ## Non-goals
 
 Other projects; merged or closed merge requests; a separate page or view; hiding rows without activity; several

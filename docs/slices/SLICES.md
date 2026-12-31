@@ -16,8 +16,10 @@ Order: design → Rust read ∥ web state → web window (wires it) → smoke wi
 
 | row | slice                                                  | owner    | status  | evidence |
 | --- | ------------------------------------------------------ | -------- | ------- | -------- |
-| 1   | design (`briefs/mr-activity-design-brief.md`)          | designer | running |          |
-| 2   | slices from the design                                 | mixed    | todo    |          |
+| 1   | design (`briefs/mr-activity-design-brief.md`)          | designer | done    | `bda97224`: option A (per-row notes + system notes + label events, separate read, own queue, local range filter); 3 questions decided by the orchestrator (request "Decided after the design"). Note `MrActivityDesign.md` |
+| 2a  | rust (`briefs/mr-activity-rust.md`) → `just bindings`  | rust-impl | running |         |
+| 2b  | state (`briefs/mr-activity-state.md`)                  | web-impl | todo    |          |
+| 2c  | window (`briefs/mr-activity-window.md`), wires it      | web-impl | todo    |          |
 | 3   | smoke with screenshots; docs keeper; final             | mixed    | todo    |          |
 | 4   | owner check                                            | human    | todo    |          |
 
