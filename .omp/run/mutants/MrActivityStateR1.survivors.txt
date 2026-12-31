@@ -1,0 +1,3 @@
+just mutants HEAD — 764 killed, 75 survived, 4 no coverage; almost all survivors are on lines this round did not change
+frontend/src/mergeRequests/internal/activity.ts:116 `choice?.name` → `choice.name` — equivalent: when choice is null, person is null, so viewerNamed returns Me and never calls name; the typecheck also rejects it
+frontend/src/ipc/fixtureMergeRequestActivity.ts:37 BEN → {} — killed by hand: the runner only reported this static module constant as surviving; applied by hand, anna_and_ben_have_their_own_entries fails

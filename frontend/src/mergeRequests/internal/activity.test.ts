@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import {
   ACTIVITY_RANGES,
   activityFrom,
+  activityViewer,
   daysRange,
   FIRST_RANGE,
   rangeMs,
@@ -149,12 +150,37 @@ test.each<unknown>([
   { person: "me", range: "366d" },
   { person: "me", range: "07d" },
   { person: "me", range: "2.5d" },
+  { person: "me", range: "7dx" },
   { person: "me", range: "1wx" },
   { person: "me", range: "x1w" },
   { person: "me", range: 7 },
   { person: "me", range: ["7d"] },
 ])("a_broken_stored_choice_reads_as_off: %o", (stored) => {
   expect(activityFrom(stored)).toBeNull();
+});
+
+test("the_activity_viewer_is_me_while_off_or_for_my_own_username", () => {
+  const anna: ActivityChoice = {
+    person: { kind: "person", username: "anna" },
+    name: "Anna Berg",
+    range: FIRST_RANGE,
+  };
+  const unnamed: ActivityChoice = { ...anna, name: null };
+  const me: ActivityChoice = { ...anna, person: { kind: "me" } };
+
+  expect(activityViewer(null, "sam")).toEqual({ kind: "me", username: "sam" });
+  expect(activityViewer(me, null)).toEqual({ kind: "me", username: null });
+  expect(activityViewer(anna, "anna")).toEqual({ kind: "me", username: "anna" });
+  expect(activityViewer(anna, "sam")).toEqual({
+    kind: "person",
+    username: "anna",
+    name: "Anna Berg",
+  });
+  expect(activityViewer(unnamed, "sam")).toEqual({
+    kind: "person",
+    username: "anna",
+    name: "anna",
+  });
 });
 
 test("a_name_that_is_not_text_reads_as_none", () => {

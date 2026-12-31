@@ -1,0 +1,374 @@
+diff --git a/frontend/src/ipc/fixtureMergeRequestActivity.test.ts b/frontend/src/ipc/fixtureMergeRequestActivity.test.ts
+index ce84385..7867143 100644
+--- a/frontend/src/ipc/fixtureMergeRequestActivity.test.ts
++++ b/frontend/src/ipc/fixtureMergeRequestActivity.test.ts
+@@ -193,7 +193,7 @@ test("sams_640_entries_are_newest_first_six_hours_apart_with_their_places", asyn
+ 
+ test("anna_and_ben_have_their_own_entries", async () => {
+   const anna = await read("anna", [640, 636, 633, 634]);
+-  const ben = await read("ben", [640, 634, 620]);
++  const ben = await read("ben", [640, 633, 620]);
+ 
+   expect(anna.map((row) => [row.iid, times(row.answer), whats(row.answer)])).toEqual([
+     [640, [30 * MINUTE_MS], [{ kind: "labels", added: ["frontend"], removed: [] }]],
+@@ -215,7 +215,7 @@ test("anna_and_ben_have_their_own_entries", async () => {
+   ]);
+   expect(ben.map((row) => [row.iid, times(row.answer)])).toEqual([
+     [640, []],
+-    [634, [DAY_MS]],
++    [633, [DAY_MS]],
+     [620, [400 * DAY_MS]],
+   ]);
+   expect(whats(ben[1]?.answer)).toEqual([
+diff --git a/frontend/src/ipc/fixtureMergeRequestActivity.ts b/frontend/src/ipc/fixtureMergeRequestActivity.ts
+index d3fe4c2..925a681 100644
+--- a/frontend/src/ipc/fixtureMergeRequestActivity.ts
++++ b/frontend/src/ipc/fixtureMergeRequestActivity.ts
+@@ -34,7 +34,7 @@ const EDGE_DAYS = { short: 3, months: 90 };
+ 
+ const ANNA = { labels: 640, comment: 636, reviewers: 633 };
+ const ANNA_AGO_MS = { labels: 1_800_000, comment: 172_800_000, reviewers: 864_000_000 };
+-const BEN = { commits: 634, comment: 620 };
++const BEN = { commits: 633, comment: 620 };
+ const BEN_AGO_MS = { commits: DAY_MS, comment: 34_560_000_000 };
+ const BEN_TITLES = ["Move the menu into the header", "Sort lanes by due date"];
+ 
+diff --git a/frontend/src/mergeRequests/index.ts b/frontend/src/mergeRequests/index.ts
+index d58dda5..a4476a3 100644
+--- a/frontend/src/mergeRequests/index.ts
++++ b/frontend/src/mergeRequests/index.ts
+@@ -143,6 +143,7 @@ export {
+   FIRST_RANGE,
+   MAX_DAYS,
+   activityFrom,
++  activityViewer,
+   daysRange,
+   rangeMs,
+   sameRange,
+diff --git a/frontend/src/mergeRequests/internal/activity.test.ts b/frontend/src/mergeRequests/internal/activity.test.ts
+index 6aa8894..5a9c594 100644
+--- a/frontend/src/mergeRequests/internal/activity.test.ts
++++ b/frontend/src/mergeRequests/internal/activity.test.ts
+@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
+ import {
+   ACTIVITY_RANGES,
+   activityFrom,
++  activityViewer,
+   daysRange,
+   FIRST_RANGE,
+   rangeMs,
+@@ -149,6 +150,7 @@ test.each<unknown>([
+   { person: "me", range: "366d" },
+   { person: "me", range: "07d" },
+   { person: "me", range: "2.5d" },
++  { person: "me", range: "7dx" },
+   { person: "me", range: "1wx" },
+   { person: "me", range: "x1w" },
+   { person: "me", range: 7 },
+@@ -157,6 +159,30 @@ test.each<unknown>([
+   expect(activityFrom(stored)).toBeNull();
+ });
+ 
++test("the_activity_viewer_is_me_while_off_or_for_my_own_username", () => {
++  const anna: ActivityChoice = {
++    person: { kind: "person", username: "anna" },
++    name: "Anna Berg",
++    range: FIRST_RANGE,
++  };
++  const unnamed: ActivityChoice = { ...anna, name: null };
++  const me: ActivityChoice = { ...anna, person: { kind: "me" } };
++
++  expect(activityViewer(null, "sam")).toEqual({ kind: "me", username: "sam" });
++  expect(activityViewer(me, null)).toEqual({ kind: "me", username: null });
++  expect(activityViewer(anna, "anna")).toEqual({ kind: "me", username: "anna" });
++  expect(activityViewer(anna, "sam")).toEqual({
++    kind: "person",
++    username: "anna",
++    name: "Anna Berg",
++  });
++  expect(activityViewer(unnamed, "sam")).toEqual({
++    kind: "person",
++    username: "anna",
++    name: "anna",
++  });
++});
++
+ test("a_name_that_is_not_text_reads_as_none", () => {
+   expect(activityFrom({ person: "user:anna", name: 5, range: "2w" })).toEqual({
+     person: { kind: "person", username: "anna" },
+diff --git a/frontend/src/mergeRequests/internal/activity.ts b/frontend/src/mergeRequests/internal/activity.ts
+index 42f35dd..83ee2ec 100644
+--- a/frontend/src/mergeRequests/internal/activity.ts
++++ b/frontend/src/mergeRequests/internal/activity.ts
+@@ -1,3 +1,4 @@
++import { viewerNamed, type Viewer } from "./discussions";
+ import type { ReviewFor } from "./filters";
+ import { reviewFrom, storedPerson } from "./stored";
+ 
+@@ -110,6 +111,11 @@ export function activityFrom(stored: unknown): ActivityChoice | null {
+   return { person, name: typeof name === "string" ? name : null, range };
+ }
+ 
++/** viewerNamed for the chosen person, Off reading as Me; a person is named by the kept name, else the username. */
++export function activityViewer(choice: ActivityChoice | null, me: string | null): Viewer {
++  return viewerNamed(choice?.person ?? null, me, (username) => choice?.name ?? username);
++}
++
+ export function storedActivity(choice: ActivityChoice): StoredActivity {
+   const stored = { person: storedPerson(choice.person), range: rangeWord(choice.range) };
+   return choice.name === null ? stored : { ...stored, name: choice.name };
+diff --git a/frontend/src/mergeRequests/internal/discussions.ts b/frontend/src/mergeRequests/internal/discussions.ts
+index d43647a..3b5de73 100644
+--- a/frontend/src/mergeRequests/internal/discussions.ts
++++ b/frontend/src/mergeRequests/internal/discussions.ts
+@@ -152,25 +152,30 @@ export function turnCounts(
+   };
+ }
+ 
+-/** null or Me → me; a person whose username is `me` → me; else the person, named by displayName of the first row
+- *  reviewer with that username, else the username. */
++/** null or Me → me; a person whose username is `me` → me; else the person, named by `name(username)`. */
++export function viewerNamed(
++  review: ReviewFor | null,
++  me: string | null,
++  name: (username: string) => string,
++): Viewer {
++  if (review === null || review.kind === "me" || review.username === me) {
++    return { kind: "me", username: me };
++  }
++  return { kind: "person", username: review.username, name: name(review.username) };
++}
++
++/** viewerNamed, the person named by displayName of the first row reviewer with that username, else the username. */
+ export function viewerOf(
+   review: ReviewFor | null,
+   me: string | null,
+   rows: readonly ListedRequest[],
+ ): Viewer {
+-  if (review === null || review.kind === "me" || review.username === me) {
+-    return { kind: "me", username: me };
+-  }
+-  const { username } = review;
+-  const found = rows
+-    .flatMap((row) => row.reviewers)
+-    .find((reviewer) => reviewer.person.username === username);
+-  return {
+-    kind: "person",
+-    username,
+-    name: found === undefined ? username : displayName(found.person),
+-  };
++  return viewerNamed(review, me, (username) => {
++    const found = rows
++      .flatMap((row) => row.reviewers)
++      .find((reviewer) => reviewer.person.username === username);
++    return found === undefined ? username : displayName(found.person);
++  });
+ }
+ 
+ export function viewerPossessive(viewer: Viewer, at: "start" | "inside"): string {
+diff --git a/frontend/src/ui/mergeRequestActivity.ts b/frontend/src/ui/mergeRequestActivity.ts
+index 83a43f6..6d419cc 100644
+--- a/frontend/src/ui/mergeRequestActivity.ts
++++ b/frontend/src/ui/mergeRequestActivity.ts
+@@ -10,6 +10,7 @@ import type {
+ } from "../ipc";
+ import {
+   activityFrom,
++  activityViewer,
+   FIRST_RANGE,
+   personLines,
+   storedActivity,
+@@ -22,6 +23,7 @@ import {
+   createActivityQueue,
+   emptied,
+   loadsOf,
++  refreshed,
+   type ActivityFailure,
+   type ActivityQueue,
+ } from "./mergeRequestActivityQueue";
+@@ -72,6 +74,7 @@ type Deps = {
+ type State = Deps & {
+   readonly record: StoredRecord;
+   readonly choice: ComputedRef<ActivityChoice | null>;
++  readonly viewer: ComputedRef<Viewer>;
+   readonly asks: ActivityQueue;
+ };
+ 
+@@ -79,22 +82,6 @@ const STORAGE_KEY = "yamt.mergeRequests.activity";
+ const DONE: ActivityStatus = { kind: "done" };
+ const OPENED: { readonly kind: "opened" } = { kind: "opened" };
+ 
+-function chosenUsername(choice: ActivityChoice | null, me: string | null): string | null {
+-  if (choice === null) {
+-    return null;
+-  }
+-  return choice.person.kind === "me" ? me : choice.person.username;
+-}
+-
+-/** Off reads as Me; a person whose username is `me` is Me. */
+-function viewerOfChoice(choice: ActivityChoice | null, me: string | null): Viewer {
+-  const person = choice?.person ?? { kind: "me" };
+-  if (person.kind === "me" || person.username === me) {
+-    return { kind: "me", username: me };
+-  }
+-  return { kind: "person", username: person.username, name: choice?.name ?? person.username };
+-}
+-
+ function statusOf(state: State): ActivityStatus {
+   const loads = loadsOf(state.asks);
+   const rows = state.shownRows.value;
+@@ -128,12 +115,7 @@ function entriesOf(state: State): ReadonlyMap<MergeRequestIid, readonly Timeline
+ 
+ function shownOf(state: State): Pick<Activity, "activity" | "activityPeople" | "activityEntries"> {
+   const activityPeople = computed(() =>
+-    personLines(
+-      state.shownRows.value,
+-      state.writers(),
+-      state.me.value,
+-      viewerOfChoice(state.choice.value, state.me.value),
+-    ),
++    personLines(state.shownRows.value, state.writers(), state.me.value, state.viewer.value),
+   );
+   return {
+     activity: computed(() => {
+@@ -141,7 +123,7 @@ function shownOf(state: State): Pick<Activity, "activity" | "activityPeople" | "
+       return choice === null
+         ? null
+         : {
+-            person: viewerOfChoice(choice, state.me.value),
++            person: state.viewer.value,
+             range: choice.range,
+             line: activityPeople.value.find((line) => line.chosen) ?? null,
+             status: statusOf(state),
+@@ -195,39 +177,32 @@ export function createActivity(deps: Deps): Activity & { readonly rowsReplaced:
+     const at = deps.repository.value;
+     return at === null ? null : activityFrom(record.entryAt(at));
+   });
++  const viewer = computed(() => activityViewer(choice.value, deps.me.value));
+   const asks = createActivityQueue({
+     source: deps.source,
+     shownRows: deps.shownRows,
+-    username: computed(() => chosenUsername(choice.value, deps.me.value)),
++    username: computed(() => (choice.value === null ? null : viewer.value.username)),
+   });
+-  const state: State = { ...deps, record, choice, asks };
++  const state: State = { ...deps, record, choice, viewer, asks };
+   return {
+     ...shownOf(state),
+     ...actionsOf(state),
+     rowsReplaced: () => {
+-      emptied(asks, asks.cache.value.username);
++      refreshed(asks);
+     },
+   };
+ }
+ 
+-/** The store's activity over its shown rows; a list refresh reaches it through `viewReplaced`, after the hook it
+- *  held. */
++/** The store's activity over its shown rows; the store calls `rowsReplaced` on a list refresh. */
+ export function activityOf(
+   state: Omit<Deps, "shownRows" | "writers"> & {
+     readonly discussionQueue: Pick<Discussions, "discussions">;
+-    viewReplaced: (() => void) | null;
+   },
+   shownRows: Deps["shownRows"],
+-): Activity {
+-  const { rowsReplaced, ...activity } = createActivity({
++): Activity & { readonly rowsReplaced: () => void } {
++  return createActivity({
+     ...state,
+     shownRows,
+     writers: () => discussionWriters(shownRows.value, state.discussionQueue.discussions.value),
+   });
+-  const before = state.viewReplaced;
+-  state.viewReplaced = () => {
+-    before?.();
+-    rowsReplaced();
+-  };
+-  return activity;
+ }
+diff --git a/frontend/src/ui/mergeRequestActivityQueue.ts b/frontend/src/ui/mergeRequestActivityQueue.ts
+index 7423ab8..665e222 100644
+--- a/frontend/src/ui/mergeRequestActivityQueue.ts
++++ b/frontend/src/ui/mergeRequestActivityQueue.ts
+@@ -46,6 +46,11 @@ export function emptied(queue: ActivityQueue, username: string | null): void {
+   queue.cache.value = { generation: queue.cache.value.generation + 1, username, loads: NO_LOADS };
+ }
+ 
++/** A list refresh: the cache's person's loads are asked again. */
++export function refreshed(queue: ActivityQueue): void {
++  emptied(queue, queue.cache.value.username);
++}
++
+ /** The loads for the chosen person; none while the cache holds another's. */
+ export function loadsOf(queue: ActivityQueue): ReadonlyMap<MergeRequestIid, ActivityLoad> {
+   const cache = queue.cache.value;
+diff --git a/frontend/src/ui/mergeRequests.ts b/frontend/src/ui/mergeRequests.ts
+index af4a3a9..eb72517 100644
+--- a/frontend/src/ui/mergeRequests.ts
++++ b/frontend/src/ui/mergeRequests.ts
+@@ -114,6 +114,7 @@ type State = Deps &
+   };
+ 
+ type RowPatch = Partial<Pick<MergeRequestRow, "assignees" | "reviewers" | "openDiscussions">>;
++type Views = PersonView & Activity & { readonly rowsReplaced: () => void };
+ 
+ function withRow(state: State, iid: MergeRequestIid, partial: RowPatch): void {
+   function changed(rows: readonly MergeRequestRow[]): readonly MergeRequestRow[] {
+@@ -126,17 +127,15 @@ function withRow(state: State, iid: MergeRequestIid, partial: RowPatch): void {
+ }
+ 
+ function peopleOf(state: State): Rerequests & PeopleChanges {
+-  const { source, report } = state;
+   return {
+     ...createRerequests({
+-      source,
+-      report,
++      ...state,
+       replaced: (iid, reviewers) => {
+         withRow(state, iid, { reviewers });
+       },
+     }),
+     ...createPeopleChanges({
+-      source,
++      ...state,
+       replaced: (iid, people) => {
+         withRow(state, iid, people);
+       },
+@@ -245,15 +244,17 @@ function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" |
+   };
+ }
+ 
+-/** The person view over the shown rows; a list refresh reaches it through `state.viewReplaced`. */
+-function personViewOf(state: State, shown: Omit<Shown, "clearAll">): PersonView {
+-  const { rowsReplaced, ...view } = createPersonView({
+-    ...state,
+-    ...shown,
+-    queue: state.discussionQueue,
+-  });
+-  state.viewReplaced = rowsReplaced;
+-  return view;
++function viewsOf(state: State, shown: Omit<Shown, "clearAll">): Views {
++  const person = createPersonView({ ...state, ...shown, queue: state.discussionQueue });
++  const activity = activityOf(state, shown.shownRows);
++  return {
++    ...person,
++    ...activity,
++    rowsReplaced: () => {
++      person.rowsReplaced();
++      activity.rowsReplaced();
++    },
++  };
+ }
+ 
+ export function createMergeRequests(deps: Deps): MergeRequests {
+@@ -264,7 +265,8 @@ export function createMergeRequests(deps: Deps): MergeRequests {
+     { ...state, openPeopleBoxes: people.openPeopleBoxes },
+     state.storage,
+   );
+-  const view = { ...personViewOf(state, shown), ...activityOf(state, shown.shownRows) };
++  const { rowsReplaced, ...view } = viewsOf(state, shown);
++  state.viewReplaced = rowsReplaced;
+   return {
+     project: state.project,
+     me,

@@ -152,25 +152,30 @@ export function turnCounts(
   };
 }
 
-/** null or Me → me; a person whose username is `me` → me; else the person, named by displayName of the first row
- *  reviewer with that username, else the username. */
+/** null or Me → me; a person whose username is `me` → me; else the person, named by `name(username)`. */
+export function viewerNamed(
+  review: ReviewFor | null,
+  me: string | null,
+  name: (username: string) => string,
+): Viewer {
+  if (review === null || review.kind === "me" || review.username === me) {
+    return { kind: "me", username: me };
+  }
+  return { kind: "person", username: review.username, name: name(review.username) };
+}
+
+/** viewerNamed, the person named by displayName of the first row reviewer with that username, else the username. */
 export function viewerOf(
   review: ReviewFor | null,
   me: string | null,
   rows: readonly ListedRequest[],
 ): Viewer {
-  if (review === null || review.kind === "me" || review.username === me) {
-    return { kind: "me", username: me };
-  }
-  const { username } = review;
-  const found = rows
-    .flatMap((row) => row.reviewers)
-    .find((reviewer) => reviewer.person.username === username);
-  return {
-    kind: "person",
-    username,
-    name: found === undefined ? username : displayName(found.person),
-  };
+  return viewerNamed(review, me, (username) => {
+    const found = rows
+      .flatMap((row) => row.reviewers)
+      .find((reviewer) => reviewer.person.username === username);
+    return found === undefined ? username : displayName(found.person);
+  });
 }
 
 export function viewerPossessive(viewer: Viewer, at: "start" | "inside"): string {

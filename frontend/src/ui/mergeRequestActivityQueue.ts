@@ -46,6 +46,11 @@ export function emptied(queue: ActivityQueue, username: string | null): void {
   queue.cache.value = { generation: queue.cache.value.generation + 1, username, loads: NO_LOADS };
 }
 
+/** A list refresh: the cache's person's loads are asked again. */
+export function refreshed(queue: ActivityQueue): void {
+  emptied(queue, queue.cache.value.username);
+}
+
 /** The loads for the chosen person; none while the cache holds another's. */
 export function loadsOf(queue: ActivityQueue): ReadonlyMap<MergeRequestIid, ActivityLoad> {
   const cache = queue.cache.value;

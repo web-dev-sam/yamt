@@ -193,7 +193,7 @@ test("sams_640_entries_are_newest_first_six_hours_apart_with_their_places", asyn
 
 test("anna_and_ben_have_their_own_entries", async () => {
   const anna = await read("anna", [640, 636, 633, 634]);
-  const ben = await read("ben", [640, 634, 620]);
+  const ben = await read("ben", [640, 633, 620]);
 
   expect(anna.map((row) => [row.iid, times(row.answer), whats(row.answer)])).toEqual([
     [640, [30 * MINUTE_MS], [{ kind: "labels", added: ["frontend"], removed: [] }]],
@@ -215,7 +215,7 @@ test("anna_and_ben_have_their_own_entries", async () => {
   ]);
   expect(ben.map((row) => [row.iid, times(row.answer)])).toEqual([
     [640, []],
-    [634, [DAY_MS]],
+    [633, [DAY_MS]],
     [620, [400 * DAY_MS]],
   ]);
   expect(whats(ben[1]?.answer)).toEqual([

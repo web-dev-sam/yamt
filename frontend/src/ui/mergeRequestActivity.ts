@@ -10,6 +10,7 @@ import type {
 } from "../ipc";
 import {
   activityFrom,
+  activityViewer,
   FIRST_RANGE,
   personLines,
   storedActivity,
@@ -22,6 +23,7 @@ import {
   createActivityQueue,
   emptied,
   loadsOf,
+  refreshed,
   type ActivityFailure,
   type ActivityQueue,
 } from "./mergeRequestActivityQueue";
@@ -72,28 +74,13 @@ type Deps = {
 type State = Deps & {
   readonly record: StoredRecord;
   readonly choice: ComputedRef<ActivityChoice | null>;
+  readonly viewer: ComputedRef<Viewer>;
   readonly asks: ActivityQueue;
 };
 
 const STORAGE_KEY = "yamt.mergeRequests.activity";
 const DONE: ActivityStatus = { kind: "done" };
 const OPENED: { readonly kind: "opened" } = { kind: "opened" };
-
-function chosenUsername(choice: ActivityChoice | null, me: string | null): string | null {
-  if (choice === null) {
-    return null;
-  }
-  return choice.person.kind === "me" ? me : choice.person.username;
-}
-
-/** Off reads as Me; a person whose username is `me` is Me. */
-function viewerOfChoice(choice: ActivityChoice | null, me: string | null): Viewer {
-  const person = choice?.person ?? { kind: "me" };
-  if (person.kind === "me" || person.username === me) {
-    return { kind: "me", username: me };
-  }
-  return { kind: "person", username: person.username, name: choice?.name ?? person.username };
-}
 
 function statusOf(state: State): ActivityStatus {
   const loads = loadsOf(state.asks);
@@ -128,12 +115,7 @@ function entriesOf(state: State): ReadonlyMap<MergeRequestIid, readonly Timeline
 
 function shownOf(state: State): Pick<Activity, "activity" | "activityPeople" | "activityEntries"> {
   const activityPeople = computed(() =>
-    personLines(
-      state.shownRows.value,
-      state.writers(),
-      state.me.value,
-      viewerOfChoice(state.choice.value, state.me.value),
-    ),
+    personLines(state.shownRows.value, state.writers(), state.me.value, state.viewer.value),
   );
   return {
     activity: computed(() => {
@@ -141,7 +123,7 @@ function shownOf(state: State): Pick<Activity, "activity" | "activityPeople" | "
       return choice === null
         ? null
         : {
-            person: viewerOfChoice(choice, state.me.value),
+            person: state.viewer.value,
             range: choice.range,
             line: activityPeople.value.find((line) => line.chosen) ?? null,
             status: statusOf(state),
@@ -195,39 +177,32 @@ export function createActivity(deps: Deps): Activity & { readonly rowsReplaced: 
     const at = deps.repository.value;
     return at === null ? null : activityFrom(record.entryAt(at));
   });
+  const viewer = computed(() => activityViewer(choice.value, deps.me.value));
   const asks = createActivityQueue({
     source: deps.source,
     shownRows: deps.shownRows,
-    username: computed(() => chosenUsername(choice.value, deps.me.value)),
+    username: computed(() => (choice.value === null ? null : viewer.value.username)),
   });
-  const state: State = { ...deps, record, choice, asks };
+  const state: State = { ...deps, record, choice, viewer, asks };
   return {
     ...shownOf(state),
     ...actionsOf(state),
     rowsReplaced: () => {
-      emptied(asks, asks.cache.value.username);
+      refreshed(asks);
     },
   };
 }
 
-/** The store's activity over its shown rows; a list refresh reaches it through `viewReplaced`, after the hook it
- *  held. */
+/** The store's activity over its shown rows; the store calls `rowsReplaced` on a list refresh. */
 export function activityOf(
   state: Omit<Deps, "shownRows" | "writers"> & {
     readonly discussionQueue: Pick<Discussions, "discussions">;
-    viewReplaced: (() => void) | null;
   },
   shownRows: Deps["shownRows"],
-): Activity {
-  const { rowsReplaced, ...activity } = createActivity({
+): Activity & { readonly rowsReplaced: () => void } {
+  return createActivity({
     ...state,
     shownRows,
     writers: () => discussionWriters(shownRows.value, state.discussionQueue.discussions.value),
   });
-  const before = state.viewReplaced;
-  state.viewReplaced = () => {
-    before?.();
-    rowsReplaced();
-  };
-  return activity;
 }

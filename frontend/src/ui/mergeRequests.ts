@@ -114,6 +114,7 @@ type State = Deps &
   };
 
 type RowPatch = Partial<Pick<MergeRequestRow, "assignees" | "reviewers" | "openDiscussions">>;
+type Views = PersonView & Activity & { readonly rowsReplaced: () => void };
 
 function withRow(state: State, iid: MergeRequestIid, partial: RowPatch): void {
   function changed(rows: readonly MergeRequestRow[]): readonly MergeRequestRow[] {
@@ -126,17 +127,15 @@ function withRow(state: State, iid: MergeRequestIid, partial: RowPatch): void {
 }
 
 function peopleOf(state: State): Rerequests & PeopleChanges {
-  const { source, report } = state;
   return {
     ...createRerequests({
-      source,
-      report,
+      ...state,
       replaced: (iid, reviewers) => {
         withRow(state, iid, { reviewers });
       },
     }),
     ...createPeopleChanges({
-      source,
+      ...state,
       replaced: (iid, people) => {
         withRow(state, iid, people);
       },
@@ -245,15 +244,17 @@ function screensOf(state: State, view: PersonView): Pick<MergeRequests, "show" |
   };
 }
 
-/** The person view over the shown rows; a list refresh reaches it through `state.viewReplaced`. */
-function personViewOf(state: State, shown: Omit<Shown, "clearAll">): PersonView {
-  const { rowsReplaced, ...view } = createPersonView({
-    ...state,
-    ...shown,
-    queue: state.discussionQueue,
-  });
-  state.viewReplaced = rowsReplaced;
-  return view;
+function viewsOf(state: State, shown: Omit<Shown, "clearAll">): Views {
+  const person = createPersonView({ ...state, ...shown, queue: state.discussionQueue });
+  const activity = activityOf(state, shown.shownRows);
+  return {
+    ...person,
+    ...activity,
+    rowsReplaced: () => {
+      person.rowsReplaced();
+      activity.rowsReplaced();
+    },
+  };
 }
 
 export function createMergeRequests(deps: Deps): MergeRequests {
@@ -264,7 +265,8 @@ export function createMergeRequests(deps: Deps): MergeRequests {
     { ...state, openPeopleBoxes: people.openPeopleBoxes },
     state.storage,
   );
-  const view = { ...personViewOf(state, shown), ...activityOf(state, shown.shownRows) };
+  const { rowsReplaced, ...view } = viewsOf(state, shown);
+  state.viewReplaced = rowsReplaced;
   return {
     project: state.project,
     me,

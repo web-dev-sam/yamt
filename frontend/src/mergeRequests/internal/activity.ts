@@ -1,3 +1,4 @@
+import { viewerNamed, type Viewer } from "./discussions";
 import type { ReviewFor } from "./filters";
 import { reviewFrom, storedPerson } from "./stored";
 
@@ -108,6 +109,11 @@ export function activityFrom(stored: unknown): ActivityChoice | null {
   }
   const name: unknown = Reflect.get(stored, "name");
   return { person, name: typeof name === "string" ? name : null, range };
+}
+
+/** viewerNamed for the chosen person, Off reading as Me; a person is named by the kept name, else the username. */
+export function activityViewer(choice: ActivityChoice | null, me: string | null): Viewer {
+  return viewerNamed(choice?.person ?? null, me, (username) => choice?.name ?? username);
 }
 
 export function storedActivity(choice: ActivityChoice): StoredActivity {

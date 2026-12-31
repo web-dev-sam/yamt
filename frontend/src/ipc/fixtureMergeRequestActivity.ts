@@ -34,7 +34,7 @@ const EDGE_DAYS = { short: 3, months: 90 };
 
 const ANNA = { labels: 640, comment: 636, reviewers: 633 };
 const ANNA_AGO_MS = { labels: 1_800_000, comment: 172_800_000, reviewers: 864_000_000 };
-const BEN = { commits: 634, comment: 620 };
+const BEN = { commits: 633, comment: 620 };
 const BEN_AGO_MS = { commits: DAY_MS, comment: 34_560_000_000 };
 const BEN_TITLES = ["Move the menu into the header", "Sort lanes by due date"];
 

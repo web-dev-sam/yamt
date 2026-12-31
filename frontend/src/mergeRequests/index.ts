@@ -143,6 +143,7 @@ export {
   FIRST_RANGE,
   MAX_DAYS,
   activityFrom,
+  activityViewer,
   daysRange,
   rangeMs,
   sameRange,
