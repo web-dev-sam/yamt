@@ -6,6 +6,21 @@ moves to `docs/slices/archive/board.md` (`just archive-board "<heading start>"`)
 
 Status: `todo` → `planned` (brief written, Gate A passed) → `running` → `review` → `done <evidence>` / `blocked <why>`.
 
+## Activity dot per merge request (session 67; owner: "a way to more easily see updates on a maintainer/developer … last X days, last week, last 2/3/4 weeks, last 1/2/3 months")
+
+Request `docs/slices/request-mr-activity.md` (rules 1–6, acceptance, non-goals); proposed plan #212; base
+`cc3472d2`. Owner's answers: this project only, open merge requests only, a yellow dot on each row with activity,
+hover → timeline newest on top, no label; headless screenshots for the owner. Orchestrator's details (OR13, owner
+may veto): one `activity` icon button with person + range menu, remembered per repository, Clear filters leaves it.
+Order: design → Rust read ∥ web state → web window (wires it) → smoke with screenshots ∥ reviews → docs keeper → final.
+
+| row | slice                                                  | owner    | status  | evidence |
+| --- | ------------------------------------------------------ | -------- | ------- | -------- |
+| 1   | design (`briefs/mr-activity-design-brief.md`)          | designer | running |          |
+| 2   | slices from the design                                 | mixed    | todo    |          |
+| 3   | smoke with screenshots; docs keeper; final             | mixed    | todo    |          |
+| 4   | owner check                                            | human    | todo    |          |
+
 ## Release 0.7.10 (session 66, owner: "release patch")
 
 0.7.10 = 0.7.9 plus the merge-request row's copy button for the source branch name and serde 1.0.230 (1.0.229
