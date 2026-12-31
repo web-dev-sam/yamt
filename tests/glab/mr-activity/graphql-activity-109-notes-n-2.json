@@ -1,0 +1,95 @@
+{
+  "data": {
+    "queryComplexity": {
+      "score": 109,
+      "limit": 250
+    },
+    "project": {
+      "mergeRequests": {
+        "nodes": [
+          {
+            "iid": "109",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "unapproved"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "unapproved this merge request",
+                  "createdAt": "2026-11-05T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10904",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010904",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "requested_changes"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "requested changes",
+                  "createdAt": "2026-11-05T09:01:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10905",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010905",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "Titles and descriptions, please.",
+                  "createdAt": "2026-11-05T09:02:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10906",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000109001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": true,
+                "endCursor": "l-2"
+              },
+              "nodes": [
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-11-02T09:00:00Z",
+                  "user": {
+                    "username": "anna"
+                  },
+                  "label": {
+                    "title": "search"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

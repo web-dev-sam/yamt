@@ -162,31 +162,74 @@ fn discussions_query() -> String {
     )
 }
 
-/// `glab api graphql` for the open discussions of `iids`, from the discussions after `after` when given:
-/// `-F iids=<a JSON array of strings> -F first=<their count>`.
+/// `glab api graphql` for the open discussions of `iids`, from the discussions after `after` when given.
 pub(crate) fn discussions_args(
     full_path: &str,
     iids: &[MergeRequestIid],
     after: Option<&str>,
 ) -> Vec<String> {
+    let mut args = merge_requests_args(&discussions_query(), full_path, iids);
+    if let Some(cursor) = after {
+        args.push("-f".to_owned());
+        args.push(format!("discussionsAfter={cursor}"));
+    }
+    args
+}
+
+/// Every note (system notes included) and label event of the merge requests `$iids`, a page of each, as one
+/// person's activity needs them (`docs/slices/briefs/mr-activity-design.md` §3.1): 109 of GitLab's limit of 250 for
+/// the 10 busiest open merge requests of gitlab-org/gitlab logged in, measured on gitlab.com on 2026-12-31. One line,
+/// so the fake glab logs each call on one line.
+fn activity_query() -> String {
+    format!(
+        "query MergeRequestActivity($fullPath: ID!, $iids: [String!], $first: Int!, $notesAfter: String, \
+         $labelsAfter: String) {{ queryComplexity {{ score limit }} \
+         project(fullPath: $fullPath) {{ mergeRequests(iids: $iids, first: $first) {{ nodes {{ iid \
+         notes(first: {DISCUSSIONS_PER_PAGE}, after: $notesAfter) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ \
+         system systemNoteMetadata {{ action }} author {{ username }} body createdAt url \
+         position {{ filePath newLine oldLine }} discussion {{ id resolvedAt resolvedBy {{ username }} }} }} }} \
+         resourceLabelEvents(first: {DISCUSSIONS_PER_PAGE}, after: $labelsAfter) {{ \
+         pageInfo {{ hasNextPage endCursor }} nodes {{ \
+         action createdAt user {{ username }} label {{ title }} }} }} }} }} }} }}"
+    )
+}
+
+/// `glab api graphql` for the notes and label events of `iids`, from the notes after `notes_after` and the label
+/// events after `labels_after`, each only when given.
+pub(crate) fn activity_args(
+    full_path: &str,
+    iids: &[MergeRequestIid],
+    notes_after: Option<&str>,
+    labels_after: Option<&str>,
+) -> Vec<String> {
+    let mut args = merge_requests_args(&activity_query(), full_path, iids);
+    if let Some(cursor) = notes_after {
+        args.push("-f".to_owned());
+        args.push(format!("notesAfter={cursor}"));
+    }
+    if let Some(cursor) = labels_after {
+        args.push("-f".to_owned());
+        args.push(format!("labelsAfter={cursor}"));
+    }
+    args
+}
+
+/// `glab api graphql` for `query` on the merge requests `iids`: `-F iids=<a JSON array of strings> -F first=<their
+/// count>`.
+fn merge_requests_args(query: &str, full_path: &str, iids: &[MergeRequestIid]) -> Vec<String> {
     let numbers: Vec<String> = iids.iter().map(|iid| iid.0.to_string()).collect();
-    let mut args = vec![
+    vec![
         "api".to_owned(),
         "graphql".to_owned(),
         "-f".to_owned(),
-        format!("query={}", discussions_query()),
+        format!("query={query}"),
         "-f".to_owned(),
         format!("fullPath={full_path}"),
         "-F".to_owned(),
         format!("iids={}", json!(numbers)),
         "-F".to_owned(),
         format!("first={}", iids.len()),
-    ];
-    if let Some(cursor) = after {
-        args.push("-f".to_owned());
-        args.push(format!("discussionsAfter={cursor}"));
-    }
-    args
+    ]
 }
 
 /// `glab api graphql` for the project's people matching `text`: `-f search=<text>`, a raw string glab never reads as

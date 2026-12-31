@@ -97,6 +97,7 @@ export const commands = {
 	rerequestReview: (iid: MergeRequestIid, username: string) => typedError<RerequestReply, IpcError>(__TAURI_INVOKE("rerequest_review", { iid, username })),
 	readJobLog: (page: WebPage) => typedError<JobLogReply, IpcError>(__TAURI_INVOKE("read_job_log", { page })),
 	readDiscussions: (iids: MergeRequestIid[]) => typedError<RowDiscussions[], IpcError>(__TAURI_INVOKE("read_discussions", { iids })),
+	readActivity: (username: string, iids: MergeRequestIid[]) => typedError<RowActivity[], IpcError>(__TAURI_INVOKE("read_activity", { username, iids })),
 	searchPeople: (text: string) => typedError<PeopleSearchReply, IpcError>(__TAURI_INVOKE("search_people", { text })),
 	changePeople: (iid: MergeRequestIid, change: PeopleChange) => typedError<PeopleChangeReply, IpcError>(__TAURI_INVOKE("change_people", { iid, change })),
 	readDescription: (iid: MergeRequestIid) => typedError<DescriptionReply, IpcError>(__TAURI_INVOKE("read_description", { iid })),
@@ -112,6 +113,84 @@ export const commands = {
 /**  What an Abort git accepted could not put back of a merge yamt started. */
 export type AbortReply = {
 	leftovers: Leftover[],
+};
+
+/**  What the person did on a merge request. */
+export type Activity = 
+/**  Pushed commits (GitLab's "added N commits" note, written by the pusher). */
+{ kind: "commits"; 
+/**  All commits the push added, as its first line counts them. */
+count: number; 
+/**  The titles of the new commits the note lists, at most GitLab's ten. */
+titles: string[] } | 
+/**  Wrote a comment, in any discussion. */
+{ kind: "comment"; 
+/**  Whether it started its discussion. */
+role: CommentRole; 
+/**  Where its discussion is. */
+place: DiscussionPlace; 
+/**  Its raw body. */
+text: string; 
+/**  Its page on GitLab; `None` when GitLab's `url` is not the one it builds for this note. */
+page: WebPage | null } | 
+/**  Resolved a discussion (GitLab keeps who resolved it last; an unresolve is recorded nowhere). */
+{ kind: "resolved"; 
+/**  Where the discussion is. */
+place: DiscussionPlace; 
+/**  The page of its first comment. */
+page: WebPage | null } | 
+/**  Approved the merge request. */
+{ kind: "approved" } | 
+/**  Revoked their approval. */
+{ kind: "unapproved" } | 
+/**  Requested changes. */
+{ kind: "requestedChanges" } | 
+/**  Marked the merge request as ready. */
+{ kind: "markedReady" } | 
+/**  Marked the merge request as a draft. */
+{ kind: "markedDraft" } | 
+/**  Changed the title. */
+{ kind: "editedTitle" } | 
+/**  Changed the description. */
+{ kind: "editedDescription" } | 
+/**  Changed the reviewers. */
+{ kind: "reviewers"; 
+/**  GitLab's sentence, as sent ("requested review from @anna"). */
+text: string } | 
+/**  Changed the assignees. */
+{ kind: "assignees"; 
+/**  GitLab's sentence, as sent ("assigned to @anna"). */
+text: string } | 
+/**  Added or removed labels at one second. */
+{ kind: "labels"; 
+/**  The labels added, in GitLab's order. */
+added: string[]; 
+/**  The labels removed, in GitLab's order. */
+removed: string[] };
+
+/**  How asking for a merge request's activity ended. */
+export type ActivityAnswer = 
+/**  Everything the person did on it that GitLab records, in no promised order. */
+{ kind: "read"; 
+/**  The entries. */
+entries: ActivityEntry[] } | 
+/**  glab is not found on PATH. */
+{ kind: "glabMissing" } | 
+/**  `glab auth status` failed. */
+{ kind: "notLoggedIn"; 
+/**  glab's first line, which names the instance. */
+detail: string } | 
+/**  glab failed, timed out or answered something unexpected, in glab's or yamt's words. */
+{ kind: "failed"; 
+/**  What went wrong. */
+message: string };
+
+/**  One thing the person did, and when. */
+export type ActivityEntry = {
+	/**  When: GitLab's ISO 8601 time, as sent. */
+	at: string,
+	/**  What. */
+	what: Activity,
 };
 
 /**
@@ -297,6 +376,13 @@ export type ColumnVersions = {
 	/**  The right text's version. */
 	right: ColumnVersion,
 };
+
+/**  Whether a comment started its discussion or answered in it. */
+export type CommentRole = 
+/**  The first comment of its discussion. */
+"started" | 
+/**  A later comment, in anyone's discussion. */
+"replied";
 
 /**
  *  Whether the viewer may comment on the merge request: `createNote` true → allowed; false with `discussionLocked`
@@ -1762,6 +1848,14 @@ export type Reviewer = {
 
 /**  0-based line index in the right text of a 2-way compare. */
 export type RightLine = number;
+
+/**  One merge request's activity of one person, or why it was not read. */
+export type RowActivity = {
+	/**  The merge request. */
+	iid: MergeRequestIid,
+	/**  The person's entries on it, or why there are none to show. */
+	answer: ActivityAnswer,
+};
 
 /**  One merge request's open discussions, or why they were not read. */
 export type RowDiscussions = {

@@ -1,0 +1,380 @@
+{
+  "data": {
+    "queryComplexity": {
+      "score": 170,
+      "limit": 250
+    },
+    "currentUser": {
+      "username": "sam"
+    },
+    "project": {
+      "mergeRequests": {
+        "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": null
+        },
+        "nodes": [
+          {
+            "iid": "110",
+            "title": "Card due dates",
+            "createdAt": "2026-09-20T08:00:00Z",
+            "draft": false,
+            "author": {
+              "username": "sam",
+              "name": "Sam Doe",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "anna",
+                  "name": "Anna Berg",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                },
+                {
+                  "username": "ben",
+                  "name": "Ben Okafor",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "MERGEABLE",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "card-due-dates",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          },
+          {
+            "iid": "109",
+            "title": "Board search",
+            "createdAt": "2026-10-02T09:00:00Z",
+            "draft": false,
+            "author": {
+              "username": "anna",
+              "name": "Anna Berg",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "sam",
+                  "name": "Sam Doe",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "MERGEABLE",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "board-search",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          },
+          {
+            "iid": "108",
+            "title": "Draft: Card labels",
+            "createdAt": "2026-09-28T09:00:00Z",
+            "draft": true,
+            "author": {
+              "username": "ben",
+              "name": "Ben Okafor",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "sam",
+                  "name": "Sam Doe",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "DRAFT_STATUS",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "card-labels",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          },
+          {
+            "iid": "107",
+            "title": "Week numbers",
+            "createdAt": "2026-10-10T09:00:00Z",
+            "draft": false,
+            "author": {
+              "username": "sam",
+              "name": "Sam Doe",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "anna",
+                  "name": "Anna Berg",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "MERGEABLE",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "week-numbers",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          },
+          {
+            "iid": "106",
+            "title": "Card colours v3",
+            "createdAt": "2026-10-12T09:00:00Z",
+            "draft": false,
+            "author": {
+              "username": "anna",
+              "name": "Anna Berg",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "ben",
+                  "name": "Ben Okafor",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "MERGEABLE",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "card-colours-v3",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          },
+          {
+            "iid": "105",
+            "title": "Swimlane limits",
+            "createdAt": "2026-11-20T09:00:00Z",
+            "draft": false,
+            "author": {
+              "username": "ben",
+              "name": "Ben Okafor",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "sam",
+                  "name": "Sam Doe",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "MERGEABLE",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "swimlane-limits",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          },
+          {
+            "iid": "104",
+            "title": "Trello import fixes",
+            "createdAt": "2026-11-25T09:00:00Z",
+            "draft": false,
+            "author": {
+              "username": "anna",
+              "name": "Anna Berg",
+              "avatarUrl": null
+            },
+            "labels": {
+              "nodes": []
+            },
+            "assignees": {
+              "nodes": []
+            },
+            "reviewers": {
+              "nodes": [
+                {
+                  "username": "ben",
+                  "name": "Ben Okafor",
+                  "avatarUrl": null,
+                  "mergeRequestInteraction": {
+                    "approved": false,
+                    "reviewState": "UNREVIEWED"
+                  }
+                }
+              ]
+            },
+            "approvedBy": {
+              "nodes": []
+            },
+            "userPermissions": {
+              "updateMergeRequest": true
+            },
+            "resolvableDiscussionsCount": 0,
+            "resolvedDiscussionsCount": 0,
+            "detailedMergeStatus": "MERGEABLE",
+            "conflicts": false,
+            "diffStats": [],
+            "diffRefs": {
+              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
+            },
+            "sourceProjectId": 7,
+            "targetProjectId": 7,
+            "sourceBranch": "trello-import-fixes",
+            "targetBranch": "main",
+            "diffHeadSha": null,
+            "headPipeline": null
+          }
+        ]
+      }
+    }
+  }
+}

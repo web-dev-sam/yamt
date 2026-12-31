@@ -90,6 +90,7 @@ pub(crate) fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
         merge_requests::rerequest_review::<tauri::Wry>,
         merge_requests::read_job_log::<tauri::Wry>,
         merge_requests::read_discussions::<tauri::Wry>,
+        merge_requests::read_activity::<tauri::Wry>,
         merge_requests::search_people::<tauri::Wry>,
         merge_requests::change_people::<tauri::Wry>,
         merge_requests::description::read_description::<tauri::Wry>,

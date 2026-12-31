@@ -188,6 +188,40 @@ fn the_discussions_query_is_one_line_as_designed_and_its_argv_is_exact() {
 }
 
 #[test]
+fn the_activity_query_is_one_line_as_designed_and_its_argv_is_exact() {
+    let query = "query=query MergeRequestActivity($fullPath: ID!, $iids: [String!], $first: Int!, \
+         $notesAfter: String, $labelsAfter: String) { queryComplexity { score limit } project(fullPath: $fullPath) { \
+         mergeRequests(iids: $iids, first: $first) { nodes { iid notes(first: 100, after: $notesAfter) { pageInfo { \
+         hasNextPage endCursor } nodes { system systemNoteMetadata { action } author { username } body createdAt url \
+         position { filePath newLine oldLine } discussion { id resolvedAt resolvedBy { username } } } } \
+         resourceLabelEvents(first: 100, after: $labelsAfter) { pageInfo { hasNextPage endCursor } nodes { action \
+         createdAt user { username } label { title } } } } } } }";
+    assert_eq!(query.matches('{').count(), query.matches('}').count());
+    let iids = [MergeRequestIid(110), MergeRequestIid(9)];
+
+    let batch = activity_args("taskboard/taskboard", &iids, None, None);
+    let both = activity_args("taskboard/taskboard", &iids[..1], Some("n-2"), Some("l-2"));
+    let labels = activity_args("taskboard/taskboard", &iids[..1], None, Some("l-2"));
+
+    let common = [
+        "api",
+        "graphql",
+        "-f",
+        query,
+        "-f",
+        "fullPath=taskboard/taskboard",
+    ];
+    let batch_fields = ["-F", r#"iids=["110","9"]"#, "-F", "first=2"];
+    assert_eq!(batch, [common.as_slice(), &batch_fields].concat());
+    let alone = ["-F", r#"iids=["110"]"#, "-F", "first=1"];
+    let notes_after = ["-f", "notesAfter=n-2"];
+    let labels_after = ["-f", "labelsAfter=l-2"];
+    let expected = [common.as_slice(), &alone, &notes_after, &labels_after].concat();
+    assert_eq!(both, expected);
+    assert_eq!(labels, [common.as_slice(), &alone, &labels_after].concat());
+}
+
+#[test]
 fn the_search_query_is_one_line_and_its_argv_is_exact() {
     let query = "query=query PeopleSearch($fullPath: ID!, $search: String!) { \
          project(fullPath: $fullPath) { autocompleteUsers(search: $search) { username name avatarUrl } } }";

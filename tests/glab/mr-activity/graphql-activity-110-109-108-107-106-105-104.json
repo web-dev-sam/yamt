@@ -1,0 +1,783 @@
+{
+  "data": {
+    "queryComplexity": {
+      "score": 109,
+      "limit": 250
+    },
+    "project": {
+      "mergeRequests": {
+        "nodes": [
+          {
+            "iid": "110",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "commit"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "added 2 commits\n\n<ul><li>d8c9751ce12f91e6f594feae2cac720976f12049 - Add due dates to cards</li><li>63bdd1769427e58e683a943f9dedf7fef63a2c3a - Sort cards &amp; lists by due date</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/110/diffs?diff_id=1101&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
+                  "createdAt": "2026-12-20T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11001",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "commit"
+                  },
+                  "author": {
+                    "username": "ben"
+                  },
+                  "body": "added 1 commit\n\n<ul><li>d4b50ab5ba765e262ba20513e1a9009529afb5d6 - Fix the due date tooltip</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/110/diffs?diff_id=1101&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
+                  "createdAt": "2026-12-21T10:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11002",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011002",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "title"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "marked this merge request as **ready**",
+                  "createdAt": "2026-12-22T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11003",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011003",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "reviewer"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "requested review from @anna and @ben",
+                  "createdAt": "2026-12-22T09:00:05Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11004",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011004",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "assignee"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "assigned to @sam",
+                  "createdAt": "2026-12-22T09:00:06Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11005",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011005",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "description"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "changed the description",
+                  "createdAt": "2026-12-22T09:05:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11006",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011006",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "anna"
+                  },
+                  "body": "Should an overdue card turn red?",
+                  "createdAt": "2026-12-23T10:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11007",
+                  "position": {
+                    "filePath": "src/board/card.ts",
+                    "newLine": 12,
+                    "oldLine": null
+                  },
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000110007",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "Yes, from the day after it is due.",
+                  "createdAt": "2026-12-23T11:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11008",
+                  "position": {
+                    "filePath": "src/board/card.ts",
+                    "newLine": 12,
+                    "oldLine": null
+                  },
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000110007",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "outdated"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "changed this line in [version 2 of the diff](/taskboard/taskboard/-/merge_requests/110/diffs?diff_id=1102#note_11007)",
+                  "createdAt": "2026-12-24T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11009",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011009",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "ben"
+                  },
+                  "body": "Please add a test for 29 February.",
+                  "createdAt": "2026-12-25T10:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11010",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000110010",
+                    "resolvedAt": "2026-12-26T12:00:00Z",
+                    "resolvedBy": {
+                      "username": "sam"
+                    }
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "discussion"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "resolved all threads",
+                  "createdAt": "2026-12-26T12:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11011",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011011",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "cross_reference"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "mentioned in issue #12",
+                  "createdAt": "2026-12-27T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11012",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011012",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "duo_agent_started"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "started a GitLab Duo agent session",
+                  "createdAt": "2026-12-27T09:10:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11013",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011013",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "duo_agent_completed"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "GitLab Duo agent session completed",
+                  "createdAt": "2026-12-27T09:20:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11014",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011014",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "changed milestone to %1",
+                  "createdAt": "2026-12-28T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11015",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011015",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "reviewed"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "left review comments",
+                  "createdAt": "2026-12-28T09:10:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11016",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011016",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "approved"
+                  },
+                  "author": {
+                    "username": "anna"
+                  },
+                  "body": "approved this merge request",
+                  "createdAt": "2026-12-29T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11017",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011017",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-12-24T10:00:00Z",
+                  "user": {
+                    "username": "sam"
+                  },
+                  "label": {
+                    "title": "frontend"
+                  }
+                },
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-12-24T10:00:00Z",
+                  "user": {
+                    "username": "sam"
+                  },
+                  "label": {
+                    "title": "ui"
+                  }
+                },
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-12-24T10:00:00Z",
+                  "user": {
+                    "username": "anna"
+                  },
+                  "label": {
+                    "title": "ux"
+                  }
+                },
+                {
+                  "action": "REMOVE",
+                  "createdAt": "2026-12-26T09:00:00Z",
+                  "user": {
+                    "username": "sam"
+                  },
+                  "label": {
+                    "title": "bug"
+                  }
+                },
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-12-27T09:00:00Z",
+                  "user": {
+                    "username": "sam"
+                  },
+                  "label": null
+                },
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-12-28T09:00:00Z",
+                  "user": {
+                    "username": "ben"
+                  },
+                  "label": {
+                    "title": "backend"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "iid": "109",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": true,
+                "endCursor": "n-2"
+              },
+              "nodes": [
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "anna"
+                  },
+                  "body": "Search titles only, for now?",
+                  "createdAt": "2026-11-02T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10901",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000109001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "This drops the old index.",
+                  "createdAt": "2026-11-03T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10902",
+                  "position": {
+                    "filePath": "src/board/search.ts",
+                    "newLine": null,
+                    "oldLine": 3
+                  },
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000109002",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "approved"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "approved this merge request",
+                  "createdAt": "2026-11-04T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10903",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010903",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-11-02T09:00:00Z",
+                  "user": {
+                    "username": "anna"
+                  },
+                  "label": {
+                    "title": "search"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "iid": "108",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "Labels should come from the board.",
+                  "createdAt": "2026-09-20T10:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10801",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000108001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "title"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "marked this merge request as **draft**",
+                  "createdAt": "2026-10-01T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10802",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010802",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "title"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "<p>changed title from <code class=\"idiff\">Draft: Card <span class=\"idiff left right deletion\">tags</span></code> to <code class=\"idiff\">Draft: Card <span class=\"idiff left right addition\">labels</span></code></p>",
+                  "createdAt": "2026-10-01T09:05:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10803",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010803",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "commit"
+                  },
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "added 4 commits\n\n<ul><li>1464fc2f4c701f4a2b01f24bd180819413ba7f2e - 1 commit from branch <code>main</code></li><li>a661ca0fab91767ddc0e34eb6174bec5b13f8593...c68f0a4fc55ae9df39ced213b4c488604fde6ed6 - 2 earlier commits</li><li>8c81e09 - Escape &lt;b&gt; in label names</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/108/diffs?diff_id=1081&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
+                  "createdAt": "2026-10-02T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10804",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010804",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "commit"
+                  },
+                  "author": {
+                    "username": "ben"
+                  },
+                  "body": "added 1 commit\n\n<ul><li>2784d756a8e78cde78cd999c9c9534429881c578 - Colour labels by the board</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/108/diffs?diff_id=1081&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
+                  "createdAt": "2026-10-03T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10805",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010805",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": []
+            }
+          },
+          {
+            "iid": "106",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "anna"
+                  },
+                  "body": "Colours come from the theme now.",
+                  "createdAt": "2026-10-13T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10601",
+                  "position": {
+                    "filePath": "src/colours.ts",
+                    "newLine": 8,
+                    "oldLine": null
+                  },
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000106001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "ben"
+                  },
+                  "body": "And the dark theme?",
+                  "createdAt": "2026-10-14T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10602",
+                  "position": {
+                    "filePath": "src/colours.ts",
+                    "newLine": 8,
+                    "oldLine": null
+                  },
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000106001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "approved"
+                  },
+                  "author": {
+                    "username": "ben"
+                  },
+                  "body": "approved this merge request",
+                  "createdAt": "2026-10-15T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10603",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010603",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "description"
+                  },
+                  "author": {
+                    "username": "anna"
+                  },
+                  "body": "changed the description",
+                  "createdAt": "2026-10-16T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10604",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010604",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "action": "ADD",
+                  "createdAt": "2026-10-14T09:00:00Z",
+                  "user": {
+                    "username": "ben"
+                  },
+                  "label": {
+                    "title": "design"
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "iid": "105",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "sam"
+                  },
+                  "body": "Keep the old limit here.",
+                  "createdAt": "2026-12-02T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/105#note_10501",
+                  "position": {
+                    "filePath": "src/swimlanes.ts",
+                    "newLine": null,
+                    "oldLine": 20
+                  },
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000105001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                },
+                {
+                  "system": true,
+                  "systemNoteMetadata": {
+                    "action": "assignee"
+                  },
+                  "author": {
+                    "username": "ben"
+                  },
+                  "body": "assigned to @ben and unassigned @sam",
+                  "createdAt": "2026-12-03T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/105#note_10502",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010502",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": []
+            }
+          },
+          {
+            "iid": "104",
+            "notes": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": [
+                {
+                  "system": false,
+                  "systemNoteMetadata": null,
+                  "author": {
+                    "username": "anna"
+                  },
+                  "body": "The import keeps the card order now.",
+                  "createdAt": "2026-11-26T09:00:00Z",
+                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/104#note_10401",
+                  "position": null,
+                  "discussion": {
+                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000104001",
+                    "resolvedAt": null,
+                    "resolvedBy": null
+                  }
+                }
+              ]
+            },
+            "resourceLabelEvents": {
+              "pageInfo": {
+                "hasNextPage": false,
+                "endCursor": null
+              },
+              "nodes": []
+            }
+          }
+        ]
+      }
+    }
+  }
+}

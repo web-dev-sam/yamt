@@ -167,6 +167,9 @@ mod job_log;
 mod discussions;
 
 #[cfg(unix)]
+mod activity;
+
+#[cfg(unix)]
 mod people;
 
 #[cfg(unix)]

@@ -1,0 +1,5 @@
+just mutants HEAD → 113 mutants: 82 caught, 26 unviable, 1 timeout (pages.rs:41 += → *= loops forever, so the 10-page test catches it by timeout), 4 missed
+activity.rs:310 log_read → () — gate-covered: yamt-app the_log_line_on_paths_glab asserts the exact info line; the crate cannot capture tracing
+activity.rs:330 entry_count → None — gate-covered: the same yamt-app log test (answered=6 failed=1 entries=19)
+activity.rs:330 entry_count → Some(0) — gate-covered: the same yamt-app log test
+activity.rs:330 entry_count → Some(1) — gate-covered: the same yamt-app log test

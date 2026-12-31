@@ -3,10 +3,11 @@
 //! changes prepared for a window of their own, its page or a failed job's opened in the browser, a failed job's log
 //! read, each row's open discussions read with every person's note, a discussion's whole thread read and answered, a
 //! text previewed as GitLab renders it, its assignees and reviewers added and removed, its description read as GitLab
-//! renders it, and the epics, issues and commits it links to looked up.
+//! renders it, the epics, issues and commits it links to looked up, and one person's activity on each row read.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+mod activity;
 mod check;
 mod conflict_count;
 mod description;
@@ -38,6 +39,10 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+pub use activity::{
+    ACTIVITY_BATCH, Activity, ActivityAnswer, ActivityEntry, CommentRole, ReadActivity,
+    RowActivity, read_activity, unread_activity,
+};
 pub use check::{CheckSummary, ConflictCheck, MergedPairs, check_conflicts};
 pub use description::{
     CellAlign, Description, DescriptionBlock, DescriptionCell, DescriptionImage, DescriptionInline,

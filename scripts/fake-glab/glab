@@ -167,7 +167,9 @@ draft_notes() {
 }
 
 # A merge request's links lookup with a field query starting "query MergeRequestLinks": graphql-links-<iids0>, the
-# field iids0=<JSON array> without its brackets, quotes and spaces, its commas as "-". Else merge requests'
+# field iids0=<JSON array> without its brackets, quotes and spaces, its commas as "-". Else merge requests' activity
+# with a field query starting "query MergeRequestActivity": graphql-activity-<the iids joined by "-">, with
+# -notes-<cursor> for a field notesAfter, then -labels-<cursor> for a field labelsAfter. Else merge requests'
 # discussions with a field iids=<JSON array>: graphql-discussions-<the iids joined by "-">, with
 # -after-<cursor> for a field discussionsAfter. Else the project's people with a field search=<text>:
 # graphql-people-<text>. Else a merge request's description with a field query starting
@@ -178,6 +180,18 @@ graphql() {
 	'query MergeRequestLinks'*)
 		name=$(field iids0 | sed 's/[][" ]//g; s/,/-/g')
 		reply "$scenario/graphql-links-$name" '200 OK'
+		;;
+	'query MergeRequestActivity'*)
+		name=$(field iids | sed 's/[][" ]//g; s/,/-/g')
+		notes=$(field notesAfter)
+		if [ -n "$notes" ]; then
+			name="$name-notes-$notes"
+		fi
+		labels=$(field labelsAfter)
+		if [ -n "$labels" ]; then
+			name="$name-labels-$labels"
+		fi
+		reply "$scenario/graphql-activity-$name" '200 OK'
 		;;
 	esac
 	iids=$(field iids)

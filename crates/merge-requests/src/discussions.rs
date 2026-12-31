@@ -208,9 +208,14 @@ pub fn unread_discussions(iids: &[MergeRequestIid], message: &str) -> Vec<RowDis
 
 /// The first `DISCUSSION_BATCH` distinct iids, in their order.
 fn batch(iids: &[MergeRequestIid]) -> Vec<MergeRequestIid> {
+    first_distinct(iids, DISCUSSION_BATCH)
+}
+
+/// The first `count` distinct iids, in their order: the batch one glab call reads.
+pub(crate) fn first_distinct(iids: &[MergeRequestIid], count: usize) -> Vec<MergeRequestIid> {
     let mut batch = Vec::new();
     for &iid in iids {
-        if batch.len() == DISCUSSION_BATCH {
+        if batch.len() == count {
             break;
         }
         if !batch.contains(&iid) {

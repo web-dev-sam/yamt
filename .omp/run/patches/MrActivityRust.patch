@@ -1,0 +1,3759 @@
+diff --git a/crates/merge-requests/AGENTS.md b/crates/merge-requests/AGENTS.md
+index ff048a7..007568d 100644
+--- a/crates/merge-requests/AGENTS.md
++++ b/crates/merge-requests/AGENTS.md
+@@ -19,3 +19,5 @@ A merge request's Reviewed marks (plan §2 #195; design `docs/slices/briefs/rang
+ A merge request's heading (plan §2 #199; design `docs/slices/briefs/mr-heading-design.md` option A): `RangeToOpen.names` is the `yamt_range::MergeRequestNames` `prepare_open` reads from the details query it already asks — `title`, `target` = `targetBranch`, and `source` as GitLab's merge-request page names it (`open.rs` `shown_source`, `app/presenters/merge_request_presenter.rb:118-126`): `sourceBranch` when `is_from_fork` is false, `<sourceProject.namespace.fullPath>:<sourceBranch>` for a fork, `(fork) <sourceBranch>` (`HIDDEN_FORK`) for a fork whose `sourceProject` GitLab does not send, never the bare branch; `require_branch_name` stays on the target only (the source is shown, never fetched). The shell passes the names as `--mr-title=`, `--mr-source=`, `--mr-target=`, so the changes window shows them offline (`tests/open.rs` `an_opened_merge_request_carries_its_title_and_branches`, `a_fork_s_source_is_its_namespace_then_its_branch`, `a_fork_gitlab_does_not_show_is_marked_as_a_fork`).
+ 
+ A merge request's changes found without its lock (request `docs/slices/request-unreviewed-flag.md`, design `docs/slices/briefs/unreviewed-flag-design.md` option A, §1.2): `open.rs` `merge_request_changes` is `prepare_open`'s steps up to `Resolved::resolve` — glab, `logged_in_project`, the details query, `fetch_unless_local`, the range resolved — and answers `MergeRequestChanges { to_open: RangeToOpen, resolved: yamt_range::Resolved }` (`lib.rs`); it takes no `range_dir`, so by its type it never tries the pair's lock and a window showing the range does not stop it. `prepare_open` is `merge_request_changes`, then `require_not_shown` on `changes.resolved` (`AlreadyOpen`), then `changes.to_open`. The terminal's `--diff=!<iid> --unreviewed` reads through it, listing `resolved` (`tests/open.rs` `the_changes_of_a_merge_request_another_window_shows_are_found_without_its_lock`, `the_changes_list_what_the_opened_window_lists`, `the_changes_of_a_merge_request_whose_head_is_only_on_gitlab_are_fetched_without_a_ref`).
++
++One person's activity on the shown rows (proposed plan §2 #212; request `docs/slices/request-mr-activity.md` rules 4–6, design `docs/slices/briefs/mr-activity-design.md` option A, §3; proposed RK84): `activity.rs` (the IPC types `RowActivity` (`iid`, `answer`), `ActivityAnswer` `read { entries }`/`glabMissing`/`notLoggedIn { detail }`/`failed { message }`, `ActivityEntry { at, what }`, `Activity` `commits { count, titles }`/`comment { role: CommentRole started|replied, place, text, page }`/`resolved { place, page }`/`approved`/`unapproved`/`requestedChanges`/`markedReady`/`markedDraft`/`editedTitle`/`editedDescription`/`reviewers { text }`/`assignees { text }`/`labels { added, removed }`; the shell's `ReadActivity { rows, pages }`; `ACTIVITY_BATCH` 10, measured logged in on 2026-12-31: 7.7–9.0 s for gitlab-org/gitlab's 10 busiest, under half of glab's deadline; `read_activity(repository, glab, username, iids)`: the first `ACTIVITY_BATCH` distinct iids (`discussions.rs` `first_distinct`, shared with the discussions read), glab missing → each `GlabMissing`, `logged_in_project` refused → each `NotLoggedIn`/`Failed`, one `glab api graphql` of `query.rs` `activity_args` (`query MergeRequestActivity`: a page of 100 notes, system notes included, and a page of 100 `resourceLabelEvents` per merge request), the batch failing or GitLab's `errors` → each `Failed` through `repository.refusal` (RK75); then each merge request with an unfinished connection alone (`-F iids=[<iid>] -F first=1`, `-f notesAfter=` only while its notes are unfinished, `-f labelsAfter=` only while its label events are; a finished connection's re-sent nodes ignored), at most `ACTIVITY_PAGES` (10) queries per merge request, more, a failing later page, a page without its cursor or an iid GitLab leaves out failing that row alone; `unread_activity` the same cut, each `Failed`). `activity/answer.rs` the answer's serde types and `parsed`; `activity/pages.rs` `every_page`; `activity/entries.rs` `person_entries`: only notes, resolves and label events whose username is the asked one, exactly — a non-system note → `comment` (`started` for the first non-system note of its `discussion.id` in the read, else `replied`; the place of that first note, new line else old, as `discussions/turn.rs` places a discussion; `page` only through `WebPage::note`), a discussion `resolvedBy` the person → one `resolved` at `resolvedAt` with its first note's place and page, label events grouped by identical `createdAt` (a null `label` skipped); `activity/kinds.rs` `system_activity`: by `systemNoteMetadata.action` — `commit`, `approved`, `unapproved`, `requested_changes`, `title` (exactly GitLab's `READY_NOTE` → ready, starting "marked this merge request as **draft**" → draft, else an edited title), `description`, `reviewer`, `assignee`; every other action (`discussion` "resolved all threads", `outdated`, `cross_reference`, `reviewed`, …) or none dropped; `activity/commits.rs` `commits_of`: the count of `added <N> commit(s)`, else the note is dropped and counted as `unreadable`, and each `li` (`dom_query`, titles unescaped) whose text is `<7–40 hex digits> - <title>`, never a range id, an `li` with markup (`from branch <code>…</code>`) or GitLab's one folded `1 earlier commit` (`commit_service.rb`). One `info` line per call: asked, answered, failed, entries, unreadable, pages, queries, score, limit — never a name, a body or an address (`activity/tests.rs`, `tests/activity.rs` on `tests/glab/mr-activity/`).
+diff --git a/crates/merge-requests/src/activity.rs b/crates/merge-requests/src/activity.rs
+new file mode 100644
+index 0000000..0b5070a
+--- /dev/null
++++ b/crates/merge-requests/src/activity.rs
+@@ -0,0 +1,348 @@
++use serde::Serialize;
++use specta::Type;
++use yamt_gitio::Glab;
++
++use crate::discussions::first_distinct;
++use crate::page::Complexity;
++use crate::project::{Project, ProjectRefusal};
++use crate::query::activity_args;
++use crate::{DiscussionPlace, GitLabRepository, MergeRequestIid, WebPage};
++
++use answer::parsed;
++use entries::{PersonEntries, person_entries};
++use pages::{every_page, not_sent};
++
++mod answer;
++mod commits;
++mod entries;
++mod kinds;
++mod pages;
++
++/// Merge requests read in one glab call. Logged in on gitlab-org/gitlab (glab 1.141.0, 2026-12-31), the activity
++/// query for the 10 open merge requests of design §1.3 took 7.7, 8.2 and 9.0 s (score 109 of 250, 749 kB; 6 of them
++/// had a second notes page). Under 10 s, half of glab's deadline, so 10 (`docs/slices/briefs/mr-activity-rust.md`
++/// step 1).
++pub const ACTIVITY_BATCH: usize = 10;
++/// The most activity queries per merge request; more fails that row.
++pub(crate) const ACTIVITY_PAGES: u32 = 10;
++
++/// One merge request's activity of one person, or why it was not read.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(rename_all = "camelCase")]
++pub struct RowActivity {
++    /// The merge request.
++    pub iid: MergeRequestIid,
++    /// The person's entries on it, or why there are none to show.
++    pub answer: ActivityAnswer,
++}
++
++/// How asking for a merge request's activity ended.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub enum ActivityAnswer {
++    /// Everything the person did on it that GitLab records, in no promised order.
++    Read {
++        /// The entries.
++        entries: Vec<ActivityEntry>,
++    },
++    /// glab is not found on PATH.
++    GlabMissing,
++    /// `glab auth status` failed.
++    NotLoggedIn {
++        /// glab's first line, which names the instance.
++        detail: String,
++    },
++    /// glab failed, timed out or answered something unexpected, in glab's or yamt's words.
++    Failed {
++        /// What went wrong.
++        message: String,
++    },
++}
++
++/// One thing the person did, and when.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(rename_all = "camelCase")]
++pub struct ActivityEntry {
++    /// When: GitLab's ISO 8601 time, as sent.
++    pub at: String,
++    /// What.
++    pub what: Activity,
++}
++
++/// What the person did on a merge request.
++#[derive(Clone, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(tag = "kind", rename_all = "camelCase")]
++pub enum Activity {
++    /// Pushed commits (GitLab's "added N commits" note, written by the pusher).
++    Commits {
++        /// All commits the push added, as its first line counts them.
++        count: u32,
++        /// The titles of the new commits the note lists, at most GitLab's ten.
++        titles: Vec<String>,
++    },
++    /// Wrote a comment, in any discussion.
++    Comment {
++        /// Whether it started its discussion.
++        role: CommentRole,
++        /// Where its discussion is.
++        place: DiscussionPlace,
++        /// Its raw body.
++        text: String,
++        /// Its page on GitLab; `None` when GitLab's `url` is not the one it builds for this note.
++        page: Option<WebPage>,
++    },
++    /// Resolved a discussion (GitLab keeps who resolved it last; an unresolve is recorded nowhere).
++    Resolved {
++        /// Where the discussion is.
++        place: DiscussionPlace,
++        /// The page of its first comment.
++        page: Option<WebPage>,
++    },
++    /// Approved the merge request.
++    Approved,
++    /// Revoked their approval.
++    Unapproved,
++    /// Requested changes.
++    RequestedChanges,
++    /// Marked the merge request as ready.
++    MarkedReady,
++    /// Marked the merge request as a draft.
++    MarkedDraft,
++    /// Changed the title.
++    EditedTitle,
++    /// Changed the description.
++    EditedDescription,
++    /// Changed the reviewers.
++    Reviewers {
++        /// GitLab's sentence, as sent ("requested review from @anna").
++        text: String,
++    },
++    /// Changed the assignees.
++    Assignees {
++        /// GitLab's sentence, as sent ("assigned to @anna").
++        text: String,
++    },
++    /// Added or removed labels at one second.
++    Labels {
++        /// The labels added, in GitLab's order.
++        added: Vec<String>,
++        /// The labels removed, in GitLab's order.
++        removed: Vec<String>,
++    },
++}
++
++/// Whether a comment started its discussion or answered in it.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Type)]
++#[serde(rename_all = "camelCase")]
++pub enum CommentRole {
++    /// The first comment of its discussion.
++    Started,
++    /// A later comment, in anyone's discussion.
++    Replied,
++}
++
++/// What the shell gets: the rows answered, and the pages it offers beside them.
++#[derive(Clone, Debug, PartialEq, Eq)]
++pub struct ReadActivity {
++    /// One per merge request answered, in the asked order.
++    pub rows: Vec<RowActivity>,
++    /// Every entry's page, once each per row.
++    pub pages: Vec<WebPage>,
++}
++
++/// Asks GitLab for the activity of `iids`, from the notes after the first cursor and the label events after the
++/// second, each only when given.
++pub(crate) type Fetch<'a> =
++    dyn FnMut(&[MergeRequestIid], Option<&str>, Option<&str>) -> Result<Vec<u8>, String> + 'a;
++
++/// One call's read and what its log line counts besides it.
++struct Answered {
++    read: ReadActivity,
++    /// The activity queries run: the batch's and each later page's.
++    queries: u32,
++    /// GitLab's score of the batch's query; `None` when it sent none.
++    complexity: Option<Complexity>,
++    /// The person's commit notes whose first line did not read as one.
++    unreadable: u32,
++}
++
++/// Answers the first `ACTIVITY_BATCH` distinct iids of `iids`, in their order, each once, with what `username` did
++/// on it; nothing only for an empty `iids` (then no glab run). The batch is one glab call; a merge request with more
++/// notes or label events than one page asks for its later pages alone. A failure of the login, the project or the
++/// batch's call answers each row with it; a failure of one merge request's later pages answers that row alone.
++#[must_use]
++pub fn read_activity(
++    repository: &GitLabRepository,
++    glab: Option<&Glab>,
++    username: &str,
++    iids: &[MergeRequestIid],
++) -> ReadActivity {
++    let asked = first_distinct(iids, ACTIVITY_BATCH);
++    let call = if asked.is_empty() {
++        Answered::of(Vec::new())
++    } else {
++        through_glab(repository, glab, username, &asked)
++    };
++    log_read(&call);
++    call.read
++}
++
++/// The same batch cut, each `Failed { message }`: for a window without a GitLab project.
++#[must_use]
++pub fn unread_activity(iids: &[MergeRequestIid], message: &str) -> Vec<RowActivity> {
++    let failed = ActivityAnswer::Failed {
++        message: message.to_owned(),
++    };
++    unanswered(&first_distinct(iids, ACTIVITY_BATCH), &failed)
++        .read
++        .rows
++}
++
++/// Each of `asked` answered `answer`, without a query.
++fn unanswered(asked: &[MergeRequestIid], answer: &ActivityAnswer) -> Answered {
++    let row = |&iid| RowActivity {
++        iid,
++        answer: answer.clone(),
++    };
++    Answered::of(asked.iter().map(row).collect())
++}
++
++fn through_glab(
++    repository: &GitLabRepository,
++    glab: Option<&Glab>,
++    username: &str,
++    asked: &[MergeRequestIid],
++) -> Answered {
++    let Some(glab) = glab else {
++        return unanswered(asked, &ActivityAnswer::GlabMissing);
++    };
++    let project = match repository.logged_in_project(glab) {
++        Ok(project) => project,
++        Err(refused) => return unanswered(asked, &refused.into()),
++    };
++    let root = repository.root();
++    let mut fetch =
++        |iids: &[MergeRequestIid], notes_after: Option<&str>, labels_after: Option<&str>| {
++            let args = activity_args(&project.full_path, iids, notes_after, labels_after);
++            let args: Vec<&str> = args.iter().map(String::as_str).collect();
++            glab.get(root, &args)
++        };
++    let batch_failed = |message| ActivityAnswer::from(repository.refusal(glab, message));
++    answered(asked, &project, username, &mut fetch, &batch_failed)
++}
++
++/// Each asked row from the batch's answer and its later pages; a failing batch answers each row
++/// `batch_failed(its words)`.
++fn answered(
++    asked: &[MergeRequestIid],
++    project: &Project,
++    username: &str,
++    fetch: &mut Fetch,
++    batch_failed: &dyn Fn(String) -> ActivityAnswer,
++) -> Answered {
++    let mut queries = 0;
++    let mut counted =
++        |iids: &[MergeRequestIid], notes_after: Option<&str>, labels_after: Option<&str>| {
++            queries += 1;
++            fetch(iids, notes_after, labels_after)
++        };
++    let first = match counted(asked, None, None).and_then(|json| parsed(&json)) {
++        Ok(first) => first,
++        Err(message) => {
++            return Answered {
++                queries,
++                ..unanswered(asked, &batch_failed(message))
++            };
++        }
++    };
++    let mut found = first.merge_requests;
++    let mut call = Answered {
++        complexity: first.complexity,
++        ..Answered::of(Vec::new())
++    };
++    for &iid in asked {
++        let gathered = found
++            .remove(&iid)
++            .ok_or_else(|| not_sent(iid))
++            .and_then(|node| every_page(iid, node, &mut counted));
++        let answer = match gathered {
++            Ok(gathered) => call.read_entries(person_entries(
++                username,
++                iid,
++                project,
++                gathered.notes,
++                gathered.label_events,
++            )),
++            Err(message) => ActivityAnswer::Failed { message },
++        };
++        call.read.rows.push(RowActivity { iid, answer });
++    }
++    call.queries = queries;
++    call
++}
++
++impl Answered {
++    /// `rows`, before any query.
++    fn of(rows: Vec<RowActivity>) -> Answered {
++        Answered {
++            read: ReadActivity {
++                rows,
++                pages: Vec::new(),
++            },
++            queries: 0,
++            complexity: None,
++            unreadable: 0,
++        }
++    }
++
++    /// A row's answer from the person's entries; the call keeps their pages and counts their unreadable notes.
++    fn read_entries(&mut self, person: PersonEntries) -> ActivityAnswer {
++        self.unreadable += person.unreadable;
++        self.read.pages.extend(person.pages);
++        ActivityAnswer::Read {
++            entries: person.entries,
++        }
++    }
++}
++
++/// Counts and GitLab's score only: never a name, a body or an address.
++fn log_read(call: &Answered) {
++    let rows = &call.read.rows;
++    let counts = rows.iter().filter_map(|row| entry_count(&row.answer));
++    let answered = counts.clone().count();
++    let entries: usize = counts.sum();
++    tracing::info!(
++        asked = rows.len(),
++        answered,
++        failed = rows.len() - answered,
++        entries,
++        unreadable = call.unreadable,
++        pages = call.read.pages.len(),
++        queries = call.queries,
++        score = call.complexity.map(|complexity| complexity.score),
++        limit = call.complexity.map(|complexity| complexity.limit),
++        "read one person's activity on merge requests"
++    );
++}
++
++/// The entries of a row read; `None` for a row not read.
++fn entry_count(answer: &ActivityAnswer) -> Option<usize> {
++    match answer {
++        ActivityAnswer::Read { entries } => Some(entries.len()),
++        ActivityAnswer::GlabMissing
++        | ActivityAnswer::NotLoggedIn { .. }
++        | ActivityAnswer::Failed { .. } => None,
++    }
++}
++
++impl From<ProjectRefusal> for ActivityAnswer {
++    fn from(refused: ProjectRefusal) -> ActivityAnswer {
++        match refused {
++            ProjectRefusal::NotLoggedIn { detail } => ActivityAnswer::NotLoggedIn { detail },
++            ProjectRefusal::Failed { message } => ActivityAnswer::Failed { message },
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests;
+diff --git a/crates/merge-requests/src/activity/answer.rs b/crates/merge-requests/src/activity/answer.rs
+new file mode 100644
+index 0000000..98599a3
+--- /dev/null
++++ b/crates/merge-requests/src/activity/answer.rs
+@@ -0,0 +1,116 @@
++use std::collections::BTreeMap;
++
++use serde::Deserialize;
++
++use crate::MergeRequestIid;
++use crate::page::{Complexity, Connection, NO_PROJECT, Nodes, graphql_data, merge_request_iid};
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct Data {
++    query_complexity: Option<Complexity>,
++    project: Option<ProjectNode>,
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++struct ProjectNode {
++    merge_requests: Option<Nodes<MergeRequestNode>>,
++}
++
++/// A merge request as the activity query asks for it: a page of its notes and a page of its label events.
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub(crate) struct MergeRequestNode {
++    iid: String,
++    pub notes: Connection<NoteNode>,
++    /// GitLab's schema lets it be null.
++    pub resource_label_events: Option<Connection<LabelEventNode>>,
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub(crate) struct NoteNode {
++    pub system: bool,
++    pub system_note_metadata: Option<SystemNoteMetadata>,
++    pub author: Option<UserName>,
++    pub body: String,
++    pub created_at: String,
++    pub url: Option<String>,
++    pub position: Option<PositionNode>,
++    pub discussion: Option<DiscussionNode>,
++}
++
++#[derive(Deserialize)]
++pub(crate) struct SystemNoteMetadata {
++    pub action: Option<String>,
++}
++
++#[derive(Deserialize)]
++pub(crate) struct UserName {
++    pub username: String,
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub(crate) struct PositionNode {
++    pub file_path: String,
++    pub new_line: Option<u32>,
++    pub old_line: Option<u32>,
++}
++
++/// The discussion a note is in, as every note of it carries it.
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub(crate) struct DiscussionNode {
++    pub id: String,
++    pub resolved_at: Option<String>,
++    pub resolved_by: Option<UserName>,
++}
++
++#[derive(Deserialize)]
++#[serde(rename_all = "camelCase")]
++pub(crate) struct LabelEventNode {
++    pub action: LabelAction,
++    pub created_at: String,
++    pub user: Option<UserName>,
++    /// `None` for a label deleted since.
++    pub label: Option<LabelTitle>,
++}
++
++/// GitLab's `ResourceLabelEventAction`.
++#[derive(Clone, Copy, Deserialize)]
++#[serde(rename_all = "UPPERCASE")]
++pub(crate) enum LabelAction {
++    Add,
++    Remove,
++}
++
++#[derive(Deserialize)]
++pub(crate) struct LabelTitle {
++    pub title: String,
++}
++
++/// One GraphQL answer of the activity query: each merge request by iid.
++pub(crate) struct Batch {
++    pub complexity: Option<Complexity>,
++    pub merge_requests: BTreeMap<MergeRequestIid, MergeRequestNode>,
++}
++
++/// `Err` holds GitLab's first error, or what yamt could not read.
++pub(crate) fn parsed(json: &[u8]) -> Result<Batch, String> {
++    let data: Data = graphql_data(json)?;
++    let nodes = data
++        .project
++        .and_then(|found| found.merge_requests)
++        .ok_or(NO_PROJECT)?
++        .nodes;
++    let mut merge_requests = BTreeMap::new();
++    for node in nodes {
++        merge_requests.insert(merge_request_iid(&node.iid)?, node);
++    }
++    Ok(Batch {
++        complexity: data.query_complexity,
++        merge_requests,
++    })
++}
+diff --git a/crates/merge-requests/src/activity/commits.rs b/crates/merge-requests/src/activity/commits.rs
+new file mode 100644
+index 0000000..2fe5722
+--- /dev/null
++++ b/crates/merge-requests/src/activity/commits.rs
+@@ -0,0 +1,115 @@
++use dom_query::{Document, NodeRef};
++
++use super::Activity;
++
++/// GitLab's first line of a commit note, `added <N> commit` or `added <N> commits`
++/// (`app/services/system_notes/commit_service.rb` `add_commits`).
++const ADDED: &str = "added ";
++const COMMIT: &str = "commit";
++const COMMITS: &str = "commits";
++const ID_TITLE_SEPARATOR: &str = " - ";
++/// The shortest id GitLab writes: older GitLab wrote `short_id`, today's the full SHA (`commit_service.rb`).
++const SHORTEST_ID: usize = 7;
++const LONGEST_ID: usize = 40;
++/// The summary `li` of one folded commit, `<sha> - 1 earlier commit` (`commit_service.rb` `truncated_new_commits`):
++/// the only summary line with one id and no markup.
++const ONE_EARLIER_COMMIT: &str = "1 earlier commit";
++
++/// The commits a commit note's body tells: the count of its first line, and the title of each `li` that is one new
++/// commit; `None` when the first line does not read so.
++pub(crate) fn commits_of(body: &str) -> Option<Activity> {
++    let count = added_count(body.lines().next()?)?;
++    let document = Document::fragment(body);
++    let mut titles = Vec::new();
++    if let Some(items) = document.try_select("li") {
++        for item in items.nodes() {
++            if let Some(title) = commit_title(item) {
++                titles.push(title);
++            }
++        }
++    }
++    Some(Activity::Commits { count, titles })
++}
++
++fn added_count(line: &str) -> Option<u32> {
++    let (count, word) = line.strip_prefix(ADDED)?.split_once(' ')?;
++    if word != COMMIT && word != COMMITS {
++        return None;
++    }
++    count.parse().ok()
++}
++
++/// `<id> - <title>`, its title unescaped; `None` for a summary line: a range of ids, markup (the existing commits'
++/// `from branch <code>…</code>`), or one folded commit.
++fn commit_title(item: &NodeRef) -> Option<String> {
++    if !item.element_children().is_empty() {
++        return None;
++    }
++    let text = item.text();
++    let (id, title) = text.split_once(ID_TITLE_SEPARATOR)?;
++    let is_commit = is_commit_id(id) && title != ONE_EARLIER_COMMIT;
++    is_commit.then(|| title.to_owned())
++}
++
++fn is_commit_id(id: &str) -> bool {
++    (SHORTEST_ID..=LONGEST_ID).contains(&id.len()) && id.chars().all(|c| c.is_ascii_hexdigit())
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const ONE_COMMIT: &str = "added 1 commit\n\n<ul><li>d8c9751ce12f91e6f594feae2cac720976f12049 - Apply 1 \
++        suggestion(s) to 1 file(s)</li></ul>\n\n[Compare with previous version](/gitlab-org/gitlab/-/merge_requests/\
++        287739/diffs?diff_id=2312932420&start_sha=1464fc2f4c701f4a2b01f24bd180819413ba7f2e)";
++    const TWO_COMMITS: &str = "added 2 commits\n\n<ul><li>63bdd1769427e58e683a943f9dedf7fef63a2c3a - fix: return \
++        only matching group-site deployments for scoped lookups</li><li>d4b50ab5ba765e262ba20513e1a9009529afb5d6 - \
++        fix: list only Pages-bearing children in child_names</li></ul>\n\n[Compare with previous version](…)";
++
++    fn commits(count: u32, titles: &[&str]) -> Activity {
++        let titles = titles.iter().map(|&title| title.to_owned()).collect();
++        Activity::Commits { count, titles }
++    }
++
++    #[test]
++    fn summary_lines_are_not_commits_and_titles_are_unescaped() {
++        let folded = "added 15 commits\n\n<ul>\
++            <li>1111111111111111111111111111111111111111...2222222222222222222222222222222222222222 - 2 commits from \
++            branch <code>main</code></li>\
++            <li>3333333333333333333333333333333333333333 - 1 commit from branch <code>main</code></li>\
++            <li>4444444444444444444444444444444444444444..5555555555555555555555555555555555555555 - 2 earlier \
++            commits</li>\
++            <li>6666666666666666666666666666666666666666 - 1 earlier commit</li>\
++            <li>abc1234 - Sort cards &amp; lists by due date</li>\
++            <li>abc123 - six digits are no id</li>\
++            <li>abcdefg - g is no hex digit</li>\
++            <li>7777777777777777777777777777777777777777 - Escape &lt;b&gt; in titles</li></ul>";
++
++        assert_eq!(
++            commits_of(ONE_COMMIT),
++            Some(commits(1, &["Apply 1 suggestion(s) to 1 file(s)"]))
++        );
++        let two = [
++            "fix: return only matching group-site deployments for scoped lookups",
++            "fix: list only Pages-bearing children in child_names",
++        ];
++        assert_eq!(commits_of(TWO_COMMITS), Some(commits(2, &two)));
++        let listed = ["Sort cards & lists by due date", "Escape <b> in titles"];
++        assert_eq!(commits_of(folded), Some(commits(15, &listed)));
++    }
++
++    #[test]
++    fn an_unreadable_commit_line_drops_the_note() {
++        let unreadable = [
++            "added a commit\n\n<ul><li>abc1234 - Title</li></ul>",
++            "added 2 changes\n\n<ul><li>abc1234 - Title</li></ul>",
++            "pushed 1 commit\n\n<ul><li>abc1234 - Title</li></ul>",
++            "added 1 commit and more",
++            "",
++        ];
++        for body in unreadable {
++            assert_eq!(commits_of(body), None, "{body:?}");
++        }
++        assert_eq!(commits_of("added 3 commits"), Some(commits(3, &[])));
++    }
++}
+diff --git a/crates/merge-requests/src/activity/entries.rs b/crates/merge-requests/src/activity/entries.rs
+new file mode 100644
+index 0000000..80dc7da
+--- /dev/null
++++ b/crates/merge-requests/src/activity/entries.rs
+@@ -0,0 +1,216 @@
++use std::collections::BTreeMap;
++
++use crate::project::Project;
++use crate::{DiscussionPlace, MergeRequestIid, WebPage};
++
++use super::answer::{
++    DiscussionNode, LabelAction, LabelEventNode, NoteNode, PositionNode, UserName,
++};
++use super::kinds::{COMMIT_ACTION, system_activity};
++use super::{Activity, ActivityEntry, CommentRole};
++
++/// One person's entries on one merge request, the pages they link, and their commit notes yamt could not read.
++#[derive(Default)]
++pub(super) struct PersonEntries {
++    pub entries: Vec<ActivityEntry>,
++    /// Each entry's page once.
++    pub pages: Vec<WebPage>,
++    pub unreadable: u32,
++}
++
++/// Where a discussion is and the page of its first comment: its first non-system note's.
++#[derive(Clone)]
++struct Starter {
++    place: DiscussionPlace,
++    page: Option<WebPage>,
++}
++
++/// Labels the person changed at one second.
++struct LabelGroup {
++    at: String,
++    added: Vec<String>,
++    removed: Vec<String>,
++}
++
++/// What `username` did on merge request `iid`, from all its notes (oldest first) and label events: their comments
++/// and the discussions they resolved, their system notes GitLab names a shown kind, their label events by second.
++pub(super) fn person_entries(
++    username: &str,
++    iid: MergeRequestIid,
++    project: &Project,
++    notes: Vec<NoteNode>,
++    label_events: Vec<LabelEventNode>,
++) -> PersonEntries {
++    let mut found = PersonEntries::default();
++    let mut starters = BTreeMap::new();
++    for note in notes {
++        if note.system {
++            system_entry(username, note, &mut found);
++        } else {
++            comment_entries(username, iid, project, note, &mut starters, &mut found);
++        }
++    }
++    found.entries.extend(label_entries(username, label_events));
++    found
++}
++
++fn is_by(user: Option<&UserName>, username: &str) -> bool {
++    user.is_some_and(|user| user.username == username)
++}
++
++fn system_entry(username: &str, note: NoteNode, found: &mut PersonEntries) {
++    if !is_by(note.author.as_ref(), username) {
++        return;
++    }
++    let action = note
++        .system_note_metadata
++        .and_then(|metadata| metadata.action);
++    match system_activity(action.as_deref(), &note.body) {
++        Some(what) => found.entries.push(ActivityEntry {
++            at: note.created_at,
++            what,
++        }),
++        None if action.as_deref() == Some(COMMIT_ACTION) => found.unreadable += 1,
++        None => {}
++    }
++}
++
++/// The person's comment, when `note` is theirs, and their resolve of its discussion, when `note` starts it.
++/// `starters` holds each discussion seen so far: a note of a discussion not in it starts that discussion.
++fn comment_entries(
++    username: &str,
++    iid: MergeRequestIid,
++    project: &Project,
++    note: NoteNode,
++    starters: &mut BTreeMap<String, Starter>,
++    found: &mut PersonEntries,
++) {
++    let page = note_page(project, iid, note.url.as_deref());
++    let seen = note
++        .discussion
++        .as_ref()
++        .and_then(|discussion| starters.get(&discussion.id));
++    let (role, starter) = if let Some(starter) = seen {
++        (CommentRole::Replied, starter.clone())
++    } else {
++        let starter = Starter {
++            place: place_of(note.position),
++            page: page.clone(),
++        };
++        if let Some(discussion) = &note.discussion {
++            starters.insert(discussion.id.clone(), starter.clone());
++            resolved_entry(username, discussion, &starter, found);
++        }
++        (CommentRole::Started, starter)
++    };
++    if !is_by(note.author.as_ref(), username) {
++        return;
++    }
++    found.offer(page.clone());
++    let what = Activity::Comment {
++        role,
++        place: starter.place,
++        text: note.body,
++        page,
++    };
++    found.entries.push(ActivityEntry {
++        at: note.created_at,
++        what,
++    });
++}
++
++/// One `Resolved` when the person resolved `discussion`; GitLab sends it on each of its notes, so it is read from the
++/// first only.
++fn resolved_entry(
++    username: &str,
++    discussion: &DiscussionNode,
++    starter: &Starter,
++    found: &mut PersonEntries,
++) {
++    let Some(at) = &discussion.resolved_at else {
++        return;
++    };
++    if !is_by(discussion.resolved_by.as_ref(), username) {
++        return;
++    }
++    found.offer(starter.page.clone());
++    let what = Activity::Resolved {
++        place: starter.place.clone(),
++        page: starter.page.clone(),
++    };
++    found.entries.push(ActivityEntry {
++        at: at.clone(),
++        what,
++    });
++}
++
++/// The person's label events, one `Labels` per second, in GitLab's order; a deleted label is skipped.
++fn label_entries(username: &str, label_events: Vec<LabelEventNode>) -> Vec<ActivityEntry> {
++    let mut groups: Vec<LabelGroup> = Vec::new();
++    for event in label_events {
++        if !is_by(event.user.as_ref(), username) {
++            continue;
++        }
++        let Some(label) = event.label else {
++            continue;
++        };
++        if let Some(group) = groups.iter_mut().find(|group| group.at == event.created_at) {
++            group.add(event.action, label.title);
++        } else {
++            let mut group = LabelGroup {
++                at: event.created_at,
++                added: Vec::new(),
++                removed: Vec::new(),
++            };
++            group.add(event.action, label.title);
++            groups.push(group);
++        }
++    }
++    groups.into_iter().map(LabelGroup::entry).collect()
++}
++
++impl LabelGroup {
++    fn add(&mut self, action: LabelAction, title: String) {
++        match action {
++            LabelAction::Add => self.added.push(title),
++            LabelAction::Remove => self.removed.push(title),
++        }
++    }
++
++    fn entry(self) -> ActivityEntry {
++        ActivityEntry {
++            at: self.at,
++            what: Activity::Labels {
++                added: self.added,
++                removed: self.removed,
++            },
++        }
++    }
++}
++
++impl PersonEntries {
++    fn offer(&mut self, page: Option<WebPage>) {
++        let Some(page) = page else {
++            return;
++        };
++        if !self.pages.contains(&page) {
++            self.pages.push(page);
++        }
++    }
++}
++
++/// As the discussions read places a discussion (`discussions/turn.rs` `place_of`): the new line, else the old.
++fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
++    match position {
++        None => DiscussionPlace::Overview,
++        Some(position) => DiscussionPlace::File {
++            path: position.file_path,
++            line: position.new_line.or(position.old_line),
++        },
++    }
++}
++
++/// A note's page: GitLab's `url` only when it is the one GitLab builds for this note (`WebPage::note`).
++fn note_page(project: &Project, iid: MergeRequestIid, url: Option<&str>) -> Option<WebPage> {
++    WebPage::note(project.web_origin.as_deref()?, &project.web_path, iid, url?)
++}
+diff --git a/crates/merge-requests/src/activity/kinds.rs b/crates/merge-requests/src/activity/kinds.rs
+new file mode 100644
+index 0000000..2ffdd91
+--- /dev/null
++++ b/crates/merge-requests/src/activity/kinds.rs
+@@ -0,0 +1,120 @@
++use super::Activity;
++use super::commits::commits_of;
++
++/// `systemNoteMetadata.action` of a pushed commit's note.
++pub(crate) const COMMIT_ACTION: &str = "commit";
++/// GitLab's `READY_NOTE` (`app/services/system_notes/merge_requests_service.rb`), the whole body of a `title` note.
++const MARKED_READY: &str = "marked this merge request as **ready**";
++/// The start of `handle_merge_request_draft`'s body (`merge_requests_service.rb`), also `… **draft** from <commit>`.
++const MARKED_DRAFT: &str = "marked this merge request as **draft**";
++
++/// What a person's system note says they did, by GitLab's `action` and, for a title, its text; `None` for a kind
++/// not shown (`discussion` "resolved all threads", `outdated`, `cross_reference`, …), no action, or a commit note
++/// whose first line does not read as one.
++pub(crate) fn system_activity(action: Option<&str>, body: &str) -> Option<Activity> {
++    match action? {
++        COMMIT_ACTION => commits_of(body),
++        "approved" => Some(Activity::Approved),
++        "unapproved" => Some(Activity::Unapproved),
++        "requested_changes" => Some(Activity::RequestedChanges),
++        "title" => Some(title_activity(body)),
++        "description" => Some(Activity::EditedDescription),
++        "reviewer" => Some(Activity::Reviewers {
++            text: body.to_owned(),
++        }),
++        "assignee" => Some(Activity::Assignees {
++            text: body.to_owned(),
++        }),
++        _ => None,
++    }
++}
++
++/// GitLab writes ready, draft and a changed title under one action; only the text tells them apart.
++fn title_activity(body: &str) -> Activity {
++    if body == MARKED_READY {
++        Activity::MarkedReady
++    } else if body.starts_with(MARKED_DRAFT) {
++        Activity::MarkedDraft
++    } else {
++        Activity::EditedTitle
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    const TITLE_CHANGE: &str = r#"<p>changed title from <code class="idiff"><span class="idiff left deletion">Draft: </span>Scope Pages namespace lookups to the request path<span class="idiff right deletion"> [ci skip]</span></code> to <code class="idiff">Scope Pages namespace lookups to the request path</code></p>"#;
++
++    #[test]
++    fn ready_draft_and_title_edits_are_told_apart_by_their_text() {
++        let title = |body| system_activity(Some("title"), body);
++
++        assert_eq!(title(MARKED_READY), Some(Activity::MarkedReady));
++        assert_eq!(title(MARKED_DRAFT), Some(Activity::MarkedDraft));
++        let draft_from_commit = "marked this merge request as **draft** from 63bdd176";
++        assert_eq!(title(draft_from_commit), Some(Activity::MarkedDraft));
++        assert_eq!(title(TITLE_CHANGE), Some(Activity::EditedTitle));
++        let ready_and_more = "marked this merge request as **ready** again";
++        assert_eq!(title(ready_and_more), Some(Activity::EditedTitle));
++    }
++
++    #[test]
++    fn each_kept_action_is_its_kind() {
++        let kind = |action, body| system_activity(Some(action), body);
++
++        assert_eq!(
++            kind("approved", "approved this merge request"),
++            Some(Activity::Approved)
++        );
++        assert_eq!(
++            kind("unapproved", "unapproved this merge request"),
++            Some(Activity::Unapproved)
++        );
++        assert_eq!(
++            kind("requested_changes", "requested changes"),
++            Some(Activity::RequestedChanges)
++        );
++        assert_eq!(
++            kind("description", "changed the description"),
++            Some(Activity::EditedDescription)
++        );
++        let reviewers = "requested review from @GitLabDuo and @duo-security-review-gitlab-org";
++        let reviewers_kind = Activity::Reviewers {
++            text: reviewers.to_owned(),
++        };
++        assert_eq!(kind("reviewer", reviewers), Some(reviewers_kind));
++        let assignees_kind = Activity::Assignees {
++            text: "assigned to @rfarber".to_owned(),
++        };
++        assert_eq!(
++            kind("assignee", "assigned to @rfarber"),
++            Some(assignees_kind)
++        );
++        let commits = Activity::Commits {
++            count: 1,
++            titles: vec!["Title".to_owned()],
++        };
++        let commit_body = "added 1 commit\n\n<ul><li>abc1234 - Title</li></ul>";
++        assert_eq!(kind(COMMIT_ACTION, commit_body), Some(commits));
++    }
++
++    #[test]
++    fn resolved_all_threads_is_dropped() {
++        let dropped = [
++            (Some("discussion"), "resolved all threads"),
++            (
++                Some("outdated"),
++                "changed this line in version 2 of the diff",
++            ),
++            (Some("cross_reference"), "mentioned in issue #12"),
++            (Some("duo_agent_started"), "started a Duo agent"),
++            (Some("duo_agent_completed"), "Duo agent completed"),
++            (Some("reviewed"), "left review comments"),
++            (None, "approved this merge request"),
++        ];
++        for (action, body) in dropped {
++            assert_eq!(system_activity(action, body), None, "{action:?}");
++        }
++    }
++}
+diff --git a/crates/merge-requests/src/activity/pages.rs b/crates/merge-requests/src/activity/pages.rs
+new file mode 100644
+index 0000000..7afd906
+--- /dev/null
++++ b/crates/merge-requests/src/activity/pages.rs
+@@ -0,0 +1,85 @@
++use crate::MergeRequestIid;
++use crate::page::Connection;
++
++use super::answer::{LabelEventNode, MergeRequestNode, NoteNode, parsed};
++use super::{ACTIVITY_PAGES, Fetch};
++
++const TOO_MANY_NOTES: &str = "more than 1,000 notes";
++const NO_CURSOR: &str =
++    "GitLab says more notes or label events follow, but sent no cursor for them";
++
++/// Every note and label event of one merge request, oldest note first.
++pub(super) struct Gathered {
++    pub notes: Vec<NoteNode>,
++    pub label_events: Vec<LabelEventNode>,
++}
++
++/// The discussions read's words for a merge request GitLab's answer leaves out.
++pub(super) fn not_sent(iid: MergeRequestIid) -> String {
++    format!("GitLab sent no merge request !{}", iid.0)
++}
++
++/// `first` and each later page of merge request `iid`'s notes and label events, at most `ACTIVITY_PAGES` queries.
++/// A later page is asked with the cursor of each connection still unfinished; a finished connection's answer starts
++/// over without a cursor, so it is not read again.
++pub(super) fn every_page(
++    iid: MergeRequestIid,
++    first: MergeRequestNode,
++    fetch: &mut Fetch,
++) -> Result<Gathered, String> {
++    let mut notes = Vec::new();
++    let mut label_events = Vec::new();
++    let mut notes_after = read_page(first.notes, &mut notes)?;
++    let mut labels_after = read_labels(first.resource_label_events, &mut label_events)?;
++    let mut pages = 1;
++    while notes_after.is_some() || labels_after.is_some() {
++        if pages == ACTIVITY_PAGES {
++            return Err(TOO_MANY_NOTES.to_owned());
++        }
++        let later =
++            merge_request_page(iid, notes_after.as_deref(), labels_after.as_deref(), fetch)?;
++        pages += 1;
++        if notes_after.is_some() {
++            notes_after = read_page(later.notes, &mut notes)?;
++        }
++        if labels_after.is_some() {
++            labels_after = read_labels(later.resource_label_events, &mut label_events)?;
++        }
++    }
++    Ok(Gathered {
++        notes,
++        label_events,
++    })
++}
++
++/// Merge request `iid` as the activity query for `[iid]` answers it, after the cursors given.
++fn merge_request_page(
++    iid: MergeRequestIid,
++    notes_after: Option<&str>,
++    labels_after: Option<&str>,
++    fetch: &mut Fetch,
++) -> Result<MergeRequestNode, String> {
++    let mut batch = fetch(&[iid], notes_after, labels_after).and_then(|json| parsed(&json))?;
++    batch
++        .merge_requests
++        .remove(&iid)
++        .ok_or_else(|| not_sent(iid))
++}
++
++/// Adds `page`'s nodes to `read`; the cursor of the page after it, `None` after the last.
++fn read_page<T>(page: Connection<T>, read: &mut Vec<T>) -> Result<Option<String>, String> {
++    read.extend(page.nodes);
++    match (page.page_info.has_next_page, page.page_info.end_cursor) {
++        (false, _) => Ok(None),
++        (true, Some(cursor)) => Ok(Some(cursor)),
++        (true, None) => Err(NO_CURSOR.to_owned()),
++    }
++}
++
++/// `read_page` for label events, which GitLab may send as null: then none, and none follow.
++fn read_labels(
++    page: Option<Connection<LabelEventNode>>,
++    read: &mut Vec<LabelEventNode>,
++) -> Result<Option<String>, String> {
++    page.map_or(Ok(None), |page| read_page(page, read))
++}
+diff --git a/crates/merge-requests/src/activity/tests.rs b/crates/merge-requests/src/activity/tests.rs
+new file mode 100644
+index 0000000..3757058
+--- /dev/null
++++ b/crates/merge-requests/src/activity/tests.rs
+@@ -0,0 +1,505 @@
++use serde_json::{Value, json};
++
++use super::*;
++use crate::discussions::sample::{answer, iids, project};
++
++const SAM: &str = "sam";
++const NOTE_PAGE: &str = "https://gitlab.example/taskboard/taskboard/-/merge_requests/1#note_";
++
++/// Note `n` on merge request 1 by `author`, in discussion `discussion`, at second `n`.
++fn note(author: Option<&str>, n: u32, discussion: &str) -> Value {
++    json!({
++        "system": false,
++        "systemNoteMetadata": null,
++        "author": author.map(|username| json!({ "username": username })),
++        "body": format!("note {n}"),
++        "createdAt": at(n),
++        "url": format!("{NOTE_PAGE}{n}"),
++        "position": null,
++        "discussion": { "id": discussion, "resolvedAt": null, "resolvedBy": null },
++    })
++}
++
++fn system_note(author: &str, n: u32, action: &str, body: &str) -> Value {
++    let mut system = note(Some(author), n, &format!("system-{n}"));
++    system["system"] = json!(true);
++    system["systemNoteMetadata"] = json!({ "action": action });
++    system["body"] = json!(body);
++    system
++}
++
++fn on_file(mut note: Value) -> Value {
++    note["position"] = json!({ "filePath": "src/card.ts", "newLine": null, "oldLine": 4 });
++    note
++}
++
++fn resolved_by(mut note: Value, username: &str, n: u32) -> Value {
++    note["discussion"]["resolvedAt"] = json!(at(n));
++    note["discussion"]["resolvedBy"] = json!({ "username": username });
++    note
++}
++
++fn label_event(user: &str, action: &str, n: u32, title: Option<&str>) -> Value {
++    json!({
++        "action": action,
++        "createdAt": at(n),
++        "user": { "username": user },
++        "label": title.map(|title| json!({ "title": title })),
++    })
++}
++
++fn at(n: u32) -> String {
++    format!("2026-12-30T10:00:{n:02}Z")
++}
++
++fn page_of(n: u32) -> Option<WebPage> {
++    let project = project();
++    WebPage::note(
++        project.web_origin.as_deref()?,
++        &project.web_path,
++        MergeRequestIid(1),
++        &format!("{NOTE_PAGE}{n}"),
++    )
++}
++
++fn connection(nodes: &[Value], next: Option<&str>) -> Value {
++    json!({ "pageInfo": { "hasNextPage": next.is_some(), "endCursor": next }, "nodes": nodes })
++}
++
++fn merge_request(iid: u32, notes: Value, label_events: Value) -> Value {
++    let mut node = json!({ "iid": iid.to_string() });
++    node["notes"] = notes;
++    node["resourceLabelEvents"] = label_events;
++    node
++}
++
++/// Merge request 1 with `notes` and `label_events`, each on one page.
++fn one_page(notes: &[Value], label_events: &[Value]) -> Value {
++    merge_request(1, connection(notes, None), connection(label_events, None))
++}
++
++fn as_failed(message: String) -> ActivityAnswer {
++    ActivityAnswer::Failed { message }
++}
++
++fn failed(message: &str) -> ActivityAnswer {
++    as_failed(message.to_owned())
++}
++
++/// A fake glab call's answer for `(iids, notes_after, labels_after)`.
++type Reply = dyn Fn(&[MergeRequestIid], Option<&str>, Option<&str>) -> Result<Vec<u8>, String>;
++/// A call made: `(iids, notes_after, labels_after)`.
++type Call = (Vec<u32>, Option<String>, Option<String>);
++
++/// `answered` for `asked` and `username`, each call answered by `reply`; the calls made.
++fn answered_by(asked: &[u32], username: &str, reply: &Reply) -> (Answered, Vec<Call>) {
++    let mut calls = Vec::new();
++    let mut fetch = |iids: &[MergeRequestIid], notes: Option<&str>, labels: Option<&str>| {
++        let numbers = iids.iter().map(|iid| iid.0).collect();
++        calls.push((numbers, notes.map(str::to_owned), labels.map(str::to_owned)));
++        reply(iids, notes, labels)
++    };
++    let call = answered(&iids(asked), &project(), username, &mut fetch, &as_failed);
++    (call, calls)
++}
++
++/// The entries `username` gets on merge request 1 when the batch answers `node`.
++fn entries_of(username: &str, node: Value) -> Vec<ActivityEntry> {
++    let reply = move |_: &[MergeRequestIid], _: Option<&str>, _: Option<&str>| {
++        Ok(answer(std::slice::from_ref(&node)))
++    };
++    let (call, _) = answered_by(&[1], username, &reply);
++    let [row] = call.read.rows.as_slice() else {
++        panic!("not one row: {:?}", call.read.rows);
++    };
++    let ActivityAnswer::Read { entries } = &row.answer else {
++        panic!("not read: {row:?}");
++    };
++    entries.clone()
++}
++
++fn entry(n: u32, what: Activity) -> ActivityEntry {
++    ActivityEntry { at: at(n), what }
++}
++
++fn comment(role: CommentRole, place: DiscussionPlace, n: u32) -> Activity {
++    Activity::Comment {
++        role,
++        place,
++        text: format!("note {n}"),
++        page: page_of(n),
++    }
++}
++
++fn file() -> DiscussionPlace {
++    DiscussionPlace::File {
++        path: "src/card.ts".to_owned(),
++        line: Some(4),
++    }
++}
++
++fn labels(added: &[&str], removed: &[&str]) -> Activity {
++    let owned = |titles: &[&str]| titles.iter().map(|&title| title.to_owned()).collect();
++    Activity::Labels {
++        added: owned(added),
++        removed: owned(removed),
++    }
++}
++
++#[test]
++fn only_the_persons_notes_and_events_are_kept() {
++    let notes = [
++        note(Some("anna"), 1, "d1"),
++        note(Some(SAM), 2, "d2"),
++        note(None, 3, "d3"),
++        system_note("anna", 4, "approved", "approved this merge request"),
++        system_note(SAM, 5, "approved", "approved this merge request"),
++        resolved_by(note(Some("ben"), 6, "d6"), "anna", 7),
++    ];
++    let events = [
++        label_event("anna", "ADD", 8, Some("bug")),
++        label_event(SAM, "ADD", 9, Some("ui")),
++    ];
++
++    let entries = entries_of(SAM, one_page(&notes, &events));
++
++    let expected = [
++        entry(
++            2,
++            comment(CommentRole::Started, DiscussionPlace::Overview, 2),
++        ),
++        entry(5, Activity::Approved),
++        entry(9, labels(&["ui"], &[])),
++    ];
++    assert_eq!(entries, expected);
++    let annas = entries_of("anna", one_page(&notes, &events));
++    let anna_kinds = [
++        entry(
++            1,
++            comment(CommentRole::Started, DiscussionPlace::Overview, 1),
++        ),
++        entry(4, Activity::Approved),
++        entry(
++            7,
++            Activity::Resolved {
++                place: DiscussionPlace::Overview,
++                page: page_of(6),
++            },
++        ),
++        entry(8, labels(&["bug"], &[])),
++    ];
++    assert_eq!(annas, anna_kinds);
++    assert_eq!(entries_of("Sam", one_page(&notes, &events)), Vec::new());
++}
++
++#[test]
++fn label_events_group_by_user_and_second() {
++    let events = [
++        label_event(SAM, "ADD", 1, Some("ui")),
++        label_event("anna", "ADD", 1, Some("bug")),
++        label_event(SAM, "REMOVE", 1, Some("draft")),
++        label_event(SAM, "ADD", 1, None),
++        label_event(SAM, "ADD", 2, Some("frontend")),
++        label_event(SAM, "ADD", 1, Some("ux")),
++        label_event(SAM, "REMOVE", 3, None),
++    ];
++
++    let entries = entries_of(SAM, one_page(&[], &events));
++
++    let expected = [
++        entry(1, labels(&["ui", "ux"], &["draft"])),
++        entry(2, labels(&["frontend"], &[])),
++    ];
++    assert_eq!(entries, expected);
++}
++
++#[test]
++fn a_reply_in_anothers_thread_is_replied() {
++    let notes = [
++        on_file(note(Some("anna"), 1, "d1")),
++        system_note(
++            SAM,
++            2,
++            "outdated",
++            "changed this line in version 2 of the diff",
++        ),
++        note(Some(SAM), 3, "d1"),
++        note(Some(SAM), 4, "d4"),
++        note(Some(SAM), 5, "d4"),
++    ];
++
++    let entries = entries_of(SAM, one_page(&notes, &[]));
++
++    let expected = [
++        entry(3, comment(CommentRole::Replied, file(), 3)),
++        entry(
++            4,
++            comment(CommentRole::Started, DiscussionPlace::Overview, 4),
++        ),
++        entry(
++            5,
++            comment(CommentRole::Replied, DiscussionPlace::Overview, 5),
++        ),
++    ];
++    assert_eq!(entries, expected);
++}
++
++#[test]
++fn a_thread_resolved_by_the_person_is_one_resolved_entry_with_its_first_notes_place() {
++    let notes = [
++        resolved_by(on_file(note(Some("ben"), 1, "d1")), SAM, 9),
++        resolved_by(note(Some("anna"), 2, "d1"), SAM, 9),
++        resolved_by(note(Some(SAM), 3, "d1"), SAM, 9),
++        resolved_by(note(Some("ben"), 4, "d4"), "anna", 8),
++        system_note(SAM, 9, "discussion", "resolved all threads"),
++    ];
++    let node = one_page(&notes, &[]);
++    let reply = move |_: &[MergeRequestIid], _: Option<&str>, _: Option<&str>| {
++        Ok(answer(std::slice::from_ref(&node)))
++    };
++
++    let (call, _) = answered_by(&[1], SAM, &reply);
++
++    let resolved = Activity::Resolved {
++        place: file(),
++        page: page_of(1),
++    };
++    let expected = [
++        entry(9, resolved),
++        entry(3, comment(CommentRole::Replied, file(), 3)),
++    ];
++    let rows = [RowActivity {
++        iid: MergeRequestIid(1),
++        answer: ActivityAnswer::Read {
++            entries: expected.to_vec(),
++        },
++    }];
++    assert_eq!(call.read.rows, rows);
++    let pages: Vec<WebPage> = [page_of(1), page_of(3)].into_iter().flatten().collect();
++    assert_eq!(call.read.pages, pages);
++}
++
++#[test]
++fn a_finished_connection_is_not_read_again() {
++    let first = merge_request(
++        1,
++        connection(&[note(Some(SAM), 1, "d1")], Some("n-2")),
++        connection(&[label_event(SAM, "ADD", 2, Some("ui"))], None),
++    );
++    let restarted_labels = connection(&[label_event(SAM, "ADD", 2, Some("ui"))], Some("l-2"));
++    let second = merge_request(
++        1,
++        connection(&[note(Some(SAM), 3, "d1")], None),
++        restarted_labels,
++    );
++    let reply = move |_: &[MergeRequestIid], notes: Option<&str>, _: Option<&str>| match notes {
++        None => Ok(answer(std::slice::from_ref(&first))),
++        Some(_) => Ok(answer(std::slice::from_ref(&second))),
++    };
++
++    let (call, calls) = answered_by(&[1], SAM, &reply);
++
++    let expected = [
++        entry(
++            1,
++            comment(CommentRole::Started, DiscussionPlace::Overview, 1),
++        ),
++        entry(
++            3,
++            comment(CommentRole::Replied, DiscussionPlace::Overview, 3),
++        ),
++        entry(2, labels(&["ui"], &[])),
++    ];
++    let ActivityAnswer::Read { entries } = &call.read.rows[0].answer else {
++        panic!("not read: {:?}", call.read.rows);
++    };
++    assert_eq!(entries, &expected);
++    let asked = [
++        (vec![1], None, None),
++        (vec![1], Some("n-2".to_owned()), None),
++    ];
++    assert_eq!(calls, asked);
++    assert_eq!(call.queries, 2);
++}
++
++#[test]
++fn unfinished_label_events_alone_ask_with_their_cursor_alone() {
++    let first = merge_request(
++        1,
++        connection(&[note(Some(SAM), 1, "d1")], None),
++        connection(&[label_event(SAM, "ADD", 2, Some("ui"))], Some("l-2")),
++    );
++    let second = merge_request(
++        1,
++        connection(&[note(Some(SAM), 1, "d1")], Some("n-2")),
++        connection(&[label_event(SAM, "REMOVE", 3, Some("ui"))], None),
++    );
++    let reply = move |_: &[MergeRequestIid], _: Option<&str>, labels: Option<&str>| match labels {
++        None => Ok(answer(std::slice::from_ref(&first))),
++        Some(_) => Ok(answer(std::slice::from_ref(&second))),
++    };
++
++    let (call, calls) = answered_by(&[1], SAM, &reply);
++
++    let expected = [
++        entry(
++            1,
++            comment(CommentRole::Started, DiscussionPlace::Overview, 1),
++        ),
++        entry(2, labels(&["ui"], &[])),
++        entry(3, labels(&[], &["ui"])),
++    ];
++    let rows = [RowActivity {
++        iid: MergeRequestIid(1),
++        answer: ActivityAnswer::Read {
++            entries: expected.to_vec(),
++        },
++    }];
++    assert_eq!(call.read.rows, rows);
++    let asked = [
++        (vec![1], None, None),
++        (vec![1], None, Some("l-2".to_owned())),
++    ];
++    assert_eq!(calls, asked);
++}
++
++#[test]
++fn more_than_ten_pages_fails_that_row_alone() {
++    let endless = |iid: u32| {
++        merge_request(
++            iid,
++            connection(&[note(Some(SAM), 1, "d1")], Some("n-next")),
++            connection(&[], None),
++        )
++    };
++    let done = one_page(&[], &[]);
++    let mut two = done.clone();
++    two["iid"] = json!("2");
++    let reply = move |iids: &[MergeRequestIid], _: Option<&str>, _: Option<&str>| match iids {
++        [_, _] => Ok(answer(&[endless(1), two.clone()])),
++        _ => Ok(answer(&[endless(1)])),
++    };
++
++    let (call, calls) = answered_by(&[1, 2], SAM, &reply);
++
++    let answers: Vec<&ActivityAnswer> = call.read.rows.iter().map(|row| &row.answer).collect();
++    let read = ActivityAnswer::Read {
++        entries: Vec::new(),
++    };
++    assert_eq!(answers, [&failed("more than 1,000 notes"), &read]);
++    let pages = usize::try_from(ACTIVITY_PAGES).unwrap();
++    assert_eq!(calls.len(), pages);
++    assert_eq!(call.queries, ACTIVITY_PAGES);
++}
++
++#[test]
++fn a_later_page_failing_or_without_a_cursor_fails_that_row_alone() {
++    let unfinished = |iid: u32, cursor: Option<&str>| {
++        let mut notes = connection(&[note(Some(SAM), 1, "d1")], cursor);
++        notes["pageInfo"]["hasNextPage"] = json!(true);
++        merge_request(iid, notes, connection(&[], None))
++    };
++    let mut three = one_page(&[], &[]);
++    three["iid"] = json!("3");
++    let batch = [unfinished(1, Some("n-2")), unfinished(2, None), three];
++    let reply = move |iids: &[MergeRequestIid], _: Option<&str>, _: Option<&str>| match iids {
++        [_] => Err("glab: timed out".to_owned()),
++        _ => Ok(answer(&batch)),
++    };
++
++    let (call, _) = answered_by(&[1, 2, 3, 4], SAM, &reply);
++
++    let answers: Vec<&ActivityAnswer> = call.read.rows.iter().map(|row| &row.answer).collect();
++    let no_cursor = "GitLab says more notes or label events follow, but sent no cursor for them";
++    let read = ActivityAnswer::Read {
++        entries: Vec::new(),
++    };
++    let absent = failed("GitLab sent no merge request !4");
++    assert_eq!(
++        answers,
++        [
++            &failed("glab: timed out"),
++            &failed(no_cursor),
++            &read,
++            &absent
++        ]
++    );
++}
++
++#[test]
++fn a_failed_batch_fails_each_row_with_its_words() {
++    let reply = |_: &[MergeRequestIid], _: Option<&str>, _: Option<&str>| {
++        let errors =
++            json!({ "errors": [{ "message": "Field 'resourceLabelEvents' doesn't exist" }] });
++        Ok(errors.to_string().into_bytes())
++    };
++
++    let (call, calls) = answered_by(&[1, 2], SAM, &reply);
++
++    let words = failed("Field 'resourceLabelEvents' doesn't exist");
++    let answers: Vec<&ActivityAnswer> = call.read.rows.iter().map(|row| &row.answer).collect();
++    assert_eq!(answers, [&words, &words]);
++    assert_eq!(calls.len(), 1);
++    assert_eq!(call.queries, 1);
++}
++
++#[test]
++fn unreadable_commit_notes_are_counted_not_shown_and_the_batch_score_kept() {
++    let notes = [
++        system_note(
++            SAM,
++            0,
++            "outdated",
++            "changed this line in version 2 of the diff",
++        ),
++        system_note(SAM, 1, "commit", "added some commits"),
++        system_note(
++            SAM,
++            2,
++            "commit",
++            "added 1 commit\n\n<ul><li>abc1234 - Fix</li></ul>",
++        ),
++        system_note("anna", 3, "commit", "pushed things"),
++        system_note(SAM, 4, "commit", "pushed 2 commits"),
++    ];
++    let node = one_page(&notes, &[]);
++    let reply = move |_: &[MergeRequestIid], _: Option<&str>, _: Option<&str>| {
++        Ok(answer(std::slice::from_ref(&node)))
++    };
++
++    let (call, _) = answered_by(&[1], SAM, &reply);
++
++    let commits = Activity::Commits {
++        count: 1,
++        titles: vec!["Fix".to_owned()],
++    };
++    let rows = [RowActivity {
++        iid: MergeRequestIid(1),
++        answer: ActivityAnswer::Read {
++            entries: vec![entry(2, commits)],
++        },
++    }];
++    assert_eq!(call.read.rows, rows);
++    assert_eq!(call.unreadable, 2);
++    let score = Complexity {
++        score: 58,
++        limit: 250,
++    };
++    assert_eq!(call.complexity, Some(score));
++}
++
++#[test]
++fn the_batch_is_the_first_distinct_iids() {
++    let mut asked = vec![5, 3, 5];
++    asked.extend(100..130);
++
++    let unread = unread_activity(&iids(&asked), "no project");
++
++    let mut expected = vec![5, 3];
++    expected.extend(100..108);
++    let unread_iids: Vec<MergeRequestIid> = unread.iter().map(|row| row.iid).collect();
++    assert_eq!(unread_iids, iids(&expected));
++    assert!(unread.iter().all(|row| row.answer == failed("no project")));
++    assert_eq!(first_distinct(&iids(&[2, 2, 2]), 3), iids(&[2]));
++    assert_eq!(first_distinct(&iids(&[1, 2, 3]), 2), iids(&[1, 2]));
++}
+diff --git a/crates/merge-requests/src/discussions.rs b/crates/merge-requests/src/discussions.rs
+index 0b5b8cb..ea76b34 100644
+--- a/crates/merge-requests/src/discussions.rs
++++ b/crates/merge-requests/src/discussions.rs
+@@ -208,9 +208,14 @@ pub fn unread_discussions(iids: &[MergeRequestIid], message: &str) -> Vec<RowDis
+ 
+ /// The first `DISCUSSION_BATCH` distinct iids, in their order.
+ fn batch(iids: &[MergeRequestIid]) -> Vec<MergeRequestIid> {
++    first_distinct(iids, DISCUSSION_BATCH)
++}
++
++/// The first `count` distinct iids, in their order: the batch one glab call reads.
++pub(crate) fn first_distinct(iids: &[MergeRequestIid], count: usize) -> Vec<MergeRequestIid> {
+     let mut batch = Vec::new();
+     for &iid in iids {
+-        if batch.len() == DISCUSSION_BATCH {
++        if batch.len() == count {
+             break;
+         }
+         if !batch.contains(&iid) {
+diff --git a/crates/merge-requests/src/lib.rs b/crates/merge-requests/src/lib.rs
+index 458cb12..01e9a10 100644
+--- a/crates/merge-requests/src/lib.rs
++++ b/crates/merge-requests/src/lib.rs
+@@ -3,10 +3,11 @@
+ //! changes prepared for a window of their own, its page or a failed job's opened in the browser, a failed job's log
+ //! read, each row's open discussions read with every person's note, a discussion's whole thread read and answered, a
+ //! text previewed as GitLab renders it, its assignees and reviewers added and removed, its description read as GitLab
+-//! renders it, and the epics, issues and commits it links to looked up.
++//! renders it, the epics, issues and commits it links to looked up, and one person's activity on each row read.
+ #![forbid(unsafe_code)]
+ #![warn(missing_docs)]
+ 
++mod activity;
+ mod check;
+ mod conflict_count;
+ mod description;
+@@ -38,6 +39,10 @@ use std::path::PathBuf;
+ use serde::{Deserialize, Serialize};
+ use specta::Type;
+ 
++pub use activity::{
++    ACTIVITY_BATCH, Activity, ActivityAnswer, ActivityEntry, CommentRole, ReadActivity,
++    RowActivity, read_activity, unread_activity,
++};
+ pub use check::{CheckSummary, ConflictCheck, MergedPairs, check_conflicts};
+ pub use description::{
+     CellAlign, Description, DescriptionBlock, DescriptionCell, DescriptionImage, DescriptionInline,
+diff --git a/crates/merge-requests/src/query.rs b/crates/merge-requests/src/query.rs
+index fe165bb..ee98fdc 100644
+--- a/crates/merge-requests/src/query.rs
++++ b/crates/merge-requests/src/query.rs
+@@ -162,31 +162,74 @@ fn discussions_query() -> String {
+     )
+ }
+ 
+-/// `glab api graphql` for the open discussions of `iids`, from the discussions after `after` when given:
+-/// `-F iids=<a JSON array of strings> -F first=<their count>`.
++/// `glab api graphql` for the open discussions of `iids`, from the discussions after `after` when given.
+ pub(crate) fn discussions_args(
+     full_path: &str,
+     iids: &[MergeRequestIid],
+     after: Option<&str>,
+ ) -> Vec<String> {
++    let mut args = merge_requests_args(&discussions_query(), full_path, iids);
++    if let Some(cursor) = after {
++        args.push("-f".to_owned());
++        args.push(format!("discussionsAfter={cursor}"));
++    }
++    args
++}
++
++/// Every note (system notes included) and label event of the merge requests `$iids`, a page of each, as one
++/// person's activity needs them (`docs/slices/briefs/mr-activity-design.md` §3.1): 109 of GitLab's limit of 250 for
++/// the 10 busiest open merge requests of gitlab-org/gitlab logged in, measured on gitlab.com on 2026-12-31. One line,
++/// so the fake glab logs each call on one line.
++fn activity_query() -> String {
++    format!(
++        "query MergeRequestActivity($fullPath: ID!, $iids: [String!], $first: Int!, $notesAfter: String, \
++         $labelsAfter: String) {{ queryComplexity {{ score limit }} \
++         project(fullPath: $fullPath) {{ mergeRequests(iids: $iids, first: $first) {{ nodes {{ iid \
++         notes(first: {DISCUSSIONS_PER_PAGE}, after: $notesAfter) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ \
++         system systemNoteMetadata {{ action }} author {{ username }} body createdAt url \
++         position {{ filePath newLine oldLine }} discussion {{ id resolvedAt resolvedBy {{ username }} }} }} }} \
++         resourceLabelEvents(first: {DISCUSSIONS_PER_PAGE}, after: $labelsAfter) {{ \
++         pageInfo {{ hasNextPage endCursor }} nodes {{ \
++         action createdAt user {{ username }} label {{ title }} }} }} }} }} }} }}"
++    )
++}
++
++/// `glab api graphql` for the notes and label events of `iids`, from the notes after `notes_after` and the label
++/// events after `labels_after`, each only when given.
++pub(crate) fn activity_args(
++    full_path: &str,
++    iids: &[MergeRequestIid],
++    notes_after: Option<&str>,
++    labels_after: Option<&str>,
++) -> Vec<String> {
++    let mut args = merge_requests_args(&activity_query(), full_path, iids);
++    if let Some(cursor) = notes_after {
++        args.push("-f".to_owned());
++        args.push(format!("notesAfter={cursor}"));
++    }
++    if let Some(cursor) = labels_after {
++        args.push("-f".to_owned());
++        args.push(format!("labelsAfter={cursor}"));
++    }
++    args
++}
++
++/// `glab api graphql` for `query` on the merge requests `iids`: `-F iids=<a JSON array of strings> -F first=<their
++/// count>`.
++fn merge_requests_args(query: &str, full_path: &str, iids: &[MergeRequestIid]) -> Vec<String> {
+     let numbers: Vec<String> = iids.iter().map(|iid| iid.0.to_string()).collect();
+-    let mut args = vec![
++    vec![
+         "api".to_owned(),
+         "graphql".to_owned(),
+         "-f".to_owned(),
+-        format!("query={}", discussions_query()),
++        format!("query={query}"),
+         "-f".to_owned(),
+         format!("fullPath={full_path}"),
+         "-F".to_owned(),
+         format!("iids={}", json!(numbers)),
+         "-F".to_owned(),
+         format!("first={}", iids.len()),
+-    ];
+-    if let Some(cursor) = after {
+-        args.push("-f".to_owned());
+-        args.push(format!("discussionsAfter={cursor}"));
+-    }
+-    args
++    ]
+ }
+ 
+ /// `glab api graphql` for the project's people matching `text`: `-f search=<text>`, a raw string glab never reads as
+diff --git a/crates/merge-requests/src/query/tests.rs b/crates/merge-requests/src/query/tests.rs
+index cc111bd..fa885fe 100644
+--- a/crates/merge-requests/src/query/tests.rs
++++ b/crates/merge-requests/src/query/tests.rs
+@@ -187,6 +187,40 @@ fn the_discussions_query_is_one_line_as_designed_and_its_argv_is_exact() {
+     assert_eq!(later, [common.as_slice(), &later_fields, &after].concat());
+ }
+ 
++#[test]
++fn the_activity_query_is_one_line_as_designed_and_its_argv_is_exact() {
++    let query = "query=query MergeRequestActivity($fullPath: ID!, $iids: [String!], $first: Int!, \
++         $notesAfter: String, $labelsAfter: String) { queryComplexity { score limit } project(fullPath: $fullPath) { \
++         mergeRequests(iids: $iids, first: $first) { nodes { iid notes(first: 100, after: $notesAfter) { pageInfo { \
++         hasNextPage endCursor } nodes { system systemNoteMetadata { action } author { username } body createdAt url \
++         position { filePath newLine oldLine } discussion { id resolvedAt resolvedBy { username } } } } \
++         resourceLabelEvents(first: 100, after: $labelsAfter) { pageInfo { hasNextPage endCursor } nodes { action \
++         createdAt user { username } label { title } } } } } } }";
++    assert_eq!(query.matches('{').count(), query.matches('}').count());
++    let iids = [MergeRequestIid(110), MergeRequestIid(9)];
++
++    let batch = activity_args("taskboard/taskboard", &iids, None, None);
++    let both = activity_args("taskboard/taskboard", &iids[..1], Some("n-2"), Some("l-2"));
++    let labels = activity_args("taskboard/taskboard", &iids[..1], None, Some("l-2"));
++
++    let common = [
++        "api",
++        "graphql",
++        "-f",
++        query,
++        "-f",
++        "fullPath=taskboard/taskboard",
++    ];
++    let batch_fields = ["-F", r#"iids=["110","9"]"#, "-F", "first=2"];
++    assert_eq!(batch, [common.as_slice(), &batch_fields].concat());
++    let alone = ["-F", r#"iids=["110"]"#, "-F", "first=1"];
++    let notes_after = ["-f", "notesAfter=n-2"];
++    let labels_after = ["-f", "labelsAfter=l-2"];
++    let expected = [common.as_slice(), &alone, &notes_after, &labels_after].concat();
++    assert_eq!(both, expected);
++    assert_eq!(labels, [common.as_slice(), &alone, &labels_after].concat());
++}
++
+ #[test]
+ fn the_search_query_is_one_line_and_its_argv_is_exact() {
+     let query = "query=query PeopleSearch($fullPath: ID!, $search: String!) { \
+diff --git a/crates/merge-requests/tests/activity.rs b/crates/merge-requests/tests/activity.rs
+new file mode 100644
+index 0000000..b8bfb8f
+--- /dev/null
++++ b/crates/merge-requests/tests/activity.rs
+@@ -0,0 +1,433 @@
++#![cfg(test)]
++#![cfg(unix)]
++
++#[expect(dead_code, reason = "these tests use part of the shared helpers")]
++mod fake_glab;
++
++use std::collections::BTreeSet;
++
++use yamt_conflict_repo::{TempDir, git_ok};
++use yamt_merge_requests::{
++    Activity, ActivityAnswer, ActivityEntry, CommentRole, DiscussionPlace, GitLabRepository,
++    MergeRequestIid, ReadActivity, RowActivity, WebPage, gitlab_repository, read_activity,
++};
++
++use fake_glab::Fake;
++
++const GITLAB_REMOTE: &str = "https://gitlab.example/taskboard/taskboard.git";
++const SCENARIO: &str = "mr-activity";
++const QUERY_START: &str = "argv: api graphql -f query=query MergeRequestActivity(";
++const SHOWN: [u32; 7] = [110, 109, 108, 107, 106, 105, 104];
++
++fn gitlab_repo() -> (TempDir, GitLabRepository) {
++    let repo = TempDir::new().unwrap();
++    git_ok(repo.path(), &["init", "-q"]).unwrap();
++    git_ok(repo.path(), &["remote", "add", "origin", GITLAB_REMOTE]).unwrap();
++    let repository = gitlab_repository(repo.path()).unwrap();
++    (repo, repository)
++}
++
++fn iids(numbers: &[u32]) -> Vec<MergeRequestIid> {
++    numbers
++        .iter()
++        .map(|&number| MergeRequestIid(number))
++        .collect()
++}
++
++fn read(fake: &Fake, username: &str, numbers: &[u32]) -> ReadActivity {
++    let (_repo, repository) = gitlab_repo();
++    read_activity(&repository, Some(&fake.glab), username, &iids(numbers))
++}
++
++fn queries(fake: &Fake) -> Vec<String> {
++    let argv = fake.logged("argv: ");
++    argv.into_iter()
++        .filter(|line| line.starts_with(QUERY_START))
++        .collect()
++}
++
++fn entries_of(read: &ReadActivity, iid: u32) -> &[ActivityEntry] {
++    let row = read.rows.iter().find(|row| row.iid == MergeRequestIid(iid));
++    let Some(RowActivity {
++        answer: ActivityAnswer::Read { entries },
++        ..
++    }) = row
++    else {
++        panic!("!{iid} not read: {:?}", read.rows);
++    };
++    entries
++}
++
++fn page(iid: u32, note: u32) -> WebPage {
++    let address =
++        format!("https://gitlab.example/taskboard/taskboard/-/merge_requests/{iid}#note_{note}");
++    serde_json::from_value(serde_json::json!(address)).unwrap()
++}
++
++fn entry(at: &str, what: Activity) -> ActivityEntry {
++    ActivityEntry {
++        at: at.to_owned(),
++        what,
++    }
++}
++
++fn comment(role: CommentRole, place: DiscussionPlace, text: &str, page: WebPage) -> Activity {
++    let page = Some(page);
++    Activity::Comment {
++        role,
++        place,
++        text: text.to_owned(),
++        page,
++    }
++}
++
++fn file(path: &str, line: u32) -> DiscussionPlace {
++    DiscussionPlace::File {
++        path: path.to_owned(),
++        line: Some(line),
++    }
++}
++
++fn texts(titles: &[&str]) -> Vec<String> {
++    titles.iter().map(|&title| title.to_owned()).collect()
++}
++
++fn labels(added: &[&str], removed: &[&str]) -> Activity {
++    Activity::Labels {
++        added: texts(added),
++        removed: texts(removed),
++    }
++}
++
++/// sam's entries on !110 (`tests/glab/README.md` `mr-activity/`).
++fn sams_110() -> Vec<ActivityEntry> {
++    let titles = texts(&["Add due dates to cards", "Sort cards & lists by due date"]);
++    let reviewers = "requested review from @anna and @ben".to_owned();
++    let card = file("src/board/card.ts", 12);
++    let reply = "Yes, from the day after it is due.";
++    let resolved = Activity::Resolved {
++        place: DiscussionPlace::Overview,
++        page: Some(page(110, 11010)),
++    };
++    vec![
++        entry(
++            "2026-12-20T09:00:00Z",
++            Activity::Commits { count: 2, titles },
++        ),
++        entry("2026-12-22T09:00:00Z", Activity::MarkedReady),
++        entry(
++            "2026-12-22T09:00:05Z",
++            Activity::Reviewers { text: reviewers },
++        ),
++        entry(
++            "2026-12-22T09:00:06Z",
++            Activity::Assignees {
++                text: "assigned to @sam".to_owned(),
++            },
++        ),
++        entry("2026-12-22T09:05:00Z", Activity::EditedDescription),
++        entry(
++            "2026-12-23T11:00:00Z",
++            comment(CommentRole::Replied, card, reply, page(110, 11008)),
++        ),
++        entry("2026-12-26T12:00:00Z", resolved),
++        entry("2026-12-24T10:00:00Z", labels(&["frontend", "ui"], &[])),
++        entry("2026-12-26T09:00:00Z", labels(&[], &["bug"])),
++    ]
++}
++
++/// sam's entries on !109, its second notes page included.
++fn sams_109() -> Vec<ActivityEntry> {
++    let search = file("src/board/search.ts", 3);
++    let started = comment(
++        CommentRole::Started,
++        search,
++        "This drops the old index.",
++        page(109, 10902),
++    );
++    let reply = "Titles and descriptions, please.";
++    let replied = comment(
++        CommentRole::Replied,
++        DiscussionPlace::Overview,
++        reply,
++        page(109, 10906),
++    );
++    vec![
++        entry("2026-11-03T09:00:00Z", started),
++        entry("2026-11-04T09:00:00Z", Activity::Approved),
++        entry("2026-11-05T09:00:00Z", Activity::Unapproved),
++        entry("2026-11-05T09:01:00Z", Activity::RequestedChanges),
++        entry("2026-11-05T09:02:00Z", replied),
++    ]
++}
++
++/// sam's entries on !108: a folded commit note lists one new commit.
++fn sams_108() -> Vec<ActivityEntry> {
++    let text = "Labels should come from the board.";
++    let started = comment(
++        CommentRole::Started,
++        DiscussionPlace::Overview,
++        text,
++        page(108, 10801),
++    );
++    let commits = Activity::Commits {
++        count: 4,
++        titles: texts(&["Escape <b> in label names"]),
++    };
++    vec![
++        entry("2026-09-20T10:00:00Z", started),
++        entry("2026-10-01T09:00:00Z", Activity::MarkedDraft),
++        entry("2026-10-01T09:05:00Z", Activity::EditedTitle),
++        entry("2026-10-02T09:00:00Z", commits),
++    ]
++}
++
++/// Each entry's `kind`, and each comment's role, as the window gets them.
++fn kinds(read: &ReadActivity) -> BTreeSet<String> {
++    let mut kinds = BTreeSet::new();
++    for row in &read.rows {
++        let ActivityAnswer::Read { entries } = &row.answer else {
++            continue;
++        };
++        for entry in entries {
++            let what = serde_json::to_value(&entry.what).unwrap();
++            kinds.insert(what["kind"].as_str().unwrap().to_owned());
++            if let Some(role) = what["role"].as_str() {
++                kinds.insert(role.to_owned());
++            }
++        }
++    }
++    kinds
++}
++
++#[test]
++fn a_persons_activity_on_the_shown_rows_arrives_row_by_row() {
++    let fake = Fake::new(SCENARIO);
++
++    let read = read(&fake, "sam", &SHOWN);
++
++    let answered: Vec<MergeRequestIid> = read.rows.iter().map(|row| row.iid).collect();
++    assert_eq!(answered, iids(&SHOWN));
++    assert_eq!(entries_of(&read, 110), sams_110());
++    assert_eq!(entries_of(&read, 109), sams_109());
++    assert_eq!(entries_of(&read, 108), sams_108());
++    let absent = ActivityAnswer::Failed {
++        message: "GitLab sent no merge request !107".to_owned(),
++    };
++    assert_eq!(read.rows[3].answer, absent);
++    assert_eq!(entries_of(&read, 106), []);
++    let swimlanes = file("src/swimlanes.ts", 20);
++    let kept = comment(
++        CommentRole::Started,
++        swimlanes,
++        "Keep the old limit here.",
++        page(105, 10501),
++    );
++    assert_eq!(
++        entries_of(&read, 105),
++        [entry("2026-12-02T09:00:00Z", kept)]
++    );
++    assert_eq!(entries_of(&read, 104), []);
++}
++
++#[test]
++fn every_kind_arrives_and_each_entrys_page_once() {
++    let fake = Fake::new(SCENARIO);
++
++    let read = read(&fake, "sam", &SHOWN);
++
++    let every_kind = [
++        "approved",
++        "assignees",
++        "comment",
++        "commits",
++        "editedDescription",
++        "editedTitle",
++        "labels",
++        "markedDraft",
++        "markedReady",
++        "replied",
++        "requestedChanges",
++        "resolved",
++        "reviewers",
++        "started",
++        "unapproved",
++    ];
++    assert_eq!(kinds(&read), every_kind.map(str::to_owned).into());
++    let expected = [
++        page(110, 11008),
++        page(110, 11010),
++        page(109, 10902),
++        page(109, 10906),
++        page(108, 10801),
++        page(105, 10501),
++    ];
++    assert_eq!(read.pages, expected);
++}
++
++#[test]
++fn a_second_notes_page_is_read_alone_and_label_events_once() {
++    let fake = Fake::new(SCENARIO);
++
++    let read = read(&fake, "anna", &SHOWN);
++
++    let asked = queries(&fake);
++    assert_eq!(asked.len(), 2, "{asked:?}");
++    let batch = r#" -f fullPath=taskboard/taskboard -F iids=["110","109","108","107","106","105","104"] -F first=7"#;
++    assert!(asked[0].ends_with(batch), "{asked:?}");
++    let later = r#" -F iids=["109"] -F first=1 -f notesAfter=n-2"#;
++    assert!(asked[1].ends_with(later), "{asked:?}");
++    let search = labels(&["search"], &[]);
++    let started = comment(
++        CommentRole::Started,
++        DiscussionPlace::Overview,
++        "Search titles only, for now?",
++        page(109, 10901),
++    );
++    let annas = [
++        entry("2026-11-02T09:00:00Z", started),
++        entry("2026-11-02T09:00:00Z", search),
++    ];
++    assert_eq!(entries_of(&read, 109), annas);
++}
++
++fn annas_110() -> Vec<ActivityEntry> {
++    let card = file("src/board/card.ts", 12);
++    vec![
++        entry(
++            "2026-12-23T10:00:00Z",
++            comment(
++                CommentRole::Started,
++                card,
++                "Should an overdue card turn red?",
++                page(110, 11007),
++            ),
++        ),
++        entry("2026-12-29T09:00:00Z", Activity::Approved),
++        entry("2026-12-24T10:00:00Z", labels(&["ux"], &[])),
++    ]
++}
++
++fn annas_106() -> Vec<ActivityEntry> {
++    vec![
++        entry(
++            "2026-10-13T09:00:00Z",
++            comment(
++                CommentRole::Started,
++                file("src/colours.ts", 8),
++                "Colours come from the theme now.",
++                page(106, 10601),
++            ),
++        ),
++        entry("2026-10-16T09:00:00Z", Activity::EditedDescription),
++    ]
++}
++
++fn bens_110() -> Vec<ActivityEntry> {
++    let tooltip = Activity::Commits {
++        count: 1,
++        titles: texts(&["Fix the due date tooltip"]),
++    };
++    let leap = "Please add a test for 29 February.";
++    vec![
++        entry("2026-12-21T10:00:00Z", tooltip),
++        entry(
++            "2026-12-25T10:00:00Z",
++            comment(
++                CommentRole::Started,
++                DiscussionPlace::Overview,
++                leap,
++                page(110, 11010),
++            ),
++        ),
++        entry("2026-12-28T09:00:00Z", labels(&["backend"], &[])),
++    ]
++}
++
++fn bens_106() -> Vec<ActivityEntry> {
++    vec![
++        entry(
++            "2026-10-14T09:00:00Z",
++            comment(
++                CommentRole::Replied,
++                file("src/colours.ts", 8),
++                "And the dark theme?",
++                page(106, 10602),
++            ),
++        ),
++        entry("2026-10-15T09:00:00Z", Activity::Approved),
++        entry("2026-10-14T09:00:00Z", labels(&["design"], &[])),
++    ]
++}
++
++#[test]
++fn anna_and_ben_keep_only_theirs() {
++    let fake = Fake::new(SCENARIO);
++
++    let anna = read(&fake, "anna", &SHOWN);
++    let ben = read(&fake, "ben", &SHOWN);
++
++    assert_eq!(entries_of(&anna, 110), annas_110());
++    assert_eq!(entries_of(&anna, 106), annas_106());
++    assert_eq!(entries_of(&anna, 104).len(), 1);
++    assert_eq!(entries_of(&ben, 110), bens_110());
++    assert_eq!(entries_of(&ben, 106), bens_106());
++    let unassigned = Activity::Assignees {
++        text: "assigned to @ben and unassigned @sam".to_owned(),
++    };
++    assert_eq!(
++        entries_of(&ben, 105),
++        [entry("2026-12-03T09:00:00Z", unassigned)]
++    );
++}
++
++#[test]
++fn a_failed_glab_call_fails_its_rows_with_glabs_words() {
++    let fake = Fake::new(SCENARIO);
++
++    let read = read(&fake, "sam", &[104]);
++
++    let message = r#"glab: Post "https://gitlab.example/api/graphql": context deadline exceeded"#;
++    let failed = RowActivity {
++        iid: MergeRequestIid(104),
++        answer: ActivityAnswer::Failed {
++            message: message.to_owned(),
++        },
++    };
++    assert_eq!(read.rows, [failed]);
++    assert_eq!(read.pages, []);
++}
++
++#[test]
++fn logged_out_answers_each_row() {
++    let fake = Fake::new("logged-out");
++
++    let read = read(&fake, "sam", &[110, 109]);
++
++    let answers: Vec<&ActivityAnswer> = read.rows.iter().map(|row| &row.answer).collect();
++    assert!(
++        matches!(
++            answers[..],
++            [
++                ActivityAnswer::NotLoggedIn { .. },
++                ActivityAnswer::NotLoggedIn { .. }
++            ]
++        ),
++        "{answers:?}"
++    );
++    assert_eq!(fake.logged("argv: "), ["argv: auth status"]);
++}
++
++#[test]
++fn glab_missing_or_nothing_asked_runs_no_glab() {
++    let fake = Fake::new(SCENARIO);
++    let (_repo, repository) = gitlab_repo();
++
++    let missing = read_activity(&repository, None, "sam", &iids(&[110, 109]));
++    let nothing = read(&fake, "sam", &[]);
++
++    let answers: Vec<&ActivityAnswer> = missing.rows.iter().map(|row| &row.answer).collect();
++    assert_eq!(answers, [&ActivityAnswer::GlabMissing; 2]);
++    assert_eq!(nothing.rows, []);
++    assert_eq!(fake.logged("argv: "), Vec::<String>::new());
++}
+diff --git a/scripts/fake-glab/glab b/scripts/fake-glab/glab
+index e88bfda..2e6bc9d 100755
+--- a/scripts/fake-glab/glab
++++ b/scripts/fake-glab/glab
+@@ -167,7 +167,9 @@ draft_notes() {
+ }
+ 
+ # A merge request's links lookup with a field query starting "query MergeRequestLinks": graphql-links-<iids0>, the
+-# field iids0=<JSON array> without its brackets, quotes and spaces, its commas as "-". Else merge requests'
++# field iids0=<JSON array> without its brackets, quotes and spaces, its commas as "-". Else merge requests' activity
++# with a field query starting "query MergeRequestActivity": graphql-activity-<the iids joined by "-">, with
++# -notes-<cursor> for a field notesAfter, then -labels-<cursor> for a field labelsAfter. Else merge requests'
+ # discussions with a field iids=<JSON array>: graphql-discussions-<the iids joined by "-">, with
+ # -after-<cursor> for a field discussionsAfter. Else the project's people with a field search=<text>:
+ # graphql-people-<text>. Else a merge request's description with a field query starting
+@@ -179,6 +181,18 @@ graphql() {
+ 		name=$(field iids0 | sed 's/[][" ]//g; s/,/-/g')
+ 		reply "$scenario/graphql-links-$name" '200 OK'
+ 		;;
++	'query MergeRequestActivity'*)
++		name=$(field iids | sed 's/[][" ]//g; s/,/-/g')
++		notes=$(field notesAfter)
++		if [ -n "$notes" ]; then
++			name="$name-notes-$notes"
++		fi
++		labels=$(field labelsAfter)
++		if [ -n "$labels" ]; then
++			name="$name-labels-$labels"
++		fi
++		reply "$scenario/graphql-activity-$name" '200 OK'
++		;;
+ 	esac
+ 	iids=$(field iids)
+ 	if [ -n "$iids" ]; then
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index a171c44..7563610 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -90,6 +90,7 @@ pub(crate) fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
+         merge_requests::rerequest_review::<tauri::Wry>,
+         merge_requests::read_job_log::<tauri::Wry>,
+         merge_requests::read_discussions::<tauri::Wry>,
++        merge_requests::read_activity::<tauri::Wry>,
+         merge_requests::search_people::<tauri::Wry>,
+         merge_requests::change_people::<tauri::Wry>,
+         merge_requests::description::read_description::<tauri::Wry>,
+diff --git a/src-tauri/src/merge_requests.rs b/src-tauri/src/merge_requests.rs
+index e87e5f6..aa1f18a 100644
+--- a/src-tauri/src/merge_requests.rs
++++ b/src-tauri/src/merge_requests.rs
+@@ -10,14 +10,15 @@ use yamt_local_merge::{LocalMerge, MergeRequestBranches, Refusal, Started};
+ use yamt_merge_requests::{
+     GitLabRepository, Glab, JobLogReply, MergeRequestIid, MergedPairs, OfferedPicture,
+     OfferedUpload, OpenReply, PageOpened, PeopleChange, PeopleChangeReply, PeopleSearchReply,
+-    RerequestReply, ResolveRefusal, RowDiscussions, WebPage, gitlab_repository, prepare_open,
+-    prepare_resolve,
++    RerequestReply, ResolveRefusal, RowActivity, RowDiscussions, WebPage, gitlab_repository,
++    prepare_open, prepare_resolve,
+ };
+ 
+ use crate::ipc_error::{IpcError, blocking_reply};
+ use crate::range::range_folder;
+ use crate::second_window;
+ 
++mod activity;
+ pub(crate) mod description;
+ pub(crate) mod discussion_thread;
+ mod discussions;
+@@ -61,10 +62,11 @@ pub(crate) enum ContinueMergeReply {
+ 
+ /// The window's GitLab project, found once at start (glab's login and project remembered in it until
+ /// `ask_gitlab_again` or an action finds the login or project lost) or why there is none, the folder pair locks live
+-/// in, and every merge request's and failed job's page a list sent, every note's page `read_discussions` sent, every
+-/// page `read_description` sent, every line's and parent's page `read_links` sent, every comment's and link's page
+-/// `read_discussion_thread` sent and every link's page `preview_markdown` sent in this run: only those may be opened
+-/// or have their log read (plan §2 #128–#137); `pages` is never locked together with another `Mutex`.
++/// in, and every merge request's and failed job's page a list sent, every note's page `read_discussions` and
++/// `read_activity` sent, every page `read_description` sent, every line's and parent's page `read_links` sent, every
++/// comment's and link's page `read_discussion_thread` sent and every link's page `preview_markdown` sent in this run:
++/// only those may be opened or have their log read (plan §2 #128–#137); `pages` is never locked together with another
++/// `Mutex`.
+ pub(crate) struct MergeRequestState {
+     gitlab: Result<GitLabRepository, NoProject>,
+     range_dir: PathBuf,
+@@ -337,6 +339,24 @@ pub(crate) async fn read_discussions<R: Runtime>(
+     .await
+ }
+ 
++#[tauri::command]
++#[specta::specta]
++pub(crate) async fn read_activity<R: Runtime>(
++    window: WebviewWindow<R>,
++    username: String,
++    iids: Vec<MergeRequestIid>,
++) -> Result<Vec<RowActivity>, IpcError> {
++    blocking_reply(move || {
++        Ok(activity::activity_reply(
++            &window.state(),
++            Glab::find().as_ref(),
++            &username,
++            &iids,
++        ))
++    })
++    .await
++}
++
+ #[tauri::command]
+ #[specta::specta]
+ pub(crate) async fn search_people<R: Runtime>(
+diff --git a/src-tauri/src/merge_requests/activity.rs b/src-tauri/src/merge_requests/activity.rs
+new file mode 100644
+index 0000000..8ed6caa
+--- /dev/null
++++ b/src-tauri/src/merge_requests/activity.rs
+@@ -0,0 +1,19 @@
++use yamt_merge_requests::{Glab, MergeRequestIid, RowActivity, read_activity, unread_activity};
++
++use super::{MergeRequestState, NO_PROJECT, offer};
++
++/// No GitLab project → each asked row fails; else glab reads `username`'s activity on them, and every entry's page
++/// is offered before the rows are returned. Never holds `pages` while glab runs.
++pub(super) fn activity_reply(
++    state: &MergeRequestState,
++    glab: Option<&Glab>,
++    username: &str,
++    iids: &[MergeRequestIid],
++) -> Vec<RowActivity> {
++    let Ok(repository) = &state.gitlab else {
++        return unread_activity(iids, NO_PROJECT);
++    };
++    let read = read_activity(repository, glab, username, iids);
++    offer(state, read.pages, Vec::new());
++    read.rows
++}
+diff --git a/src-tauri/src/merge_requests/tests.rs b/src-tauri/src/merge_requests/tests.rs
+index d6af13b..00ce5f5 100644
+--- a/src-tauri/src/merge_requests/tests.rs
++++ b/src-tauri/src/merge_requests/tests.rs
+@@ -166,6 +166,9 @@ mod job_log;
+ #[cfg(unix)]
+ mod discussions;
+ 
++#[cfg(unix)]
++mod activity;
++
+ #[cfg(unix)]
+ mod people;
+ 
+diff --git a/src-tauri/src/merge_requests/tests/activity.rs b/src-tauri/src/merge_requests/tests/activity.rs
+new file mode 100644
+index 0000000..82f011d
+--- /dev/null
++++ b/src-tauri/src/merge_requests/tests/activity.rs
+@@ -0,0 +1,86 @@
++use super::through_glab::{open, opens_each, run_with_fakes};
++use super::*;
++use crate::frontend_log::tests::logged;
++use crate::merge_requests::activity::activity_reply;
++
++const SCENARIO: &str = "mr-activity";
++const READ_TEST: &str = "merge_requests::tests::activity::read_activity_replies_on_paths_glab";
++const LOG_TEST: &str = "merge_requests::tests::activity::the_log_line_on_paths_glab";
++const SHOWN: [u32; 7] = [110, 109, 108, 107, 106, 105, 104];
++const SAMS_REPLY: &str =
++    "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11008";
++const ANNAS_NOTE: &str =
++    "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11007";
++
++#[test]
++fn read_activity_answers_through_the_command() {
++    run_with_fakes(READ_TEST, SCENARIO);
++}
++
++#[test]
++#[ignore = "run by read_activity_answers_through_the_command"]
++fn read_activity_replies_on_paths_glab() {
++    let window = open_window_in(gitlab_repo());
++    let not_offered = json!({ "kind": "notOffered" });
++    assert_eq!(open(&window, SAMS_REPLY), not_offered);
++
++    let args = json!({ "username": "sam", "iids": SHOWN });
++    let rows = invoke(&window, "read_activity", args).unwrap();
++
++    let reply = json!({
++        "at": "2026-12-23T11:00:00Z",
++        "what": {
++            "kind": "comment",
++            "role": "replied",
++            "place": { "kind": "file", "path": "src/board/card.ts", "line": 12 },
++            "text": "Yes, from the day after it is due.",
++            "page": SAMS_REPLY,
++        },
++    });
++    assert_eq!(rows[0]["iid"], 110);
++    assert_eq!(rows[0]["answer"]["kind"], "read");
++    assert_eq!(rows[0]["answer"]["entries"][5], reply);
++    let absent = json!({ "kind": "failed", "message": "GitLab sent no merge request !107" });
++    assert_eq!(rows[3], json!({ "iid": 107, "answer": absent }));
++    assert_eq!(open(&window, ANNAS_NOTE), not_offered);
++    opens_each(&window, &[SAMS_REPLY]);
++}
++
++#[test]
++fn no_gitlab_project_fails_each_asked_row() {
++    let plain = TempDir::new().unwrap();
++    git_ok(plain.path(), &["init", "-q"]).unwrap();
++    let window = open_window_in(plain);
++    let iids = [
++        MergeRequestIid(110),
++        MergeRequestIid(109),
++        MergeRequestIid(110),
++    ];
++
++    let rows = activity_reply(&window.webview.state(), None, "sam", &iids);
++
++    let failed = json!({ "kind": "failed", "message": NO_PROJECT });
++    let expected = json!([{ "iid": 110, "answer": failed }, { "iid": 109, "answer": failed }]);
++    assert_eq!(serde_json::to_value(rows).unwrap(), expected);
++}
++
++#[test]
++fn a_read_logs_its_counts_and_score_but_no_name_body_or_address() {
++    run_with_fakes(LOG_TEST, SCENARIO);
++}
++
++#[test]
++#[ignore = "run by a_read_logs_its_counts_and_score_but_no_name_body_or_address"]
++fn the_log_line_on_paths_glab() {
++    let window = open_window_in(gitlab_repo());
++
++    let iids = SHOWN.map(MergeRequestIid);
++    let reply = || activity_reply(&window.webview.state(), Glab::find().as_ref(), "sam", &iids);
++    let (_, log) = logged(reply);
++
++    let lines: Vec<&str> = log.lines().filter(|line| line.contains(" INFO ")).collect();
++    let asked = " INFO yamt_merge_requests::project: asked glab for the login and the project outcome=\"found\"";
++    let line = " INFO yamt_merge_requests::activity: read one person's activity on merge requests asked=7 \
++                answered=6 failed=1 entries=19 unreadable=0 pages=6 queries=2 score=109 limit=250";
++    assert_eq!(lines, [asked, line], "{log}");
++}
+diff --git a/tests/glab/README.md b/tests/glab/README.md
+index 587eb4d..7de1502 100644
+--- a/tests/glab/README.md
++++ b/tests/glab/README.md
+@@ -43,6 +43,7 @@ A Rust test that needs post n without making posts 1 to n − 1 first calls `Fak
+ | `graphql-page-<n>.json`                       | `glab api graphql` without `--input -` and without a field `iids`, `search` or `iid` and not the links lookup: page 1 without a field `after`, page n for `after=page-<n>` (so each page's `endCursor` is `page-<n+1>`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+ | `graphql-links-<iids0>.json`                  | `glab api graphql` without `--input -`, with a field `query` starting `query MergeRequestLinks` (a merge request's links lookup), whatever its other fields: `<iids0>` is the field `iids0=<JSON array>` without its quotes, brackets and spaces, its commas as `-` (`iids0=["12","13","99"]` → `graphql-links-12-13-99`)                                                                                                                                                                                                                                                                                                                                                                                                                                |
+ | `graphql-discussions-<iids>.json`             | `glab api graphql` without `--input -`, with a field `iids=<JSON array>` (the discussions query): `<iids>` is the array without its quotes, brackets and spaces, its commas as `-` (`iids=["82","81"]` → `graphql-discussions-82-81`); with a field `discussionsAfter=<cursor>`, `graphql-discussions-<iids>-after-<cursor>`                                                                                                                                                                                                                                                                                                                                                                                                                             |
++| `graphql-activity-<iids>.json`                | `glab api graphql` without `--input -`, with a field `query` starting `query MergeRequestActivity` (one person's activity), whatever its other fields: `<iids>` is the field `iids=<JSON array>` without its quotes, brackets and spaces, its commas as `-`; then `-notes-<cursor>` for a field `notesAfter=<cursor>`, then `-labels-<cursor>` for a field `labelsAfter=<cursor>` (`iids=["109"]` and `notesAfter=n-2` → `graphql-activity-109-notes-n-2`)                                                                                                                                                                                                                                                                                               |
+ | `graphql-people-<text>.json`                  | `glab api graphql` without `--input -` and without a field `iids`, with a field `search=<text>` (the project's people search): `<text>` as given (`search=er` → `graphql-people-er`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+ | `graphql-description-<iid>.json`              | `glab api graphql` without `--input -` and without a field `iids` or `search`, with a field `query` starting `query MergeRequestDescription` (a merge request's description) and a field `iid=<iid>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+ | `graphql-merge-request-<iid>.json`            | `glab api graphql` without `--input -` and without a field `iids` or `search`, with a field `iid=<iid>` and any other query                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+@@ -255,6 +256,31 @@ answered: <address or endpoint>            (a picture or a job's log, after its
+   12, anna; !93 (a) `src/export/csv.ts` line 8, sam, then (b) Overview, sam; !92 Overview, anna. !90 is absent from
+   the answer. Every `url` is `https://gitlab.example/taskboard/taskboard/-/merge_requests/<iid>#note_<n>`. The thread
+   fields as in `mr-discussions/`.
++- `mr-activity/` — one person's activity on the merge-request rows (`crates/merge-requests/tests/activity.rs`, the
++  activity app tests in `src-tauri/src/merge_requests/tests/activity.rs`, the real-app acceptance of
++  `docs/slices/briefs/mr-activity-design.md` §3.4): logged in; `merge-requests/`'s project (`taskboard/taskboard` on
++  `https://gitlab.example`); user `sam` ("Sam Doe"); one page, the last, with `mr-review-mode/`'s fields (no
++  `diffHeadSha`, no pipeline, label, assignee or avatar; every reviewer `UNREVIEWED`): !110 (by sam; anna and ben),
++  !109 (anna; sam), !108 (a draft, ben; sam), !107 (sam; anna), !106 (anna; ben), !105 (ben; sam), !104 (anna; ben).
++  The batch `graphql-activity-110-109-108-107-106-105-104.json` (`queryComplexity` 109 of 250, as gitlab.com scored
++  the query on 2026-12-31), every system note's body in GitLab's own words, every `url`
++  `https://gitlab.example/taskboard/taskboard/-/merge_requests/<iid>#note_<n>`, every discussion id 40 hex digits,
++  zeros then decimal ones: !110 holds sam's "added 2 commits" (full ids, a title with `&amp;`), ben's "added 1 commit"
++  on sam's merge request, sam's ready, reviewers, assignees and description notes, anna's comment on
++  `src/board/card.ts` line 12 and sam's reply in it, ben's Overview comment resolved by sam, then what is never shown:
++  sam's `discussion` "resolved all threads" at that same second, `outdated`, `cross_reference`, `duo_agent_started`,
++  `duo_agent_completed`, a `systemNoteMetadata: null` note and a `reviewed` note, then anna's approval; its label
++  events: sam's `frontend` and `ui` added and anna's `ux` at one second, sam's `bug` removed, sam's deleted label
++  (`label: null`), ben's `backend`. !109's first notes page (anna's Overview comment, sam's comment on
++  `src/board/search.ts` old line 3, sam's approval) names `endCursor: "n-2"`, its label events (anna's `search`) end
++  there; `graphql-activity-109-notes-n-2.json` holds sam's unapproval, request for changes and reply in anna's thread,
++  and its label events again from the start with `hasNextPage: true` (a finished connection read again would ask a
++  file that is not there). !108 holds sam's Overview comment of 2026-09-20 (the oldest entry), "marked this merge
++  request as **draft**", a title change, "added 4 commits" (a "1 commit from branch" `li`, a "2 earlier commits"
++  range `li`, and one 7-digit id with an escaped `<b>`), and ben's "added 1 commit". !107 is absent from the answer.
++  !106 holds anna's and ben's notes and ben's `design` label only, !105 sam's comment on `src/swimlanes.ts` old line
++  20 and ben's assignee note, !104 anna's comment only. Times run from 2026-09-20 to 2026-12-29.
++  `graphql-activity-104.err` and `.exit` (1) fail !104 asked alone before any answer with a deadline line.
+ - `mr-people/` — adding and removing assignees and reviewers and searching the project's people
+   (`crates/merge-requests/tests/people.rs`, the people app tests in `src-tauri/src/merge_requests/tests/people.rs`):
+   logged in; `mr-row-details/`'s project and page 1 (!52 assignee sam, reviewers ben, chiara (approved) and dmitri;
+diff --git a/tests/glab/mr-activity/graphql-activity-104.err b/tests/glab/mr-activity/graphql-activity-104.err
+new file mode 100644
+index 0000000..2a82780
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-104.err
+@@ -0,0 +1 @@
++glab: Post "https://gitlab.example/api/graphql": context deadline exceeded
+diff --git a/tests/glab/mr-activity/graphql-activity-104.exit b/tests/glab/mr-activity/graphql-activity-104.exit
+new file mode 100644
+index 0000000..d00491f
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-104.exit
+@@ -0,0 +1 @@
++1
+diff --git a/tests/glab/mr-activity/graphql-activity-109-notes-n-2.json b/tests/glab/mr-activity/graphql-activity-109-notes-n-2.json
+new file mode 100644
+index 0000000..f4066a2
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-109-notes-n-2.json
+@@ -0,0 +1,95 @@
++{
++  "data": {
++    "queryComplexity": {
++      "score": 109,
++      "limit": 250
++    },
++    "project": {
++      "mergeRequests": {
++        "nodes": [
++          {
++            "iid": "109",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "unapproved"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "unapproved this merge request",
++                  "createdAt": "2026-11-05T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10904",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010904",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "requested_changes"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "requested changes",
++                  "createdAt": "2026-11-05T09:01:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10905",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010905",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "Titles and descriptions, please.",
++                  "createdAt": "2026-11-05T09:02:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10906",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000109001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": true,
++                "endCursor": "l-2"
++              },
++              "nodes": [
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-11-02T09:00:00Z",
++                  "user": {
++                    "username": "anna"
++                  },
++                  "label": {
++                    "title": "search"
++                  }
++                }
++              ]
++            }
++          }
++        ]
++      }
++    }
++  }
++}
+diff --git a/tests/glab/mr-activity/graphql-activity-110-109-108-107-106-105-104.json b/tests/glab/mr-activity/graphql-activity-110-109-108-107-106-105-104.json
+new file mode 100644
+index 0000000..5ab637e
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-110-109-108-107-106-105-104.json
+@@ -0,0 +1,783 @@
++{
++  "data": {
++    "queryComplexity": {
++      "score": 109,
++      "limit": 250
++    },
++    "project": {
++      "mergeRequests": {
++        "nodes": [
++          {
++            "iid": "110",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "commit"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "added 2 commits\n\n<ul><li>d8c9751ce12f91e6f594feae2cac720976f12049 - Add due dates to cards</li><li>63bdd1769427e58e683a943f9dedf7fef63a2c3a - Sort cards &amp; lists by due date</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/110/diffs?diff_id=1101&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
++                  "createdAt": "2026-12-20T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11001",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "commit"
++                  },
++                  "author": {
++                    "username": "ben"
++                  },
++                  "body": "added 1 commit\n\n<ul><li>d4b50ab5ba765e262ba20513e1a9009529afb5d6 - Fix the due date tooltip</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/110/diffs?diff_id=1101&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
++                  "createdAt": "2026-12-21T10:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11002",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011002",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "title"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "marked this merge request as **ready**",
++                  "createdAt": "2026-12-22T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11003",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011003",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "reviewer"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "requested review from @anna and @ben",
++                  "createdAt": "2026-12-22T09:00:05Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11004",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011004",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "assignee"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "assigned to @sam",
++                  "createdAt": "2026-12-22T09:00:06Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11005",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011005",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "description"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "changed the description",
++                  "createdAt": "2026-12-22T09:05:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11006",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011006",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "anna"
++                  },
++                  "body": "Should an overdue card turn red?",
++                  "createdAt": "2026-12-23T10:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11007",
++                  "position": {
++                    "filePath": "src/board/card.ts",
++                    "newLine": 12,
++                    "oldLine": null
++                  },
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000110007",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "Yes, from the day after it is due.",
++                  "createdAt": "2026-12-23T11:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11008",
++                  "position": {
++                    "filePath": "src/board/card.ts",
++                    "newLine": 12,
++                    "oldLine": null
++                  },
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000110007",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "outdated"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "changed this line in [version 2 of the diff](/taskboard/taskboard/-/merge_requests/110/diffs?diff_id=1102#note_11007)",
++                  "createdAt": "2026-12-24T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11009",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011009",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "ben"
++                  },
++                  "body": "Please add a test for 29 February.",
++                  "createdAt": "2026-12-25T10:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11010",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000110010",
++                    "resolvedAt": "2026-12-26T12:00:00Z",
++                    "resolvedBy": {
++                      "username": "sam"
++                    }
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "discussion"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "resolved all threads",
++                  "createdAt": "2026-12-26T12:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11011",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011011",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "cross_reference"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "mentioned in issue #12",
++                  "createdAt": "2026-12-27T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11012",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011012",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "duo_agent_started"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "started a GitLab Duo agent session",
++                  "createdAt": "2026-12-27T09:10:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11013",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011013",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "duo_agent_completed"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "GitLab Duo agent session completed",
++                  "createdAt": "2026-12-27T09:20:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11014",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011014",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "changed milestone to %1",
++                  "createdAt": "2026-12-28T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11015",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011015",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "reviewed"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "left review comments",
++                  "createdAt": "2026-12-28T09:10:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11016",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011016",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "approved"
++                  },
++                  "author": {
++                    "username": "anna"
++                  },
++                  "body": "approved this merge request",
++                  "createdAt": "2026-12-29T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/110#note_11017",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000011017",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-12-24T10:00:00Z",
++                  "user": {
++                    "username": "sam"
++                  },
++                  "label": {
++                    "title": "frontend"
++                  }
++                },
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-12-24T10:00:00Z",
++                  "user": {
++                    "username": "sam"
++                  },
++                  "label": {
++                    "title": "ui"
++                  }
++                },
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-12-24T10:00:00Z",
++                  "user": {
++                    "username": "anna"
++                  },
++                  "label": {
++                    "title": "ux"
++                  }
++                },
++                {
++                  "action": "REMOVE",
++                  "createdAt": "2026-12-26T09:00:00Z",
++                  "user": {
++                    "username": "sam"
++                  },
++                  "label": {
++                    "title": "bug"
++                  }
++                },
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-12-27T09:00:00Z",
++                  "user": {
++                    "username": "sam"
++                  },
++                  "label": null
++                },
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-12-28T09:00:00Z",
++                  "user": {
++                    "username": "ben"
++                  },
++                  "label": {
++                    "title": "backend"
++                  }
++                }
++              ]
++            }
++          },
++          {
++            "iid": "109",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": true,
++                "endCursor": "n-2"
++              },
++              "nodes": [
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "anna"
++                  },
++                  "body": "Search titles only, for now?",
++                  "createdAt": "2026-11-02T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10901",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000109001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "This drops the old index.",
++                  "createdAt": "2026-11-03T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10902",
++                  "position": {
++                    "filePath": "src/board/search.ts",
++                    "newLine": null,
++                    "oldLine": 3
++                  },
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000109002",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "approved"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "approved this merge request",
++                  "createdAt": "2026-11-04T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/109#note_10903",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010903",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-11-02T09:00:00Z",
++                  "user": {
++                    "username": "anna"
++                  },
++                  "label": {
++                    "title": "search"
++                  }
++                }
++              ]
++            }
++          },
++          {
++            "iid": "108",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "Labels should come from the board.",
++                  "createdAt": "2026-09-20T10:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10801",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000108001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "title"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "marked this merge request as **draft**",
++                  "createdAt": "2026-10-01T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10802",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010802",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "title"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "<p>changed title from <code class=\"idiff\">Draft: Card <span class=\"idiff left right deletion\">tags</span></code> to <code class=\"idiff\">Draft: Card <span class=\"idiff left right addition\">labels</span></code></p>",
++                  "createdAt": "2026-10-01T09:05:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10803",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010803",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "commit"
++                  },
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "added 4 commits\n\n<ul><li>1464fc2f4c701f4a2b01f24bd180819413ba7f2e - 1 commit from branch <code>main</code></li><li>a661ca0fab91767ddc0e34eb6174bec5b13f8593...c68f0a4fc55ae9df39ced213b4c488604fde6ed6 - 2 earlier commits</li><li>8c81e09 - Escape &lt;b&gt; in label names</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/108/diffs?diff_id=1081&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
++                  "createdAt": "2026-10-02T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10804",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010804",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "commit"
++                  },
++                  "author": {
++                    "username": "ben"
++                  },
++                  "body": "added 1 commit\n\n<ul><li>2784d756a8e78cde78cd999c9c9534429881c578 - Colour labels by the board</li></ul>\n\n[Compare with previous version](/taskboard/taskboard/-/merge_requests/108/diffs?diff_id=1081&start_sha=1732ffd14f9df9ea3b85433dc1fbacbc2260fe85)",
++                  "createdAt": "2026-10-03T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/108#note_10805",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010805",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": []
++            }
++          },
++          {
++            "iid": "106",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "anna"
++                  },
++                  "body": "Colours come from the theme now.",
++                  "createdAt": "2026-10-13T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10601",
++                  "position": {
++                    "filePath": "src/colours.ts",
++                    "newLine": 8,
++                    "oldLine": null
++                  },
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000106001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "ben"
++                  },
++                  "body": "And the dark theme?",
++                  "createdAt": "2026-10-14T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10602",
++                  "position": {
++                    "filePath": "src/colours.ts",
++                    "newLine": 8,
++                    "oldLine": null
++                  },
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000106001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "approved"
++                  },
++                  "author": {
++                    "username": "ben"
++                  },
++                  "body": "approved this merge request",
++                  "createdAt": "2026-10-15T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10603",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010603",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "description"
++                  },
++                  "author": {
++                    "username": "anna"
++                  },
++                  "body": "changed the description",
++                  "createdAt": "2026-10-16T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/106#note_10604",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010604",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "action": "ADD",
++                  "createdAt": "2026-10-14T09:00:00Z",
++                  "user": {
++                    "username": "ben"
++                  },
++                  "label": {
++                    "title": "design"
++                  }
++                }
++              ]
++            }
++          },
++          {
++            "iid": "105",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "sam"
++                  },
++                  "body": "Keep the old limit here.",
++                  "createdAt": "2026-12-02T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/105#note_10501",
++                  "position": {
++                    "filePath": "src/swimlanes.ts",
++                    "newLine": null,
++                    "oldLine": 20
++                  },
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000105001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                },
++                {
++                  "system": true,
++                  "systemNoteMetadata": {
++                    "action": "assignee"
++                  },
++                  "author": {
++                    "username": "ben"
++                  },
++                  "body": "assigned to @ben and unassigned @sam",
++                  "createdAt": "2026-12-03T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/105#note_10502",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000010502",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": []
++            }
++          },
++          {
++            "iid": "104",
++            "notes": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": [
++                {
++                  "system": false,
++                  "systemNoteMetadata": null,
++                  "author": {
++                    "username": "anna"
++                  },
++                  "body": "The import keeps the card order now.",
++                  "createdAt": "2026-11-26T09:00:00Z",
++                  "url": "https://gitlab.example/taskboard/taskboard/-/merge_requests/104#note_10401",
++                  "position": null,
++                  "discussion": {
++                    "id": "gid://gitlab/Discussion/0000000000000000000000000000000000104001",
++                    "resolvedAt": null,
++                    "resolvedBy": null
++                  }
++                }
++              ]
++            },
++            "resourceLabelEvents": {
++              "pageInfo": {
++                "hasNextPage": false,
++                "endCursor": null
++              },
++              "nodes": []
++            }
++          }
++        ]
++      }
++    }
++  }
++}
+diff --git a/tests/glab/mr-activity/graphql-page-1.json b/tests/glab/mr-activity/graphql-page-1.json
+new file mode 100644
+index 0000000..0c4e325
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-page-1.json
+@@ -0,0 +1,380 @@
++{
++  "data": {
++    "queryComplexity": {
++      "score": 170,
++      "limit": 250
++    },
++    "currentUser": {
++      "username": "sam"
++    },
++    "project": {
++      "mergeRequests": {
++        "pageInfo": {
++          "hasNextPage": false,
++          "endCursor": null
++        },
++        "nodes": [
++          {
++            "iid": "110",
++            "title": "Card due dates",
++            "createdAt": "2026-09-20T08:00:00Z",
++            "draft": false,
++            "author": {
++              "username": "sam",
++              "name": "Sam Doe",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "anna",
++                  "name": "Anna Berg",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                },
++                {
++                  "username": "ben",
++                  "name": "Ben Okafor",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "MERGEABLE",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "card-due-dates",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          },
++          {
++            "iid": "109",
++            "title": "Board search",
++            "createdAt": "2026-10-02T09:00:00Z",
++            "draft": false,
++            "author": {
++              "username": "anna",
++              "name": "Anna Berg",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "sam",
++                  "name": "Sam Doe",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "MERGEABLE",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "board-search",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          },
++          {
++            "iid": "108",
++            "title": "Draft: Card labels",
++            "createdAt": "2026-09-28T09:00:00Z",
++            "draft": true,
++            "author": {
++              "username": "ben",
++              "name": "Ben Okafor",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "sam",
++                  "name": "Sam Doe",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "DRAFT_STATUS",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "card-labels",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          },
++          {
++            "iid": "107",
++            "title": "Week numbers",
++            "createdAt": "2026-10-10T09:00:00Z",
++            "draft": false,
++            "author": {
++              "username": "sam",
++              "name": "Sam Doe",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "anna",
++                  "name": "Anna Berg",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "MERGEABLE",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "week-numbers",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          },
++          {
++            "iid": "106",
++            "title": "Card colours v3",
++            "createdAt": "2026-10-12T09:00:00Z",
++            "draft": false,
++            "author": {
++              "username": "anna",
++              "name": "Anna Berg",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "ben",
++                  "name": "Ben Okafor",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "MERGEABLE",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "card-colours-v3",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          },
++          {
++            "iid": "105",
++            "title": "Swimlane limits",
++            "createdAt": "2026-11-20T09:00:00Z",
++            "draft": false,
++            "author": {
++              "username": "ben",
++              "name": "Ben Okafor",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "sam",
++                  "name": "Sam Doe",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "MERGEABLE",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "swimlane-limits",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          },
++          {
++            "iid": "104",
++            "title": "Trello import fixes",
++            "createdAt": "2026-11-25T09:00:00Z",
++            "draft": false,
++            "author": {
++              "username": "anna",
++              "name": "Anna Berg",
++              "avatarUrl": null
++            },
++            "labels": {
++              "nodes": []
++            },
++            "assignees": {
++              "nodes": []
++            },
++            "reviewers": {
++              "nodes": [
++                {
++                  "username": "ben",
++                  "name": "Ben Okafor",
++                  "avatarUrl": null,
++                  "mergeRequestInteraction": {
++                    "approved": false,
++                    "reviewState": "UNREVIEWED"
++                  }
++                }
++              ]
++            },
++            "approvedBy": {
++              "nodes": []
++            },
++            "userPermissions": {
++              "updateMergeRequest": true
++            },
++            "resolvableDiscussionsCount": 0,
++            "resolvedDiscussionsCount": 0,
++            "detailedMergeStatus": "MERGEABLE",
++            "conflicts": false,
++            "diffStats": [],
++            "diffRefs": {
++              "baseSha": "1732ffd14f9df9ea3b85433dc1fbacbc2260fe85"
++            },
++            "sourceProjectId": 7,
++            "targetProjectId": 7,
++            "sourceBranch": "trello-import-fixes",
++            "targetBranch": "main",
++            "diffHeadSha": null,
++            "headPipeline": null
++          }
++        ]
++      }
++    }
++  }
++}
+diff --git a/tests/glab/mr-activity/project.json b/tests/glab/mr-activity/project.json
+new file mode 100644
+index 0000000..d591a82
+--- /dev/null
++++ b/tests/glab/mr-activity/project.json
+@@ -0,0 +1 @@
++{"id":7,"path_with_namespace":"taskboard/taskboard","web_url":"https://gitlab.example/taskboard/taskboard"}
