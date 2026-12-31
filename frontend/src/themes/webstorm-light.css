@@ -55,6 +55,7 @@
   --color-on-info: #000000; /* IJ:56 *.foreground */
   --color-search-match: #fcd47e; /* SL:458 TEXT_SEARCH_RESULT_ATTRIBUTES background */
   --color-diff-wave: #d0d0d0; /* DC:47 DIFF_SEPARATOR_WAVE */
+  --color-activity: #b49110; /* gap: SL → DC:1216 CONSOLE_YELLOW_BRIGHT_OUTPUT #ecc32c, lowered to 3:1 over --color-panel (WCAG 1.4.11 non-text contrast) */
 
   --color-ansi-black: #000000; /* SL → DC:1076 CONSOLE_BLACK_OUTPUT */
   --color-ansi-red: #ce0505; /* SL → DC:1186 CONSOLE_RED_OUTPUT */

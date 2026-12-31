@@ -58,6 +58,7 @@
   --color-on-info: #d6d4dd;
   --color-search-match: #78bf7b40;
   --color-diff-wave: #565362;
+  --color-activity: #e5bf00; /* Islands Dark → Darcula CONSOLE_YELLOW_BRIGHT_OUTPUT */
 
   --color-ansi-black: #878787; /* Islands Dark → Darcula CONSOLE_BLACK_OUTPUT #000000, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */
   --color-ansi-red: #f0524f; /* Islands Dark → Darcula CONSOLE_RED_OUTPUT */

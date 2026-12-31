@@ -1,7 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-import { ANSI_TOKEN, ansiContrastFindings, OPAQUE_HEX, PANEL_TOKEN } from "./contrast";
+import { contrastFindings, MEASURED_TOKENS, OPAQUE_HEX, type ContrastRule } from "./contrast";
 import type { SourceFile } from "./fences";
 
 export type ThemeViolation = {
@@ -14,7 +14,7 @@ export type ThemeViolation = {
     | "no-source"
     | "window-background"
     | "window-arm"
-    | "ansi-contrast";
+    | ContrastRule;
   readonly file: string;
   readonly line: number;
   readonly match: string;
@@ -56,8 +56,7 @@ const ALLOWED_VALUES: readonly { readonly name: RegExp; readonly value: RegExp }
   { name: /^--syntax-[\w-]+-weight$/, value: /^(?:normal|bold)$/ },
   { name: /^--syntax-[\w-]+-line$/, value: /^(?:none|underline|line-through)$/ },
   { name: /^--(?:radius-island|spacing-island|island-line)$/, value: /^\d+px$/ },
-  { name: ANSI_TOKEN, value: OPAQUE_HEX },
-  { name: PANEL_TOKEN, value: OPAQUE_HEX },
+  ...MEASURED_TOKENS.map((name) => ({ name, value: OPAQUE_HEX })),
 ];
 const WINDOW_TOKEN = "--color-window";
 const BACKGROUND_CONSTANT =
@@ -203,7 +202,7 @@ function blockFindings(placed: ReadonlyMap<string, Block>): ThemeViolation[] {
     ...(block.theme === DEFAULT_THEME ? [] : tokenFindings(block, reference)),
     ...valueFindings(block),
     ...sourceFindings(block),
-    ...ansiContrastFindings(block),
+    ...contrastFindings(block),
   ]);
 }
 

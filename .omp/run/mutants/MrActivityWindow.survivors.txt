@@ -1,0 +1,6 @@
+just mutants HEAD (final): 447 killed, 2 timeout, 14 survived, 14 no-cov, 94.13%; mergeRequestActivityText.ts 98.46% (0 survived), contrast.ts 95%, themes.ts 91.99%
+scripts/contrast.ts:67 `ratio >= minimum.ratio`→`>` — equivalent: only a colour pair at exactly 3:1 or 4.5:1 tells them apart, and the ansi rule used the same `>=` before
+scripts/contrast.ts:62 panel `?? ""`→other string — equivalent: either way the panel is no hex, so the ratio is undefined; that line moved but did not change
+scripts/contrast.ts:39 `<=`→`<` knee — unchanged logic (file rewritten), was there before
+src/ui/mergeRequestActivityText.ts:126 exhaustive default (no-cov) — equivalent: unreachable, `never`
+scripts/themes.ts:69,72,90,106,110,122,139,140,199,227,243,247,277,290 — not lines I changed (survivors from before; the run mutates the whole touched file)

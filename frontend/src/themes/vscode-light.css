@@ -51,6 +51,7 @@
   --color-on-info: #202020; /* L26 foreground */
   --color-search-match: #0069cc1a; /* L26 editor.findMatchHighlightBackground */
   --color-diff-wave: #22222233; /* gap: js:108@11618 diffEditor.diagonalFill */
+  --color-activity: #969a00; /* gap: js:732@15998 terminal.ansiBrightYellow light #b5ba00, lowered to 3:1 over --color-panel (WCAG 1.4.11 non-text contrast) */
 
   --color-ansi-black: #000000; /* js:732@14794 terminal.ansiBlack light */
   --color-ansi-red: #cd3131; /* js:732@14902 terminal.ansiRed light */

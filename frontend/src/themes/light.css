@@ -42,6 +42,7 @@
   --color-on-info: #000000;
   --color-search-match: #ccccff;
   --color-diff-wave: #d0d0d0;
+  --color-activity: #b49110; /* Islands Light → Default CONSOLE_YELLOW_BRIGHT_OUTPUT #ecc32c, lowered to 3:1 over --color-panel (WCAG 1.4.11 non-text contrast) */
 
   --color-ansi-black: #000000; /* Islands Light → Default CONSOLE_BLACK_OUTPUT */
   --color-ansi-red: #ce0505; /* Islands Light → Default CONSOLE_RED_OUTPUT */

@@ -16,10 +16,12 @@ import {
   rowAction,
   sizeParts,
   sizeTitle,
+  timeline,
   type CalendarDay,
 } from "../mergeRequests";
 import CiStatusBox from "./CiStatusBox.vue";
 import type { RowActing } from "./mergeRequestActions";
+import MergeRequestActivityDot from "./MergeRequestActivityDot.vue";
 import MergeRequestBranchCopy from "./MergeRequestBranchCopy.vue";
 import { SHOW_DESCRIPTION } from "./mergeRequestDescriptionText";
 import MergeRequestDiscussions from "./MergeRequestDiscussions.vue";
@@ -60,7 +62,7 @@ const emit = defineEmits<{
   peopleBoxClosed: [iid: MergeRequestIid];
 }>();
 
-const { description, toggleDescription } = useMergeRequests();
+const { description, toggleDescription, activity, activityEntries } = useMergeRequests();
 
 const mr = computed(() => mergeRequestReference(props.row.iid));
 const author = computed(() => authorText(props.row.author));
@@ -88,6 +90,14 @@ const actionHover = computed(() =>
     : null,
 );
 const describing = computed(() => description.value?.row.iid === props.row.iid);
+const activityShown = computed(() => {
+  const shown = activity.value;
+  if (shown === null) {
+    return null;
+  }
+  const entries = activityEntries.value.get(props.row.iid) ?? [];
+  return { shown, entries: timeline(entries, props.now, shown.range) };
+});
 
 function openPage(): void {
   if (props.row.page !== null) {
@@ -117,6 +127,14 @@ function act(): void {
     @click="openPage"
   >
     <div class="flex items-center gap-3">
+      <span v-if="activityShown !== null" class="flex w-4 shrink-0 justify-center">
+        <MergeRequestActivityDot
+          v-if="activityShown.entries.length > 0"
+          :entries="activityShown.entries"
+          :shown="activityShown.shown"
+          :now="now"
+        />
+      </span>
       <MergeRequestPicture
         v-tooltip="author"
         :person="row.author"

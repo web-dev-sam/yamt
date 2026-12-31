@@ -53,6 +53,7 @@
   --color-on-info: #d1d3d9; /* ID ui *.foreground */
   --color-search-match: #114957; /* SD TEXT_SEARCH_RESULT_ATTRIBUTES background */
   --color-diff-wave: #555555; /* DC:1616 DIFF_SEPARATOR_WAVE */
+  --color-activity: #e5bf00; /* gap: SD → DC:1854 CONSOLE_YELLOW_BRIGHT_OUTPUT */
 
   --color-ansi-black: #878787; /* SD → DC:1737 CONSOLE_BLACK_OUTPUT #000000, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */
   --color-ansi-red: #f0524f; /* SD → DC:1825 CONSOLE_RED_OUTPUT */

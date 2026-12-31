@@ -49,6 +49,7 @@
   --color-on-info: #dce0e5; /* one:30 text */
   --color-search-match: #74ade866; /* one:47 search.match_background */
   --color-diff-wave: #878a98; /* gap: one:32 text.placeholder (fold placeholder) */
+  --color-activity: #ffd885; /* gap: one:85 terminal.ansi.bright_yellow */
 
   --color-ansi-black: #9b9ca1; /* one:75 terminal.ansi.black #282c34, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */
   --color-ansi-red: #e47b83; /* one:78 terminal.ansi.red #e06c75, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */

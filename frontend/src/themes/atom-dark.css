@@ -54,6 +54,7 @@
   --color-on-info: #0e3377; /* nt#L258 darken(@text-color-info, 40%) */
   --color-search-match: #528bff3d; /* sv:18 @syntax-result-marker-color */
   --color-diff-wave: #abb2bf; /* gap: editor.less .fold-marker:after = @syntax-gutter-text-color-selected */
+  --color-activity: #e5c07b; /* gap: colors:23 @hue-6-2 (yellow) */
 
   --color-ansi-black: #969aa3; /* gap: colors:11 @mono-3 (darkest grey) #5c6370, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */
   --color-ansi-red: #e47b83; /* gap: colors:19 @hue-5 (red) #e06c75, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */

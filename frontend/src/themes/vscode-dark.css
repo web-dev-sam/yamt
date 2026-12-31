@@ -51,6 +51,7 @@
   --color-on-info: #bfbfbf; /* D26 foreground */
   --color-search-match: #27678280; /* D26 editor.findMatchHighlightBackground */
   --color-diff-wave: #cccccc33; /* gap: js:108@11618 diffEditor.diagonalFill */
+  --color-activity: #f5f543; /* gap: js:732@15998 terminal.ansiBrightYellow dark */
 
   --color-ansi-black: #878787; /* js:732@14794 terminal.ansiBlack dark #000000, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */
   --color-ansi-red: #d75959; /* js:732@14902 terminal.ansiRed dark #cd3131, raised to 4.5:1 over --color-panel (VS Code minimumContrastRatio) */

@@ -10,6 +10,7 @@ import { filterLabel, type ListFilter, type ReviewFor } from "../mergeRequests";
 import { RETRY } from "./aiText";
 import ChoiceButtons from "./ChoiceButtons.vue";
 import { returnFocus } from "./focusReturn";
+import MergeRequestActivityMenu from "./MergeRequestActivityMenu.vue";
 import MergeRequestDescription from "./MergeRequestDescription.vue";
 import MergeRequestFilter from "./MergeRequestFilter.vue";
 import MergeRequestPersonView from "./MergeRequestPersonView.vue";
@@ -40,7 +41,8 @@ import { useListAge } from "./useListAge";
 
 type FilterBar = InstanceType<typeof MergeRequestFilter>;
 type Picker = InstanceType<typeof MergeRequestReviewMode>;
-type MenuFor = ListFilter | "review";
+type ActivityPicker = InstanceType<typeof MergeRequestActivityMenu>;
+type MenuFor = ListFilter | "review" | "activity";
 
 const props = defineProps<{ asking: boolean }>();
 
@@ -72,16 +74,24 @@ const {
   personView,
   clearable,
   toasts,
+  project,
+  activity,
+  activityPeople,
 } = requests;
 const back = useTemplateRef<HTMLButtonElement>("back");
 const list = useTemplateRef<HTMLUListElement>("list");
 const discussionsButton = useTemplateRef<HTMLButtonElement>("discussionsButton");
 const bars = useTemplateRef<FilterBar[]>("bars");
 const picker = useTemplateRef<Picker>("picker");
+const activityPicker = useTemplateRef<ActivityPicker>("activityPicker");
 let listScrollTop = 0;
 const { openFor, above, pointerEntered, pointerLeft, openerClicked, menuKey, dismiss, close } =
   useHoverMenu<MenuFor>({
-    menu: () => bars.value?.find((bar) => bar.menu !== null)?.menu ?? picker.value?.menu ?? null,
+    menu: () =>
+      bars.value?.find((bar) => bar.menu !== null)?.menu ??
+      picker.value?.menu ??
+      activityPicker.value?.menu ??
+      null,
     opener: (which) => partOf(which)?.opener ?? null,
   });
 const focusedBefore = document.activeElement;
@@ -126,8 +136,15 @@ function barOf(filter: ListFilter): FilterBar | undefined {
   return bars.value?.find((bar) => bar.$props.filter === filter);
 }
 
-function partOf(which: MenuFor): FilterBar | Picker | null | undefined {
-  return which === "review" ? picker.value : barOf(which);
+function partOf(which: MenuFor): FilterBar | Picker | ActivityPicker | null | undefined {
+  switch (which) {
+    case "review":
+      return picker.value;
+    case "activity":
+      return activityPicker.value;
+    default:
+      return barOf(which);
+  }
 }
 
 async function openerClick(which: MenuFor): Promise<void> {
@@ -237,6 +254,21 @@ function listShownAgain(shown: boolean): void {
         @pick="pick"
         @opener-click="openerClick('review')"
         @pointer-enter="pointerEntered('review')"
+        @pointer-leave="pointerLeft"
+        @menu-key="menuKey"
+      />
+      <MergeRequestActivityMenu
+        v-if="project.kind === 'found'"
+        ref="activityPicker"
+        :lines="activityPeople"
+        :shown="activity"
+        :open="openFor === 'activity'"
+        :above="above"
+        @pick-person="requests.pickActivityPerson"
+        @pick-range="requests.pickActivityRange"
+        @off="requests.turnActivityOff"
+        @opener-click="openerClick('activity')"
+        @pointer-enter="pointerEntered('activity')"
         @pointer-leave="pointerLeft"
         @menu-key="menuKey"
       />

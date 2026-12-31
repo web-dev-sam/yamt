@@ -368,6 +368,68 @@ test("a panel that is no #rrggbb is a bad value, so its block's ansi colours are
   ]);
 });
 
+function withActivity(file: SourceFile, panel: string, colour: string, yellow = ""): SourceFile {
+  const sourced = file.path === ZED.path ? " /* one:85 */" : "";
+  const ansi = yellow === "" ? "" : `  --color-ansi-yellow: ${yellow};${sourced}\n`;
+  return edited(
+    file,
+    "  --color-code:",
+    `  --color-panel: ${panel};${sourced}\n  --color-activity: ${colour};${sourced}\n${ansi}  --color-code:`,
+  );
+}
+
+test("activity_below_three_to_one_over_the_panel_is_reported", () => {
+  const files = tree(
+    withActivity(DARK, "#17161c", "#e5bf00"),
+    withActivity(LIGHT, "#ffffff", "#ecc32c"),
+    withActivity(ZED, "#fafafa", "#b18b3d"),
+  );
+
+  expect(findThemeViolations(files)).toEqual([
+    {
+      rule: "activity-contrast",
+      file: "src/themes/light.css",
+      line: 8,
+      match: "--color-activity: #ecc32c 1.6:1",
+    },
+  ]);
+});
+
+test("activity_needs_three_to_one_where_an_ansi_colour_needs_four_and_a_half", () => {
+  const files = tree(
+    withActivity(DARK, "#ffffff", "#b49110", "#000000"),
+    withActivity(LIGHT, "#ffffff", "#b59110", "#000000"),
+    withActivity(ZED, "#ffffff", "#000000", "#b49110"),
+  );
+
+  expect(findThemeViolations(files)).toEqual([
+    {
+      rule: "activity-contrast",
+      file: "src/themes/light.css",
+      line: 8,
+      match: "--color-activity: #b59110 2.9:1",
+    },
+    {
+      rule: "ansi-contrast",
+      file: "src/themes/zed-dark.css",
+      line: 9,
+      match: "--color-ansi-yellow: #b49110 3.0:1",
+    },
+  ]);
+});
+
+test("an_activity_colour_with_alpha_is_a_bad_value", () => {
+  const files = tree(
+    withActivity(DARK, "#17161c", "#e5bf0080"),
+    withActivity(LIGHT, "#ffffff", "#b49110"),
+    withActivity(ZED, "#282c33", "#ffd885"),
+  );
+
+  expect(findThemeViolations(files)).toEqual([
+    { rule: "bad-value", file: "src/style.css", line: 12, match: "--color-activity: #e5bf0080" },
+  ]);
+});
+
 function placeWindowFile(folder: string, text: string): void {
   mkdirSync(join(folder, "src-tauri/src"), { recursive: true });
   writeFileSync(join(folder, WINDOW_FILE), text);
