@@ -1,7 +1,6 @@
 #![cfg(test)]
 #![cfg(unix)]
 
-#[expect(dead_code, reason = "these tests use part of the shared helpers")]
 mod fake_glab;
 
 use std::collections::BTreeSet;
@@ -416,6 +415,36 @@ fn logged_out_answers_each_row() {
         "{answers:?}"
     );
     assert_eq!(fake.logged("argv: "), ["argv: auth status"]);
+}
+
+#[test]
+fn a_login_lost_mid_session_answers_each_row_not_logged_in() {
+    let fake = Fake::new(SCENARIO);
+    let (_repo, repository) = gitlab_repo();
+    let logged_in = read_activity(&repository, Some(&fake.glab), "sam", &iids(&[104]));
+    assert!(
+        matches!(logged_in.rows[0].answer, ActivityAnswer::Failed { .. }),
+        "{logged_in:?}"
+    );
+    fake.answered_posts(1);
+    let before = fake.logged("argv: ").len();
+
+    let read = read_activity(&repository, Some(&fake.glab), "sam", &iids(&[110, 109]));
+
+    let answers: Vec<&ActivityAnswer> = read.rows.iter().map(|row| &row.answer).collect();
+    assert!(
+        matches!(
+            answers[..],
+            [
+                ActivityAnswer::NotLoggedIn { .. },
+                ActivityAnswer::NotLoggedIn { .. }
+            ]
+        ),
+        "{answers:?}"
+    );
+    let argv = fake.logged("argv: ");
+    assert!(argv[before].starts_with(QUERY_START), "{argv:#?}");
+    assert_eq!(argv[before + 1..], ["argv: auth status"]);
 }
 
 #[test]

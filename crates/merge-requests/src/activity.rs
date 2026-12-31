@@ -3,14 +3,14 @@ use specta::Type;
 use yamt_gitio::Glab;
 
 use crate::discussions::first_distinct;
-use crate::page::Complexity;
+use crate::page::{Complexity, not_sent};
 use crate::project::{Project, ProjectRefusal};
 use crate::query::activity_args;
 use crate::{DiscussionPlace, GitLabRepository, MergeRequestIid, WebPage};
 
 use answer::parsed;
 use entries::{PersonEntries, person_entries};
-use pages::{every_page, not_sent};
+use pages::every_page;
 
 mod answer;
 mod commits;

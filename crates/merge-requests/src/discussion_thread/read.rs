@@ -205,7 +205,7 @@ fn comments_of(
 ) -> Vec<DiscussionComment> {
     let mut comments = Vec::new();
     for note in notes {
-        let page = note_page(note, iid, project);
+        let page = note_page(project, iid, note.url.as_deref());
         if let Some(page) = &page {
             offers.page(page.clone());
         }

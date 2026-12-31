@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use super::*;
+use crate::discussions::DISCUSSIONS_PER_PAGE;
 use crate::discussions::sample::{answer, iids, project};
 
 const SAM: &str = "sam";
@@ -387,6 +388,7 @@ fn more_than_ten_pages_fails_that_row_alone() {
         entries: Vec::new(),
     };
     assert_eq!(answers, [&failed("more than 1,000 notes"), &read]);
+    assert_eq!(ACTIVITY_PAGES * DISCUSSIONS_PER_PAGE, 1_000);
     let pages = usize::try_from(ACTIVITY_PAGES).unwrap();
     assert_eq!(calls.len(), pages);
     assert_eq!(call.queries, ACTIVITY_PAGES);

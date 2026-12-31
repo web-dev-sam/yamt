@@ -1,0 +1,501 @@
+diff --git a/crates/merge-requests/src/activity.rs b/crates/merge-requests/src/activity.rs
+index 0b5070a..f941717 100644
+--- a/crates/merge-requests/src/activity.rs
++++ b/crates/merge-requests/src/activity.rs
+@@ -3,14 +3,14 @@ use specta::Type;
+ use yamt_gitio::Glab;
+ 
+ use crate::discussions::first_distinct;
+-use crate::page::Complexity;
++use crate::page::{Complexity, not_sent};
+ use crate::project::{Project, ProjectRefusal};
+ use crate::query::activity_args;
+ use crate::{DiscussionPlace, GitLabRepository, MergeRequestIid, WebPage};
+ 
+ use answer::parsed;
+ use entries::{PersonEntries, person_entries};
+-use pages::{every_page, not_sent};
++use pages::every_page;
+ 
+ mod answer;
+ mod commits;
+diff --git a/crates/merge-requests/src/activity/answer.rs b/crates/merge-requests/src/activity/answer.rs
+index 98599a3..2abe904 100644
+--- a/crates/merge-requests/src/activity/answer.rs
++++ b/crates/merge-requests/src/activity/answer.rs
+@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
+ use serde::Deserialize;
+ 
+ use crate::MergeRequestIid;
++use crate::discussions::PositionNode;
+ use crate::page::{Complexity, Connection, NO_PROJECT, Nodes, graphql_data, merge_request_iid};
+ 
+ #[derive(Deserialize)]
+@@ -51,14 +52,6 @@ pub(crate) struct UserName {
+     pub username: String,
+ }
+ 
+-#[derive(Deserialize)]
+-#[serde(rename_all = "camelCase")]
+-pub(crate) struct PositionNode {
+-    pub file_path: String,
+-    pub new_line: Option<u32>,
+-    pub old_line: Option<u32>,
+-}
+-
+ /// The discussion a note is in, as every note of it carries it.
+ #[derive(Deserialize)]
+ #[serde(rename_all = "camelCase")]
+diff --git a/crates/merge-requests/src/activity/entries.rs b/crates/merge-requests/src/activity/entries.rs
+index 80dc7da..9b4bc2e 100644
+--- a/crates/merge-requests/src/activity/entries.rs
++++ b/crates/merge-requests/src/activity/entries.rs
+@@ -1,11 +1,10 @@
+ use std::collections::BTreeMap;
+ 
++use crate::discussions::{note_page, place_of};
+ use crate::project::Project;
+ use crate::{DiscussionPlace, MergeRequestIid, WebPage};
+ 
+-use super::answer::{
+-    DiscussionNode, LabelAction, LabelEventNode, NoteNode, PositionNode, UserName,
+-};
++use super::answer::{DiscussionNode, LabelAction, LabelEventNode, NoteNode, UserName};
+ use super::kinds::{COMMIT_ACTION, system_activity};
+ use super::{Activity, ActivityEntry, CommentRole};
+ 
+@@ -198,19 +197,3 @@ impl PersonEntries {
+         }
+     }
+ }
+-
+-/// As the discussions read places a discussion (`discussions/turn.rs` `place_of`): the new line, else the old.
+-fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
+-    match position {
+-        None => DiscussionPlace::Overview,
+-        Some(position) => DiscussionPlace::File {
+-            path: position.file_path,
+-            line: position.new_line.or(position.old_line),
+-        },
+-    }
+-}
+-
+-/// A note's page: GitLab's `url` only when it is the one GitLab builds for this note (`WebPage::note`).
+-fn note_page(project: &Project, iid: MergeRequestIid, url: Option<&str>) -> Option<WebPage> {
+-    WebPage::note(project.web_origin.as_deref()?, &project.web_path, iid, url?)
+-}
+diff --git a/crates/merge-requests/src/activity/pages.rs b/crates/merge-requests/src/activity/pages.rs
+index 7afd906..02ea434 100644
+--- a/crates/merge-requests/src/activity/pages.rs
++++ b/crates/merge-requests/src/activity/pages.rs
+@@ -1,5 +1,5 @@
+ use crate::MergeRequestIid;
+-use crate::page::Connection;
++use crate::page::{Connection, next_cursor, not_sent};
+ 
+ use super::answer::{LabelEventNode, MergeRequestNode, NoteNode, parsed};
+ use super::{ACTIVITY_PAGES, Fetch};
+@@ -14,11 +14,6 @@ pub(super) struct Gathered {
+     pub label_events: Vec<LabelEventNode>,
+ }
+ 
+-/// The discussions read's words for a merge request GitLab's answer leaves out.
+-pub(super) fn not_sent(iid: MergeRequestIid) -> String {
+-    format!("GitLab sent no merge request !{}", iid.0)
+-}
+-
+ /// `first` and each later page of merge request `iid`'s notes and label events, at most `ACTIVITY_PAGES` queries.
+ /// A later page is asked with the cursor of each connection still unfinished; a finished connection's answer starts
+ /// over without a cursor, so it is not read again.
+@@ -69,11 +64,7 @@ fn merge_request_page(
+ /// Adds `page`'s nodes to `read`; the cursor of the page after it, `None` after the last.
+ fn read_page<T>(page: Connection<T>, read: &mut Vec<T>) -> Result<Option<String>, String> {
+     read.extend(page.nodes);
+-    match (page.page_info.has_next_page, page.page_info.end_cursor) {
+-        (false, _) => Ok(None),
+-        (true, Some(cursor)) => Ok(Some(cursor)),
+-        (true, None) => Err(NO_CURSOR.to_owned()),
+-    }
++    next_cursor(page.page_info, NO_CURSOR)
+ }
+ 
+ /// `read_page` for label events, which GitLab may send as null: then none, and none follow.
+diff --git a/crates/merge-requests/src/activity/tests.rs b/crates/merge-requests/src/activity/tests.rs
+index 3757058..11756c1 100644
+--- a/crates/merge-requests/src/activity/tests.rs
++++ b/crates/merge-requests/src/activity/tests.rs
+@@ -1,6 +1,7 @@
+ use serde_json::{Value, json};
+ 
+ use super::*;
++use crate::discussions::DISCUSSIONS_PER_PAGE;
+ use crate::discussions::sample::{answer, iids, project};
+ 
+ const SAM: &str = "sam";
+@@ -387,6 +388,7 @@ fn more_than_ten_pages_fails_that_row_alone() {
+         entries: Vec::new(),
+     };
+     assert_eq!(answers, [&failed("more than 1,000 notes"), &read]);
++    assert_eq!(ACTIVITY_PAGES * DISCUSSIONS_PER_PAGE, 1_000);
+     let pages = usize::try_from(ACTIVITY_PAGES).unwrap();
+     assert_eq!(calls.len(), pages);
+     assert_eq!(call.queries, ACTIVITY_PAGES);
+diff --git a/crates/merge-requests/src/discussion_thread/read.rs b/crates/merge-requests/src/discussion_thread/read.rs
+index c4d0482..96e67f5 100644
+--- a/crates/merge-requests/src/discussion_thread/read.rs
++++ b/crates/merge-requests/src/discussion_thread/read.rs
+@@ -205,7 +205,7 @@ fn comments_of(
+ ) -> Vec<DiscussionComment> {
+     let mut comments = Vec::new();
+     for note in notes {
+-        let page = note_page(note, iid, project);
++        let page = note_page(project, iid, note.url.as_deref());
+         if let Some(page) = &page {
+             offers.page(page.clone());
+         }
+diff --git a/crates/merge-requests/src/discussions.rs b/crates/merge-requests/src/discussions.rs
+index ea76b34..50d02d9 100644
+--- a/crates/merge-requests/src/discussions.rs
++++ b/crates/merge-requests/src/discussions.rs
+@@ -3,7 +3,7 @@ use specta::Type;
+ use yamt_gitio::Glab;
+ 
+ use crate::list::one_per_username;
+-use crate::page::Complexity;
++use crate::page::{Complexity, not_sent};
+ use crate::people::People;
+ use crate::project::Project;
+ use crate::query::discussions_args;
+@@ -12,14 +12,14 @@ use crate::{
+ };
+ 
+ use answer::parsed_batch;
+-pub(crate) use answer::{DiscussionNode, NoteNode};
++pub(crate) use answer::{DiscussionNode, NoteNode, PositionNode};
+ pub use id::DiscussionId;
+ pub use mentions::Mention;
+ pub(crate) use offers::Offers;
+-use pages::{every_discussion, not_sent};
++use pages::every_discussion;
+ pub(crate) use pages::{later_page, merge_request_page};
+ use turn::open_notes;
+-pub(crate) use turn::{note_page, open_discussion, person_notes};
++pub(crate) use turn::{note_page, open_discussion, person_notes, place_of};
+ 
+ mod answer;
+ mod id;
+diff --git a/crates/merge-requests/src/discussions/pages.rs b/crates/merge-requests/src/discussions/pages.rs
+index a80d426..3df5b2c 100644
+--- a/crates/merge-requests/src/discussions/pages.rs
++++ b/crates/merge-requests/src/discussions/pages.rs
+@@ -1,5 +1,5 @@
+ use crate::MergeRequestIid;
+-use crate::page::{Connection, PageInfo};
++use crate::page::{Connection, PageInfo, not_sent};
+ 
+ use super::Fetch;
+ use super::answer::{DiscussionNode, MergeRequestNode, parsed_batch};
+@@ -8,10 +8,6 @@ pub(super) const MAX_DISCUSSION_PAGES: u32 = 10;
+ const TOO_MANY_DISCUSSIONS: &str = "more than 1,000 discussions";
+ const NO_CURSOR: &str = "GitLab says more discussions follow, but sent no cursor for them";
+ 
+-pub(super) fn not_sent(iid: MergeRequestIid) -> String {
+-    format!("GitLab sent no merge request !{}", iid.0)
+-}
+-
+ /// Merge request `iid` as the discussions query for `[iid]` answers it, from the page after `after`.
+ pub(crate) fn merge_request_page(
+     iid: MergeRequestIid,
+diff --git a/crates/merge-requests/src/discussions/turn.rs b/crates/merge-requests/src/discussions/turn.rs
+index 86d097a..252d45c 100644
+--- a/crates/merge-requests/src/discussions/turn.rs
++++ b/crates/merge-requests/src/discussions/turn.rs
+@@ -68,7 +68,7 @@ pub(crate) fn open_discussion(
+     };
+     let earlier = earlier.into_iter().map(turn_comment).collect();
+     let last = DiscussionNote {
+-        page: note_page(&last, iid, project),
++        page: note_page(project, iid, last.url.as_deref()),
+         mentions: mentions_of(&last),
+         author: last.author.map(|author| people.person(author)),
+         created_at: last.created_at,
+@@ -90,7 +90,8 @@ pub(crate) fn open_discussion(
+     })
+ }
+ 
+-fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
++/// Where a discussion is: the overview without a position, else its file at the new line, else the old.
++pub(crate) fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
+     match position {
+         None => DiscussionPlace::Overview,
+         Some(position) => DiscussionPlace::File {
+@@ -106,10 +107,9 @@ fn mentions_of(note: &NoteNode) -> Vec<Mention> {
+ 
+ /// A note's page: GitLab's `url` only when it is the one GitLab builds for this note (`WebPage::note`).
+ pub(crate) fn note_page(
+-    note: &NoteNode,
+-    iid: MergeRequestIid,
+     project: &Project,
++    iid: MergeRequestIid,
++    url: Option<&str>,
+ ) -> Option<WebPage> {
+-    let origin = project.web_origin.as_deref()?;
+-    WebPage::note(origin, &project.web_path, iid, note.url.as_deref()?)
++    WebPage::note(project.web_origin.as_deref()?, &project.web_path, iid, url?)
+ }
+diff --git a/crates/merge-requests/src/page.rs b/crates/merge-requests/src/page.rs
+index 1857d6b..b08c680 100644
+--- a/crates/merge-requests/src/page.rs
++++ b/crates/merge-requests/src/page.rs
+@@ -176,7 +176,7 @@ pub(crate) fn parsed(json: &[u8], project: &Project) -> Result<ParsedPage, Strin
+         to_check,
+         pictures: people.pictures,
+         unknown_review_states: people.unknown_states,
+-        next: next_cursor(merge_requests.page_info)?,
++        next: next_cursor(merge_requests.page_info, NO_CURSOR)?,
+         complexity: data.query_complexity,
+     })
+ }
+@@ -191,14 +191,20 @@ pub(crate) fn graphql_data<D: DeserializeOwned>(json: &[u8]) -> Result<D, String
+     answer.data.ok_or_else(|| NO_DATA.to_owned())
+ }
+ 
+-fn next_cursor(page_info: PageInfo) -> Result<Option<String>, String> {
++/// The cursor of the page after `page_info`, `None` after the last; `Err(no_cursor)` when more follow without one.
++pub(crate) fn next_cursor(page_info: PageInfo, no_cursor: &str) -> Result<Option<String>, String> {
+     match (page_info.has_next_page, page_info.end_cursor) {
+         (false, _) => Ok(None),
+         (true, Some(cursor)) => Ok(Some(cursor)),
+-        (true, None) => Err(NO_CURSOR.to_owned()),
++        (true, None) => Err(no_cursor.to_owned()),
+     }
+ }
+ 
++/// The words for a merge request asked for by iid that GitLab's answer leaves out.
++pub(crate) fn not_sent(iid: MergeRequestIid) -> String {
++    format!("GitLab sent no merge request !{}", iid.0)
++}
++
+ /// The row the window shows and, beside it, what the local check needs; a `diffHeadSha` that is no commit id is no
+ /// head.
+ fn row(
+diff --git a/crates/merge-requests/tests/activity.rs b/crates/merge-requests/tests/activity.rs
+index b8bfb8f..e3e9a73 100644
+--- a/crates/merge-requests/tests/activity.rs
++++ b/crates/merge-requests/tests/activity.rs
+@@ -1,7 +1,6 @@
+ #![cfg(test)]
+ #![cfg(unix)]
+ 
+-#[expect(dead_code, reason = "these tests use part of the shared helpers")]
+ mod fake_glab;
+ 
+ use std::collections::BTreeSet;
+@@ -418,6 +417,36 @@ fn logged_out_answers_each_row() {
+     assert_eq!(fake.logged("argv: "), ["argv: auth status"]);
+ }
+ 
++#[test]
++fn a_login_lost_mid_session_answers_each_row_not_logged_in() {
++    let fake = Fake::new(SCENARIO);
++    let (_repo, repository) = gitlab_repo();
++    let logged_in = read_activity(&repository, Some(&fake.glab), "sam", &iids(&[104]));
++    assert!(
++        matches!(logged_in.rows[0].answer, ActivityAnswer::Failed { .. }),
++        "{logged_in:?}"
++    );
++    fake.answered_posts(1);
++    let before = fake.logged("argv: ").len();
++
++    let read = read_activity(&repository, Some(&fake.glab), "sam", &iids(&[110, 109]));
++
++    let answers: Vec<&ActivityAnswer> = read.rows.iter().map(|row| &row.answer).collect();
++    assert!(
++        matches!(
++            answers[..],
++            [
++                ActivityAnswer::NotLoggedIn { .. },
++                ActivityAnswer::NotLoggedIn { .. }
++            ]
++        ),
++        "{answers:?}"
++    );
++    let argv = fake.logged("argv: ");
++    assert!(argv[before].starts_with(QUERY_START), "{argv:#?}");
++    assert_eq!(argv[before + 1..], ["argv: auth status"]);
++}
++
+ #[test]
+ fn glab_missing_or_nothing_asked_runs_no_glab() {
+     let fake = Fake::new(SCENARIO);
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index 7563610..2bcdd09 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -90,7 +90,7 @@ pub(crate) fn specta_builder<R: Runtime>() -> tauri_specta::Builder<R> {
+         merge_requests::rerequest_review::<tauri::Wry>,
+         merge_requests::read_job_log::<tauri::Wry>,
+         merge_requests::read_discussions::<tauri::Wry>,
+-        merge_requests::read_activity::<tauri::Wry>,
++        merge_requests::activity::read_activity::<tauri::Wry>,
+         merge_requests::search_people::<tauri::Wry>,
+         merge_requests::change_people::<tauri::Wry>,
+         merge_requests::description::read_description::<tauri::Wry>,
+diff --git a/src-tauri/src/merge_requests.rs b/src-tauri/src/merge_requests.rs
+index aa1f18a..0d82031 100644
+--- a/src-tauri/src/merge_requests.rs
++++ b/src-tauri/src/merge_requests.rs
+@@ -10,15 +10,15 @@ use yamt_local_merge::{LocalMerge, MergeRequestBranches, Refusal, Started};
+ use yamt_merge_requests::{
+     GitLabRepository, Glab, JobLogReply, MergeRequestIid, MergedPairs, OfferedPicture,
+     OfferedUpload, OpenReply, PageOpened, PeopleChange, PeopleChangeReply, PeopleSearchReply,
+-    RerequestReply, ResolveRefusal, RowActivity, RowDiscussions, WebPage, gitlab_repository,
+-    prepare_open, prepare_resolve,
++    RerequestReply, ResolveRefusal, RowDiscussions, WebPage, gitlab_repository, prepare_open,
++    prepare_resolve,
+ };
+ 
+ use crate::ipc_error::{IpcError, blocking_reply};
+ use crate::range::range_folder;
+ use crate::second_window;
+ 
+-mod activity;
++pub(crate) mod activity;
+ pub(crate) mod description;
+ pub(crate) mod discussion_thread;
+ mod discussions;
+@@ -339,24 +339,6 @@ pub(crate) async fn read_discussions<R: Runtime>(
+     .await
+ }
+ 
+-#[tauri::command]
+-#[specta::specta]
+-pub(crate) async fn read_activity<R: Runtime>(
+-    window: WebviewWindow<R>,
+-    username: String,
+-    iids: Vec<MergeRequestIid>,
+-) -> Result<Vec<RowActivity>, IpcError> {
+-    blocking_reply(move || {
+-        Ok(activity::activity_reply(
+-            &window.state(),
+-            Glab::find().as_ref(),
+-            &username,
+-            &iids,
+-        ))
+-    })
+-    .await
+-}
+-
+ #[tauri::command]
+ #[specta::specta]
+ pub(crate) async fn search_people<R: Runtime>(
+diff --git a/src-tauri/src/merge_requests/activity.rs b/src-tauri/src/merge_requests/activity.rs
+index 8ed6caa..40abbb6 100644
+--- a/src-tauri/src/merge_requests/activity.rs
++++ b/src-tauri/src/merge_requests/activity.rs
+@@ -1,6 +1,8 @@
+-use yamt_merge_requests::{Glab, MergeRequestIid, RowActivity, read_activity, unread_activity};
++use tauri::{Manager, Runtime, WebviewWindow};
++use yamt_merge_requests::{Glab, MergeRequestIid, RowActivity, unread_activity};
+ 
+ use super::{MergeRequestState, NO_PROJECT, offer};
++use crate::ipc_error::{IpcError, blocking_reply};
+ 
+ /// No GitLab project → each asked row fails; else glab reads `username`'s activity on them, and every entry's page
+ /// is offered before the rows are returned. Never holds `pages` while glab runs.
+@@ -13,7 +15,25 @@ pub(super) fn activity_reply(
+     let Ok(repository) = &state.gitlab else {
+         return unread_activity(iids, NO_PROJECT);
+     };
+-    let read = read_activity(repository, glab, username, iids);
++    let read = yamt_merge_requests::read_activity(repository, glab, username, iids);
+     offer(state, read.pages, Vec::new());
+     read.rows
+ }
++
++#[tauri::command]
++#[specta::specta]
++pub(crate) async fn read_activity<R: Runtime>(
++    window: WebviewWindow<R>,
++    username: String,
++    iids: Vec<MergeRequestIid>,
++) -> Result<Vec<RowActivity>, IpcError> {
++    blocking_reply(move || {
++        Ok(activity_reply(
++            &window.state(),
++            Glab::find().as_ref(),
++            &username,
++            &iids,
++        ))
++    })
++    .await
++}
+diff --git a/tests/glab/README.md b/tests/glab/README.md
+index 7de1502..b7f368c 100644
+--- a/tests/glab/README.md
++++ b/tests/glab/README.md
+@@ -42,7 +42,7 @@ A Rust test that needs post n without making posts 1 to n − 1 first calls `Fak
+ | `post-<n>.sleep`                              | seconds to wait before answering (a post that hangs)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+ | `graphql-page-<n>.json`                       | `glab api graphql` without `--input -` and without a field `iids`, `search` or `iid` and not the links lookup: page 1 without a field `after`, page n for `after=page-<n>` (so each page's `endCursor` is `page-<n+1>`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+ | `graphql-links-<iids0>.json`                  | `glab api graphql` without `--input -`, with a field `query` starting `query MergeRequestLinks` (a merge request's links lookup), whatever its other fields: `<iids0>` is the field `iids0=<JSON array>` without its quotes, brackets and spaces, its commas as `-` (`iids0=["12","13","99"]` → `graphql-links-12-13-99`)                                                                                                                                                                                                                                                                                                                                                                                                                                |
+-| `graphql-discussions-<iids>.json`             | `glab api graphql` without `--input -`, with a field `iids=<JSON array>` (the discussions query): `<iids>` is the array without its quotes, brackets and spaces, its commas as `-` (`iids=["82","81"]` → `graphql-discussions-82-81`); with a field `discussionsAfter=<cursor>`, `graphql-discussions-<iids>-after-<cursor>`                                                                                                                                                                                                                                                                                                                                                                                                                             |
++| `graphql-discussions-<iids>.json`             | `glab api graphql` without `--input -`, with a field `iids=<JSON array>` and not the activity query (the discussions query): `<iids>` is the array without its quotes, brackets and spaces, its commas as `-` (`iids=["82","81"]` → `graphql-discussions-82-81`); with a field `discussionsAfter=<cursor>`, `graphql-discussions-<iids>-after-<cursor>`                                                                                                                                                                                                                                                                                                                                                                                                                             |
+ | `graphql-activity-<iids>.json`                | `glab api graphql` without `--input -`, with a field `query` starting `query MergeRequestActivity` (one person's activity), whatever its other fields: `<iids>` is the field `iids=<JSON array>` without its quotes, brackets and spaces, its commas as `-`; then `-notes-<cursor>` for a field `notesAfter=<cursor>`, then `-labels-<cursor>` for a field `labelsAfter=<cursor>` (`iids=["109"]` and `notesAfter=n-2` → `graphql-activity-109-notes-n-2`)                                                                                                                                                                                                                                                                                               |
+ | `graphql-people-<text>.json`                  | `glab api graphql` without `--input -` and without a field `iids`, with a field `search=<text>` (the project's people search): `<text>` as given (`search=er` → `graphql-people-er`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+ | `graphql-description-<iid>.json`              | `glab api graphql` without `--input -` and without a field `iids` or `search`, with a field `query` starting `query MergeRequestDescription` (a merge request's description) and a field `iid=<iid>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+@@ -281,6 +281,9 @@ answered: <address or endpoint>            (a picture or a job's log, after its
+   !106 holds anna's and ben's notes and ben's `design` label only, !105 sam's comment on `src/swimlanes.ts` old line
+   20 and ben's assignee note, !104 anna's comment only. Times run from 2026-09-20 to 2026-12-29.
+   `graphql-activity-104.err` and `.exit` (1) fail !104 asked alone before any answer with a deadline line.
++  `graphql-activity-110-109.json` answers !110 and !109 asked together as GitLab answers a lost login (`401
++  Unauthorized`, `Invalid token`, its `.status` and `.err`); after 1 post, `glab auth status` is logged out as
++  `logged-out/` (exit 1).
+ - `mr-people/` — adding and removing assignees and reviewers and searching the project's people
+   (`crates/merge-requests/tests/people.rs`, the people app tests in `src-tauri/src/merge_requests/tests/people.rs`):
+   logged in; `mr-row-details/`'s project and page 1 (!52 assignee sam, reviewers ben, chiara (approved) and dmitri;
+diff --git a/tests/glab/mr-activity/auth-status.after-post-1.exit b/tests/glab/mr-activity/auth-status.after-post-1.exit
+new file mode 100644
+index 0000000..d00491f
+--- /dev/null
++++ b/tests/glab/mr-activity/auth-status.after-post-1.exit
+@@ -0,0 +1 @@
++1
+diff --git a/tests/glab/mr-activity/auth-status.after-post-1.out b/tests/glab/mr-activity/auth-status.after-post-1.out
+new file mode 100644
+index 0000000..de30a11
+--- /dev/null
++++ b/tests/glab/mr-activity/auth-status.after-post-1.out
+@@ -0,0 +1,11 @@
++gitlab.com
++  x gitlab.com: API call failed: GET https://gitlab.com/api/v4/user: 401 {message: 401 Unauthorized}
++  ✓ Git operations for gitlab.com configured to use ssh protocol.
++  ✓ API calls for gitlab.com are made over https protocol.
++  ✓ REST API Endpoint: https://gitlab.com/api/v4/
++  ✓ GraphQL Endpoint: https://gitlab.com/api/graphql/
++  ! No token found (checked config file, keyring, and environment variables).
++
++   ERROR
++
++  X could not authenticate to one or more of the configured GitLab instances.
+diff --git a/tests/glab/mr-activity/graphql-activity-110-109.err b/tests/glab/mr-activity/graphql-activity-110-109.err
+new file mode 100644
+index 0000000..ea78a05
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-110-109.err
+@@ -0,0 +1 @@
++glab: Invalid token
+diff --git a/tests/glab/mr-activity/graphql-activity-110-109.json b/tests/glab/mr-activity/graphql-activity-110-109.json
+new file mode 100644
+index 0000000..a52c382
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-110-109.json
+@@ -0,0 +1 @@
++{"errors":[{"message":"Invalid token"}]}
+\ No newline at end of file
+diff --git a/tests/glab/mr-activity/graphql-activity-110-109.status b/tests/glab/mr-activity/graphql-activity-110-109.status
+new file mode 100644
+index 0000000..5e8804b
+--- /dev/null
++++ b/tests/glab/mr-activity/graphql-activity-110-109.status
+@@ -0,0 +1 @@
++401 Unauthorized

@@ -1,11 +1,10 @@
 use std::collections::BTreeMap;
 
+use crate::discussions::{note_page, place_of};
 use crate::project::Project;
 use crate::{DiscussionPlace, MergeRequestIid, WebPage};
 
-use super::answer::{
-    DiscussionNode, LabelAction, LabelEventNode, NoteNode, PositionNode, UserName,
-};
+use super::answer::{DiscussionNode, LabelAction, LabelEventNode, NoteNode, UserName};
 use super::kinds::{COMMIT_ACTION, system_activity};
 use super::{Activity, ActivityEntry, CommentRole};
 
@@ -197,20 +196,4 @@ impl PersonEntries {
             self.pages.push(page);
         }
     }
-}
-
-/// As the discussions read places a discussion (`discussions/turn.rs` `place_of`): the new line, else the old.
-fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
-    match position {
-        None => DiscussionPlace::Overview,
-        Some(position) => DiscussionPlace::File {
-            path: position.file_path,
-            line: position.new_line.or(position.old_line),
-        },
-    }
-}
-
-/// A note's page: GitLab's `url` only when it is the one GitLab builds for this note (`WebPage::note`).
-fn note_page(project: &Project, iid: MergeRequestIid, url: Option<&str>) -> Option<WebPage> {
-    WebPage::note(project.web_origin.as_deref()?, &project.web_path, iid, url?)
 }

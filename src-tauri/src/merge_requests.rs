@@ -10,15 +10,15 @@ use yamt_local_merge::{LocalMerge, MergeRequestBranches, Refusal, Started};
 use yamt_merge_requests::{
     GitLabRepository, Glab, JobLogReply, MergeRequestIid, MergedPairs, OfferedPicture,
     OfferedUpload, OpenReply, PageOpened, PeopleChange, PeopleChangeReply, PeopleSearchReply,
-    RerequestReply, ResolveRefusal, RowActivity, RowDiscussions, WebPage, gitlab_repository,
-    prepare_open, prepare_resolve,
+    RerequestReply, ResolveRefusal, RowDiscussions, WebPage, gitlab_repository, prepare_open,
+    prepare_resolve,
 };
 
 use crate::ipc_error::{IpcError, blocking_reply};
 use crate::range::range_folder;
 use crate::second_window;
 
-mod activity;
+pub(crate) mod activity;
 pub(crate) mod description;
 pub(crate) mod discussion_thread;
 mod discussions;
@@ -333,24 +333,6 @@ pub(crate) async fn read_discussions<R: Runtime>(
         Ok(discussions::discussions_reply(
             &window.state(),
             Glab::find().as_ref(),
-            &iids,
-        ))
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub(crate) async fn read_activity<R: Runtime>(
-    window: WebviewWindow<R>,
-    username: String,
-    iids: Vec<MergeRequestIid>,
-) -> Result<Vec<RowActivity>, IpcError> {
-    blocking_reply(move || {
-        Ok(activity::activity_reply(
-            &window.state(),
-            Glab::find().as_ref(),
-            &username,
             &iids,
         ))
     })

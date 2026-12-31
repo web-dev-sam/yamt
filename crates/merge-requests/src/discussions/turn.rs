@@ -68,7 +68,7 @@ pub(crate) fn open_discussion(
     };
     let earlier = earlier.into_iter().map(turn_comment).collect();
     let last = DiscussionNote {
-        page: note_page(&last, iid, project),
+        page: note_page(project, iid, last.url.as_deref()),
         mentions: mentions_of(&last),
         author: last.author.map(|author| people.person(author)),
         created_at: last.created_at,
@@ -90,7 +90,8 @@ pub(crate) fn open_discussion(
     })
 }
 
-fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
+/// Where a discussion is: the overview without a position, else its file at the new line, else the old.
+pub(crate) fn place_of(position: Option<PositionNode>) -> DiscussionPlace {
     match position {
         None => DiscussionPlace::Overview,
         Some(position) => DiscussionPlace::File {
@@ -106,10 +107,9 @@ fn mentions_of(note: &NoteNode) -> Vec<Mention> {
 
 /// A note's page: GitLab's `url` only when it is the one GitLab builds for this note (`WebPage::note`).
 pub(crate) fn note_page(
-    note: &NoteNode,
-    iid: MergeRequestIid,
     project: &Project,
+    iid: MergeRequestIid,
+    url: Option<&str>,
 ) -> Option<WebPage> {
-    let origin = project.web_origin.as_deref()?;
-    WebPage::note(origin, &project.web_path, iid, note.url.as_deref()?)
+    WebPage::note(project.web_origin.as_deref()?, &project.web_path, iid, url?)
 }

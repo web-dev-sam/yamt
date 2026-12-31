@@ -1,5 +1,5 @@
 use crate::MergeRequestIid;
-use crate::page::Connection;
+use crate::page::{Connection, next_cursor, not_sent};
 
 use super::answer::{LabelEventNode, MergeRequestNode, NoteNode, parsed};
 use super::{ACTIVITY_PAGES, Fetch};
@@ -12,11 +12,6 @@ const NO_CURSOR: &str =
 pub(super) struct Gathered {
     pub notes: Vec<NoteNode>,
     pub label_events: Vec<LabelEventNode>,
-}
-
-/// The discussions read's words for a merge request GitLab's answer leaves out.
-pub(super) fn not_sent(iid: MergeRequestIid) -> String {
-    format!("GitLab sent no merge request !{}", iid.0)
 }
 
 /// `first` and each later page of merge request `iid`'s notes and label events, at most `ACTIVITY_PAGES` queries.
@@ -69,11 +64,7 @@ fn merge_request_page(
 /// Adds `page`'s nodes to `read`; the cursor of the page after it, `None` after the last.
 fn read_page<T>(page: Connection<T>, read: &mut Vec<T>) -> Result<Option<String>, String> {
     read.extend(page.nodes);
-    match (page.page_info.has_next_page, page.page_info.end_cursor) {
-        (false, _) => Ok(None),
-        (true, Some(cursor)) => Ok(Some(cursor)),
-        (true, None) => Err(NO_CURSOR.to_owned()),
-    }
+    next_cursor(page.page_info, NO_CURSOR)
 }
 
 /// `read_page` for label events, which GitLab may send as null: then none, and none follow.

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use crate::MergeRequestIid;
+use crate::discussions::PositionNode;
 use crate::page::{Complexity, Connection, NO_PROJECT, Nodes, graphql_data, merge_request_iid};
 
 #[derive(Deserialize)]
@@ -49,14 +50,6 @@ pub(crate) struct SystemNoteMetadata {
 #[derive(Deserialize)]
 pub(crate) struct UserName {
     pub username: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct PositionNode {
-    pub file_path: String,
-    pub new_line: Option<u32>,
-    pub old_line: Option<u32>,
 }
 
 /// The discussion a note is in, as every note of it carries it.

@@ -176,7 +176,7 @@ pub(crate) fn parsed(json: &[u8], project: &Project) -> Result<ParsedPage, Strin
         to_check,
         pictures: people.pictures,
         unknown_review_states: people.unknown_states,
-        next: next_cursor(merge_requests.page_info)?,
+        next: next_cursor(merge_requests.page_info, NO_CURSOR)?,
         complexity: data.query_complexity,
     })
 }
@@ -191,12 +191,18 @@ pub(crate) fn graphql_data<D: DeserializeOwned>(json: &[u8]) -> Result<D, String
     answer.data.ok_or_else(|| NO_DATA.to_owned())
 }
 
-fn next_cursor(page_info: PageInfo) -> Result<Option<String>, String> {
+/// The cursor of the page after `page_info`, `None` after the last; `Err(no_cursor)` when more follow without one.
+pub(crate) fn next_cursor(page_info: PageInfo, no_cursor: &str) -> Result<Option<String>, String> {
     match (page_info.has_next_page, page_info.end_cursor) {
         (false, _) => Ok(None),
         (true, Some(cursor)) => Ok(Some(cursor)),
-        (true, None) => Err(NO_CURSOR.to_owned()),
+        (true, None) => Err(no_cursor.to_owned()),
     }
+}
+
+/// The words for a merge request asked for by iid that GitLab's answer leaves out.
+pub(crate) fn not_sent(iid: MergeRequestIid) -> String {
+    format!("GitLab sent no merge request !{}", iid.0)
 }
 
 /// The row the window shows and, beside it, what the local check needs; a `diffHeadSha` that is no commit id is no

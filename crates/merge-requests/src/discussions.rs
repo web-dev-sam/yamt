@@ -3,7 +3,7 @@ use specta::Type;
 use yamt_gitio::Glab;
 
 use crate::list::one_per_username;
-use crate::page::Complexity;
+use crate::page::{Complexity, not_sent};
 use crate::people::People;
 use crate::project::Project;
 use crate::query::discussions_args;
@@ -12,14 +12,14 @@ use crate::{
 };
 
 use answer::parsed_batch;
-pub(crate) use answer::{DiscussionNode, NoteNode};
+pub(crate) use answer::{DiscussionNode, NoteNode, PositionNode};
 pub use id::DiscussionId;
 pub use mentions::Mention;
 pub(crate) use offers::Offers;
-use pages::{every_discussion, not_sent};
+use pages::every_discussion;
 pub(crate) use pages::{later_page, merge_request_page};
 use turn::open_notes;
-pub(crate) use turn::{note_page, open_discussion, person_notes};
+pub(crate) use turn::{note_page, open_discussion, person_notes, place_of};
 
 mod answer;
 mod id;

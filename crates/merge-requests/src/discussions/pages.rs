@@ -1,5 +1,5 @@
 use crate::MergeRequestIid;
-use crate::page::{Connection, PageInfo};
+use crate::page::{Connection, PageInfo, not_sent};
 
 use super::Fetch;
 use super::answer::{DiscussionNode, MergeRequestNode, parsed_batch};
@@ -7,10 +7,6 @@ use super::answer::{DiscussionNode, MergeRequestNode, parsed_batch};
 pub(super) const MAX_DISCUSSION_PAGES: u32 = 10;
 const TOO_MANY_DISCUSSIONS: &str = "more than 1,000 discussions";
 const NO_CURSOR: &str = "GitLab says more discussions follow, but sent no cursor for them";
-
-pub(super) fn not_sent(iid: MergeRequestIid) -> String {
-    format!("GitLab sent no merge request !{}", iid.0)
-}
 
 /// Merge request `iid` as the discussions query for `[iid]` answers it, from the page after `after`.
 pub(crate) fn merge_request_page(
