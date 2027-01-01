@@ -5,7 +5,7 @@ description: Where things live in yamt, which module may depend on which, who ow
 
 # yamt — project map
 
-Verified against commit: `a8b61755` (a merge-request row copies its source branch name, plan §2 #211: the list query's `sourceBranch` on `MergeRequestRow`, `MergeRequestBranchCopy.vue`, `mergeRequestBranchCopy.ts` `useBranchCopy`, `mergeRequestBranchText.ts`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
+Verified against commit: `cf7f1750` (one person's activity as a dot on each merge-request row, plan §2 #212: `read_activity` and crate `activity/`, `activityDomain.ts`, `fixtureMergeRequestActivity.ts`, core `mergeRequests/internal/activity.ts`, `mergeRequestActivity.ts` and its queue and words, `MergeRequestActivityMenu.vue`, `MergeRequestActivityDot.vue`, `MergeRequestActivityEntry.vue`, `--color-activity`). Full text: `docs/architecture.md`. Package names (`cargo -p`, `just`, arch-check) are in parentheses.
 
 ## Core visions (ranked; lower number wins a conflict)
 

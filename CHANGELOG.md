@@ -7,6 +7,15 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The merge request list can show one person's recent activity. Pick a person and a time range (last 1–4 weeks,
+  1–3 months, or the last N days) from the new activity button next to review mode. Every merge request in the list
+  where that person did something in that time gets a yellow dot. Hover the dot to see what they did there, newest on
+  top: commits, comments and replies, resolved threads, approvals, ready or draft, edits, and reviewer, assignee or
+  label changes. Click a comment to open it on GitLab. The choice is remembered per repository, and Clear filters
+  leaves it on.
+
 ## [0.7.10] - 2026-12-22
 
 ### Added
