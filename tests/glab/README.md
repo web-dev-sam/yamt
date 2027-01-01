@@ -262,6 +262,9 @@ answered: <address or endpoint>            (a picture or a job's log, after its 
   `https://gitlab.example`); user `sam` ("Sam Doe"); one page, the last, with `mr-review-mode/`'s fields (no
   `diffHeadSha`, no pipeline, label, assignee or avatar; every reviewer `UNREVIEWED`): !110 (by sam; anna and ben),
   !109 (anna; sam), !108 (a draft, ben; sam), !107 (sam; anna), !106 (anna; ben), !105 (ben; sam), !104 (anna; ben).
+  Each was created after the one with the next lower iid (!104 on 2026-09-01 to !110 on 2026-10-20, each before its
+  first note), as GitLab numbers them, so the page is in the list query's `CREATED_DESC` order and the window, which
+  shows undated rows newest first, asks its batch in the page's order.
   The batch `graphql-activity-110-109-108-107-106-105-104.json` (`queryComplexity` 109 of 250, as gitlab.com scored
   the query on 2026-12-31), every system note's body in GitLab's own words, every `url`
   `https://gitlab.example/taskboard/taskboard/-/merge_requests/<iid>#note_<n>`, every discussion id 40 hex digits,

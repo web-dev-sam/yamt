@@ -1,0 +1,2 @@
+just mutants HEAD → no Rust or TypeScript changes since HEAD (fixture + README only)
+

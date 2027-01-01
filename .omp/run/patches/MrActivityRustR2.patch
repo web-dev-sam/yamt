@@ -1,0 +1,72 @@
+diff --git a/tests/glab/README.md b/tests/glab/README.md
+index b7f368c..4744f7d 100644
+--- a/tests/glab/README.md
++++ b/tests/glab/README.md
+@@ -262,6 +262,9 @@ answered: <address or endpoint>            (a picture or a job's log, after its
+   `https://gitlab.example`); user `sam` ("Sam Doe"); one page, the last, with `mr-review-mode/`'s fields (no
+   `diffHeadSha`, no pipeline, label, assignee or avatar; every reviewer `UNREVIEWED`): !110 (by sam; anna and ben),
+   !109 (anna; sam), !108 (a draft, ben; sam), !107 (sam; anna), !106 (anna; ben), !105 (ben; sam), !104 (anna; ben).
++  Each was created after the one with the next lower iid (!104 on 2026-09-01 to !110 on 2026-10-20, each before its
++  first note), as GitLab numbers them, so the page is in the list query's `CREATED_DESC` order and the window, which
++  shows undated rows newest first, asks its batch in the page's order.
+   The batch `graphql-activity-110-109-108-107-106-105-104.json` (`queryComplexity` 109 of 250, as gitlab.com scored
+   the query on 2026-12-31), every system note's body in GitLab's own words, every `url`
+   `https://gitlab.example/taskboard/taskboard/-/merge_requests/<iid>#note_<n>`, every discussion id 40 hex digits,
+diff --git a/tests/glab/mr-activity/graphql-page-1.json b/tests/glab/mr-activity/graphql-page-1.json
+index 0c4e325..b286484 100644
+--- a/tests/glab/mr-activity/graphql-page-1.json
++++ b/tests/glab/mr-activity/graphql-page-1.json
+@@ -17,7 +17,7 @@
+           {
+             "iid": "110",
+             "title": "Card due dates",
+-            "createdAt": "2026-09-20T08:00:00Z",
++            "createdAt": "2026-10-20T09:00:00Z",
+             "draft": false,
+             "author": {
+               "username": "sam",
+@@ -126,7 +126,7 @@
+           {
+             "iid": "108",
+             "title": "Draft: Card labels",
+-            "createdAt": "2026-09-28T09:00:00Z",
++            "createdAt": "2026-09-18T09:00:00Z",
+             "draft": true,
+             "author": {
+               "username": "ben",
+@@ -176,7 +176,7 @@
+           {
+             "iid": "107",
+             "title": "Week numbers",
+-            "createdAt": "2026-10-10T09:00:00Z",
++            "createdAt": "2026-09-14T09:00:00Z",
+             "draft": false,
+             "author": {
+               "username": "sam",
+@@ -226,7 +226,7 @@
+           {
+             "iid": "106",
+             "title": "Card colours v3",
+-            "createdAt": "2026-10-12T09:00:00Z",
++            "createdAt": "2026-09-10T09:00:00Z",
+             "draft": false,
+             "author": {
+               "username": "anna",
+@@ -276,7 +276,7 @@
+           {
+             "iid": "105",
+             "title": "Swimlane limits",
+-            "createdAt": "2026-11-20T09:00:00Z",
++            "createdAt": "2026-09-05T09:00:00Z",
+             "draft": false,
+             "author": {
+               "username": "ben",
+@@ -326,7 +326,7 @@
+           {
+             "iid": "104",
+             "title": "Trello import fixes",
+-            "createdAt": "2026-11-25T09:00:00Z",
++            "createdAt": "2026-09-01T09:00:00Z",
+             "draft": false,
+             "author": {
+               "username": "anna",
