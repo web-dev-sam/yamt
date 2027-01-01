@@ -53,7 +53,8 @@ C. **Real app on the fake GitLab**: `just app-session start-app --name actr --di
 - Pick sam with "Last 365 days": dots on the rows the scenario gives sam entries on (`tests/glab/README.md`'s
   `mr-activity/` bullet).
 - Hover one: the kinds the scenario names. !107's failure makes the button the error colour, naming it.
-- 1 week shows no dot (the scenario's times end on 2026-12-30).
+- The scenario's times are fixed dates, so which rows a short range dots depends on today's date: check only that
+  switching from "Last 365 days" to 1 week never adds a dot.
 - A comment's click opens its page through the fake opener (`<session>/glab/opened.log`).
 - Refresh reads the activity again: the glab log shows a second `MergeRequestActivity` call for the shown rows.
 - Pick anna: the glab log shows her own calls, and her dots differ from sam's.

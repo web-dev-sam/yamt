@@ -454,7 +454,7 @@ export function storedActivity(choice: ActivityChoice): StoredActivity;
   | button, while off | "Show one person's activity" |
   | button, while on | "Activity of Anna Berg, last 2 weeks" / "Your activity, last 2 weeks" |
   | button, while reading | "…: 3 of 12 merge requests read" |
-  | button, failed | "… !640 was not read: <why>. Refresh to try again." |
+  | button, failed | "… !640 was not read: <why>." (no tail: the reason already says what to do, #2722) |
   | range words | "last week", "last 2 weeks", "last month", "last 3 months", "last 24 hours", "last 10 days" |
   | menu | "1 week" … "3 months", "Last", "days", "Off", group names "Person", "Range" |
 
