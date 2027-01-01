@@ -57,10 +57,12 @@ const FIELD_KEYS: Readonly<Record<string, true>> = {
   Home: true,
   End: true,
 };
+const DIGIT = /^\d$/u;
 
 const opener = useTemplateRef<HTMLButtonElement>("opener");
 const box = useTemplateRef("box");
-const typed = shallowRef(String(FIRST_DAYS));
+const field = useTemplateRef<HTMLInputElement>("field");
+const typed = shallowRef<number>(FIRST_DAYS);
 
 const menu = computed(() => box.value?.menu ?? null);
 const narrowBox = computed(() => box.value?.narrowBox ?? null);
@@ -91,7 +93,7 @@ const text = computed(() => {
 const waiting = computed(() => props.shown?.status.kind === "loading");
 const failed = computed(() => props.shown?.status.kind === "failed");
 const off = computed(() => props.shown === null);
-const typedRange = computed(() => daysRange(Number(typed.value)));
+const typedRange = computed(() => daysRange(typed.value));
 const daysChosen = computed(() => props.shown?.range.kind === "days");
 
 watch(
@@ -99,7 +101,7 @@ watch(
   (open) => {
     if (open) {
       const range = props.shown?.range;
-      typed.value = String(range?.kind === "days" ? range.count : FIRST_DAYS);
+      typed.value = range?.kind === "days" ? range.count : FIRST_DAYS;
     }
   },
 );
@@ -109,15 +111,34 @@ function chosen(range: ActivityRange): boolean {
   return props.shown !== null && sameRange(props.shown.range, range);
 }
 
-function pickRange(range: ActivityRange): void {
-  if (!off.value) {
-    emit("pickRange", range);
+function pickDays(): void {
+  if (typedRange.value !== null) {
+    emit("pickRange", typedRange.value);
   }
 }
 
-function pickDays(): void {
-  if (typedRange.value !== null) {
-    pickRange(typedRange.value);
+function fieldTyped(): void {
+  if (field.value !== null) {
+    typed.value = field.value.valueAsNumber;
+  }
+}
+
+function selectField(): void {
+  field.value?.focus();
+  field.value?.select();
+}
+
+function daysItemKey(event: KeyboardEvent): void {
+  if (event.target !== event.currentTarget) {
+    return;
+  }
+  if (event.key === "Enter") {
+    pickDays();
+  } else if (event.key === "ArrowRight") {
+    event.preventDefault();
+    selectField();
+  } else if (DIGIT.test(event.key)) {
+    selectField();
   }
 }
 
@@ -197,7 +218,7 @@ function fieldKey(event: KeyboardEvent): void {
                 :aria-checked="chosen(range)"
                 :aria-disabled="off"
                 class="flex w-full items-center gap-2 rounded py-1 pr-2 pl-1.5 text-left whitespace-nowrap outline-none hover:bg-hover focus:bg-row-selected aria-disabled:text-fg-muted aria-disabled:hover:bg-transparent"
-                @click="pickRange(range)"
+                @click="emit('pickRange', range)"
               >
                 <Check v-if="chosen(range)" class="size-4 shrink-0" aria-hidden="true" />
                 <span v-else class="size-4 shrink-0" aria-hidden="true" />
@@ -212,13 +233,14 @@ function fieldKey(event: KeyboardEvent): void {
                 :aria-disabled="off"
                 class="flex w-full cursor-default items-center gap-2 rounded py-1 pr-2 pl-1.5 whitespace-nowrap outline-none hover:bg-hover focus:bg-row-selected aria-disabled:text-fg-muted aria-disabled:hover:bg-transparent"
                 @click="pickDays"
-                @keydown.enter.self="pickDays"
+                @keydown="daysItemKey"
               >
                 <Check v-if="daysChosen" class="size-4 shrink-0" aria-hidden="true" />
                 <span v-else class="size-4 shrink-0" aria-hidden="true" />
                 {{ LAST_WORD }}
                 <input
-                  v-model="typed"
+                  ref="field"
+                  :value="typed"
                   type="number"
                   min="1"
                   :max="MAX_DAYS"
@@ -227,6 +249,7 @@ function fieldKey(event: KeyboardEvent): void {
                   :aria-invalid="typedRange === null"
                   class="w-16 rounded border border-control-border bg-panel px-1.5 py-0.5 outline-none focus:border-primary disabled:text-fg-muted aria-invalid:border-problem-error"
                   @click.stop
+                  @input="fieldTyped"
                   @keydown="fieldKey"
                 />
                 {{ DAYS_WORD }}

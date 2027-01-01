@@ -53,8 +53,8 @@ function contrastRatio(first: string, second: string): number | undefined {
   return (Math.max(one, other) + FLARE) / (Math.min(one, other) + FLARE);
 }
 
-/** Against the block's `--color-panel`: each `--color-ansi-*` under 4.5:1 (`ansi-contrast`), `--color-activity`
- *  under 3:1, WCAG 1.4.11's non-text minimum (`activity-contrast`). */
+/** Each `MINIMUMS` token under its ratio against the block's `--color-panel`; `--color-activity`'s is WCAG 1.4.11's
+ *  non-text minimum. */
 export function contrastFindings(block: {
   readonly file: string;
   readonly definitions: readonly Definition[];

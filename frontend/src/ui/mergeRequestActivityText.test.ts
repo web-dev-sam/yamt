@@ -82,14 +82,14 @@ test("a_failed_row_is_named_with_why_and_ends_in_one_full_stop", () => {
   );
   expect(timeout).toBe("glab failed: glab: Timeout");
   expect(activityFailedText(ANNA, TWO_WEEKS, { iid: iid(640) }, timeout)).toBe(
-    "Activity of Anna Berg, last 2 weeks. !640 was not read: glab failed: glab: Timeout. Refresh to try again.",
+    "Activity of Anna Berg, last 2 weeks. !640 was not read: glab failed: glab: Timeout.",
   );
   const stopped = activityFailureText(
     { kind: "failed", cause: { kind: "WorkerStopped" } },
     "Linux x86_64",
   );
   expect(activityFailedText(ME, TWO_WEEKS, { iid: iid(7) }, stopped)).toBe(
-    "Your activity, last 2 weeks. !7 was not read: Could not read the activity: yamt's worker stopped; try again. Refresh to try again.",
+    "Your activity, last 2 weeks. !7 was not read: Could not read the activity: yamt's worker stopped; try again.",
   );
 });
 

@@ -1,5 +1,12 @@
 import type { MergeRequestIid, Person } from "../ipc";
-import { displayName, ME_WORD, placeText, type ActivityRange, type Viewer } from "../mergeRequests";
+import {
+  displayName,
+  ME_WORD,
+  placeText,
+  viewerPossessive,
+  type ActivityRange,
+  type Viewer,
+} from "../mergeRequests";
 import type { ActivityFailure, TimelineEntry } from "./mergeRequestActivity";
 import { glabRefusalText, mergeRequestReference } from "./mergeRequestsText";
 import { problemText } from "./problemText";
@@ -55,7 +62,7 @@ export function activityFailedText(
   why: string,
 ): string {
   const reason = SENTENCE_END.test(why) ? why : `${why}.`;
-  return `${activityTitle(person, range)}. ${mergeRequestReference(row.iid)} was not read: ${reason} Refresh to try again.`;
+  return `${activityTitle(person, range)}. ${mergeRequestReference(row.iid)} was not read: ${reason}`;
 }
 
 /** Why a row's activity is missing: refused → glabRefusalText(answer); failed → problemText at step "activity". */
@@ -66,8 +73,7 @@ export function activityFailureText(failure: ActivityFailure, platform: string):
 }
 
 export function activityDotLabel(person: Viewer): string {
-  const whose = person.kind === "me" ? "Your" : `${person.name}'s`;
-  return `${whose} activity on this merge request`;
+  return `${viewerPossessive(person, "start")} activity on this merge request`;
 }
 
 /** The box header's name: a person's own; for Me, the picture holder's name, else "Me". */

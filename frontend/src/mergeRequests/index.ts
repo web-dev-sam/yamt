@@ -113,6 +113,7 @@ export {
   turnText,
   viewerKey,
   viewerOf,
+  viewerPossessive,
   type DiscussionNote,
   type DiscussionPlace,
   type Mention,
