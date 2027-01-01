@@ -1,0 +1,26 @@
+diff --git a/frontend/src/ipc/index.ts b/frontend/src/ipc/index.ts
+index f973117..a3098f9 100644
+--- a/frontend/src/ipc/index.ts
++++ b/frontend/src/ipc/index.ts
+@@ -72,7 +72,7 @@ export {
+   isMergeRequestIid,
+   nextColumnVersion,
+ } from "./domain";
+-export type { ActivityAnswer, ActivityEntry, ActivityWhat, RowActivity } from "./activityDomain";
++export type { ActivityAnswer, ActivityEntry, RowActivity } from "./activityDomain";
+ export type { AbortReply, Leftover, MergeView, PushReply, ReturnTo } from "./localMergeDomain";
+ export type {
+   AgentSessionId,
+diff --git a/frontend/src/ui/mergeRequestActivity.ts b/frontend/src/ui/mergeRequestActivity.ts
+index 6d419cc..55acb8a 100644
+--- a/frontend/src/ui/mergeRequestActivity.ts
++++ b/frontend/src/ui/mergeRequestActivity.ts
+@@ -34,7 +34,7 @@ export type { ActivityFailure } from "./mergeRequestActivityQueue";
+ export type TimelineEntry =
+   | ActivityEntry
+   | { readonly at: number; readonly what: { readonly kind: "opened" } };
+-export type ActivityStatus =
++type ActivityStatus =
+   /** Over the shown rows. */
+   | { readonly kind: "loading"; readonly answered: number; readonly asked: number }
+   /** The first failed row in shown order. */

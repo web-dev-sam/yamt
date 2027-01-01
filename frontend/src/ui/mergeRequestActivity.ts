@@ -34,7 +34,7 @@ export type { ActivityFailure } from "./mergeRequestActivityQueue";
 export type TimelineEntry =
   | ActivityEntry
   | { readonly at: number; readonly what: { readonly kind: "opened" } };
-export type ActivityStatus =
+type ActivityStatus =
   /** Over the shown rows. */
   | { readonly kind: "loading"; readonly answered: number; readonly asked: number }
   /** The first failed row in shown order. */

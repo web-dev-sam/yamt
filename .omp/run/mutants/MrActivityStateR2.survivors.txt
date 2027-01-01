@@ -1,0 +1,2 @@
+just mutants HEAD: mutates index.ts and mergeRequestActivity.ts whole; 103 killed, 6 no-coverage, 1 survived, 0 timeout; done in 1m10s
+None on changed lines: only types changed, and Stryker makes no type mutants. The 1 survived and 6 no-coverage mutants sit on lines this patch did not touch (5 in ipc/index.ts, 2 in ui/mergeRequestActivity.ts).
