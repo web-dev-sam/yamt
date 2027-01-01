@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-01
+
 ### Added
 
 - The merge request list can show one person's recent activity. Pick a person and a time range (last 1–4 weeks,
@@ -755,7 +757,8 @@ The 0.6 line as a release: everything in 0.6.0-beta.1 and 0.6.0-beta.2 below, wi
 - On Linux with an NVIDIA driver, the app switches off WebKitGTK's DMABUF renderer itself.
 - Releases for Linux (AppImage, `.deb`) and macOS (`.dmg`, unsigned).
 
-[Unreleased]: ../../compare/v0.7.10...HEAD
+[Unreleased]: ../../compare/v0.8.0...HEAD
+[0.8.0]: ../../compare/v0.7.10...v0.8.0
 [0.7.10]: ../../compare/v0.7.9...v0.7.10
 [0.7.9]: ../../compare/v0.7.8...v0.7.9
 [0.7.8]: ../../compare/v0.7.7...v0.7.8
